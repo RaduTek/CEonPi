@@ -66,6 +66,10 @@
 #define VC4DISP_REG_RAWFB           L"RawFrameBuffer"
 #define VC4DISP_REG_RAWFBWC         L"RawFbWriteCombine"
 
+// Firmware framebuffer property tags read back at a 32 bpp SetMode
+#define VC4_TAG_GET_PIXEL_ORDER     0x00040006
+#define VC4_TAG_GET_ALPHA_MODE      0x00040007
+
 // DWORD: HVS plane probe (vc4overlay.cpp) after the first SetMode:
 // 1 = YUV plane probe (V0), 2 = ARGB plane alpha probe, 0 (default) none
 #define VC4DISP_REG_OVERLAYPROBE    L"OverlayProbe"
@@ -398,6 +402,13 @@ private:
     SCODE BltInvert16(GPEBltParms *pParms);
     SCODE BltAlpha32To565(GPEBltParms *pParms);
     SCODE BltAlpha565To565(GPEBltParms *pParms);
+    // 32 bpp screen (BSP_VID32)
+    VOID SelectDriverBlt32(GPEBltParms *pParms);
+    SCODE BltInvert32(GPEBltParms *pParms);
+    SCODE BltCopy24To32(GPEBltParms *pParms);
+    SCODE BltCopy565To32(GPEBltParms *pParms);
+    SCODE BltTrans32To32(GPEBltParms *pParms);
+    SCODE BltAlphaTo32(GPEBltParms *pParms);
 
     // vc4mbox.cpp
     BOOL MailboxTags(DWORD *pTags, DWORD cbTags);

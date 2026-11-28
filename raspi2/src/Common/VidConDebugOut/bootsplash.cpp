@@ -168,6 +168,11 @@ static DWORD NativeColor(BYTE r, BYTE g, BYTE b)
 		// RGB565, red in the high bits (GetVideoSettings masks)
 		return (((DWORD)r >> 3) << 11) | (((DWORD)g >> 2) << 5) | ((DWORD)b >> 3);
 	}
+	if (s_pSurf->nBitsPerPixel == 32)
+	{
+		// 0x00RRGGBB (GetVideoSettings masks; alpha byte ignored)
+		return ((DWORD)r << 16) | ((DWORD)g << 8) | (DWORD)b;
+	}
 	// 24 bpp: byte 0 = r, byte 1 = g, byte 2 = b (VidXBlt_i order; unverified)
 	return (DWORD)r | ((DWORD)g << 8) | ((DWORD)b << 16);
 }
@@ -207,6 +212,11 @@ static void PutPixel(int x, int y, DWORD dwColor)
 	{
 		p = s_pSurf->pBuffer + ((DWORD)y * s_pSurf->dwStride) + (x * 2);
 		*(WORD *)p = (WORD)dwColor;
+	}
+	else if (s_pSurf->nBitsPerPixel == 32)
+	{
+		p = s_pSurf->pBuffer + ((DWORD)y * s_pSurf->dwStride) + (x * 4);
+		*(DWORD *)p = dwColor;
 	}
 	else if (s_pSurf->nBitsPerPixel == 24)
 	{
@@ -320,7 +330,8 @@ extern "C" int BootSplash_Init(DWORD hFrame, BOOL fLogMode, DWORD *pdwTextTop)
 
 	s_pSurf = (PSURFINFO)hFrame;
 	if ((s_pSurf == 0) || (s_pSurf->pBuffer == 0) ||
-		((s_pSurf->nBitsPerPixel != 16) && (s_pSurf->nBitsPerPixel != 24)))
+		((s_pSurf->nBitsPerPixel != 16) && (s_pSurf->nBitsPerPixel != 24) &&
+		 (s_pSurf->nBitsPerPixel != 32)))
 	{
 		Debug (TEXT("BootSplash: no usable frame buffer\r\n"));
 		return -1;

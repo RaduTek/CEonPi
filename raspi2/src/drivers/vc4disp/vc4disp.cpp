@@ -560,6 +560,19 @@ SCODE Vc4GPE::SetMode(int modeNumber, HPALETTE *pPalette)
         pInfo->frameStride, ulFrame, m_fCachedFb ? L"cached" : L"uncached"
     ));
 
+    // 32 bpp (BSP_VID32): what the firmware made of the OAL's pixel order
+    // (0 requested: 0x00RRGGBB in memory) and alpha mode (2 = ignored
+    // requested) tags
+    if (m_gpeMode.Bpp == 32) {
+        DWORD dwOrder = (DWORD)-1, dwAlpha = (DWORD)-1;
+        MailboxGetValue(VC4_TAG_GET_PIXEL_ORDER, 0, &dwOrder);
+        MailboxGetValue(VC4_TAG_GET_ALPHA_MODE, 0, &dwAlpha);
+        RETAILMSG(1, (L"vc4disp: 32 bpp masks %06x/%06x/%06x, firmware pixel "
+            L"order %d, alpha mode %d\r\n", pColors[0], pColors[1], pColors[2],
+            (int)dwOrder, (int)dwAlpha
+        ));
+    }
+
     // DirectDraw's own view of the framebuffer (vc4hal.cpp); the static
     // views map physical 0x00000000-0x1FFFFFFF at 0x80000000 / 0xA0000000
     DdFbViewInit(ulFrame & 0x1FFFFFFF, pInfo->frameStride * m_gpeMode.height);

@@ -188,8 +188,18 @@ static BOOL GetModeInfo(ULONG modeId, PVOID lpOutBuf, DWORD nOutBufSize,
 			switch (DSData.nBitsPerPixel)
 			{
 			case 32:
+				// 0x00RRGGBB bit fields (GetVideoSettings), like 16 bpp below
 				pModeInfo->format = EGPE_FORMAT_32BPP;		// EGPE color format
-				pModeInfo->paletteMode = PAL_RGB;			// Palette mode
+				pModeInfo->paletteMode = PAL_BITFIELDS;
+				pModeInfo->entries = 3;
+				pColors = (DWORD *)&pModeInfo[1];
+				*pColors++ = DSData.dwColorMaskRed;
+				*pColors++ = DSData.dwColorMaskGreen;
+				*pColors++ = DSData.dwColorMaskBlue;
+				if (lpBytesReturned)
+				{
+					*lpBytesReturned = sizeof (DDHAL_MODE_INFO) + (3 * sizeof (DWORD));
+				}
 				break;
 			case 24:
 				pModeInfo->format = EGPE_FORMAT_24BPP;		// EGPE color format

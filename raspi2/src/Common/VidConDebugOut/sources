@@ -20,6 +20,11 @@ WINCECPU=1
 
 CDEFEINS=$(CDEFINES) /Faccs /Fm
 
+# 32 bpp desktop (catalog item BSP_VID32, see image_cfg.h VID_BITSPP)
+!IF "$(BSP_VID32)" == "1"
+CDEFINES=$(CDEFINES) -DBSP_VID32
+!ENDIF
+
 LDEFINES=/DEBUG /DEBUGTYPE:CV /FIXED:NO
 
 TARGETLIBS =    \

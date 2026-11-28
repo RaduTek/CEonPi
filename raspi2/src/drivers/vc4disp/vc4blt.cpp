@@ -22,6 +22,7 @@
 // Blt_NoStretch_NoTrans_32To16at565 does.
 //
 // Registry value DriverBlt=0 turns these routines off (for comparison).
+// A 32 bpp screen (BSP_VID32) has its own routines, at the end of the file.
 //
 // Alpha blending (AlphaBlend, the XAML renderer, the window compositor):
 // gpe.lib's FastBlt routines (Blt_NoStretch_Alpha_32To16at565,
@@ -190,6 +191,12 @@ VOID Vc4GPE::SelectDriverBlt(GPEBltParms *pParms)
 {
     // Large screen-to-screen copies and screen fills go to the DMA engine
     if (DmaSelect(pParms)) return;
+
+    // 32 bpp destinations (BSP_VID32 desktop): their own set of routines
+    if (pParms->pDst != NULL && pParms->pDst->Format() == gpe32Bpp) {
+        if (m_fDriverBlt) SelectDriverBlt32(pParms);
+        return;
+    }
 
     // Unstretched alpha blends onto RGB565: the conditions of FastBlt's
     // CanUse_Blt_NoStretch_Alpha_32To16at565 / _16To16
@@ -509,6 +516,406 @@ SCODE Vc4GPE::BltAlpha565To565(GPEBltParms *pParms)
                 pD[x] = Pack565(
                     (Spread565(pS[x]) * cw + Spread565(pD[x]) * (32 - cw) +
                      SPREAD_ROUND) >> 5);
+            }
+        }
+
+        pDstRow += dstStride;
+        pSrcRow += srcStride;
+    }
+    return S_OK;
+}
+
+//==============================================================================
+//
+//  32 bpp screen (BSP_VID32 desktop). FastBlt's routines all target RGB565,
+//  so at 32 bpp gpe.lib's generic path handled DSTINVERT, 24/16 bpp uploads,
+//  transparent copies and alpha blends at 1-2 Mpix/s (gdibench, 2026-11-29).
+//  These routines cover them for a destination with 0x00RRGGBB colour masks.
+//
+//  The top byte of every pixel they write is VC4_PX32_OPAQUE: the framebuffer
+//  ignores alpha today (OAL alpha mode 2), and the hole-poking stages will
+//  give that byte a meaning over the video plane. Invert keeps it as it is.
+//  Blending works in 8 bits per channel on two channels at once (red and
+//  blue in one DWORD, 16 bits apart), dividing by 255 with rounding.
+//
+//  Registry DriverBlt=0 turns them off, like the RGB565 routines.
+//
+#define VC4_PX32_OPAQUE     0x00000000
+#define PX32_RGB            0x00FFFFFF
+#define PX32_RB             0x00FF00FF
+
+// x / 255 for every 16-bit lane of t (each lane at most 255 * 255 + 128),
+// rounded; the result is in the low byte of each lane
+static __inline DWORD Div255Lanes(DWORD t)
+{
+    return ((t + ((t >> 8) & PX32_RB)) >> 8) & PX32_RB;
+}
+
+// RGB565 -> 0x00RRGGBB, low bits filled by replicating the high ones (so
+// white stays white)
+static __inline DWORD Px565To32(DWORD c)
+{
+    DWORD r = (c >> 11) & 0x1F, g = (c >> 5) & 0x3F, b = c & 0x1F;
+
+    return (((r << 3) | (r >> 2)) << 16) | (((g << 2) | (g >> 4)) << 8) |
+        ((b << 3) | (b >> 2));
+}
+
+// dst * (255 - a) / 255 + src, per channel, saturating (premultiplied
+// "over"; a source that is not properly premultiplied clamps at 255)
+static __inline DWORD Over32(DWORD s, DWORD d, DWORD a)
+{
+    DWORD ia = 255 - a;
+    DWORD rb = Div255Lanes((d & PX32_RB) * ia + 0x00800080) + (s & PX32_RB);
+    DWORD g = (((d >> 8) & 0xFF) * ia + 128);
+
+    g = ((g + (g >> 8)) >> 8) + ((s >> 8) & 0xFF);
+    if (rb & 0x01000100) {
+        if (rb & 0x00000100) rb |= 0x000000FF;
+        if (rb & 0x01000000) rb |= 0x00FF0000;
+        rb &= PX32_RB;
+    }
+    if (g > 0xFF) g = 0xFF;
+    return VC4_PX32_OPAQUE | rb | (g << 8);
+}
+
+// (src * c + dst * (255 - c)) / 255 per colour channel
+static __inline DWORD Mix32(DWORD s, DWORD d, DWORD c)
+{
+    DWORD ic = 255 - c;
+    DWORD rb = Div255Lanes((s & PX32_RB) * c + (d & PX32_RB) * ic + 0x00800080);
+    DWORD g = ((s >> 8) & 0xFF) * c + ((d >> 8) & 0xFF) * ic + 128;
+
+    g = (g + (g >> 8)) >> 8;
+    return VC4_PX32_OPAQUE | rb | (g << 8);
+}
+
+// The whole pixel (colour and alpha) times c / 255
+static __inline DWORD Scale32(DWORD s, DWORD c)
+{
+    DWORD rb = Div255Lanes((s & PX32_RB) * c + 0x00800080);
+    DWORD ag = Div255Lanes(((s >> 8) & PX32_RB) * c + 0x00800080);
+
+    return rb | (ag << 8);
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  IsSurfaceX888
+//
+//  32 bpp with red, green and blue at 0x00FF0000 / 0x0000FF00 / 0x000000FF
+//  (an alpha mask may follow, as in ARGB DIBs).
+//
+static BOOL IsSurfaceX888(GPESurf *pSurf)
+{
+    GPEFormat *pFormat;
+
+    if (pSurf == NULL || pSurf->Format() != gpe32Bpp) return FALSE;
+    pFormat = pSurf->FormatPtr();
+    return pFormat != NULL && pFormat->m_PaletteEntries >= 3 &&
+        pFormat->m_pPalette[0] == 0x00FF0000 &&
+        pFormat->m_pPalette[1] == 0x0000FF00 &&
+        pFormat->m_pPalette[2] == 0x000000FF;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  ConverterIsIdentity888
+//
+//  TRUE if the blit needs no colour conversion for 0x00RRGGBB values: no
+//  converter, or one that maps probe colours to themselves (24 bpp sources).
+//
+static BOOL ConverterIsIdentity888(GPEBltParms *pParms)
+{
+    static const ULONG s_in[] = {
+        0x00FF0000, 0x0000FF00, 0x000000FF, 0x00800000,
+        0x00008000, 0x00000080, 0x00FFFFFF, 0x00123456
+    };
+    int i;
+
+    if (pParms->pConvert == NULL) return TRUE;
+    if (pParms->pColorConverter == NULL) return FALSE;
+    for (i = 0; i < (int)(sizeof(s_in) / sizeof(s_in[0])); i++) {
+        if (((pParms->pColorConverter->*(pParms->pConvert))(s_in[i]) & PX32_RGB) !=
+            s_in[i]) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  SelectDriverBlt32
+//
+//  SelectDriverBlt for a 32 bpp destination (m_fDriverBlt is set).
+//
+VOID Vc4GPE::SelectDriverBlt32(GPEBltParms *pParms)
+{
+    DWORD flags = pParms->bltFlags & (BLT_TRANSPARENT | BLT_STRETCH | BLT_ALPHABLEND);
+    GPESurf *pSrc = pParms->pSrc;
+
+    if (!IsSurfaceX888(pParms->pDst) ||
+        pParms->pDst->IsRotate() ||
+        pParms->pMask != NULL ||
+        !IsOrdered(pParms->prclDst)
+    ) {
+        return;
+    }
+
+    // DSTINVERT: no source, no brush
+    if (flags == 0 && pParms->rop4 == 0x5555) {
+        pParms->pBlt = (SCODE (GPE::*)(GPEBltParms *))&Vc4GPE::BltInvert32;
+        return;
+    }
+
+    // Everything below reads a separate, unrotated source, left to right
+    // and top to bottom, without brush or palette lookup
+    if (pParms->rop4 != 0xCCCC ||
+        pSrc == NULL ||
+        pSrc == pParms->pDst ||
+        pSrc->IsRotate() ||
+        pParms->pBrush != NULL ||
+        pParms->pLookup != NULL ||
+        !pParms->xPositive || !pParms->yPositive ||
+        !IsOrdered(pParms->prclSrc)
+    ) {
+        return;
+    }
+
+    if (flags == 0) {
+        // Uploads: 24 bpp DIBs (bytes B, G, R) and RGB565 bitmaps. Same
+        // format 32 bpp copies are already fast in gpe.lib.
+        if (pSrc->Format() == gpe24Bpp && ConverterIsIdentity888(pParms)) {
+            pParms->pBlt = (SCODE (GPE::*)(GPEBltParms *))&Vc4GPE::BltCopy24To32;
+        } else if (IsSurface565(pSrc)) {
+            pParms->pBlt = (SCODE (GPE::*)(GPEBltParms *))&Vc4GPE::BltCopy565To32;
+        }
+        return;
+    }
+
+    if (flags == BLT_TRANSPARENT) {
+        // TransparentImage / TransparentBlt: solidColor is the key, in the
+        // source format (as FastBlt's Blt_NoStretch_Trans_16To16 uses it)
+        if (pParms->solidColor != -1 &&
+            pParms->pConvert == NULL &&
+            IsSurfaceX888(pSrc)
+        ) {
+            pParms->pBlt = (SCODE (GPE::*)(GPEBltParms *))&Vc4GPE::BltTrans32To32;
+        }
+        return;
+    }
+
+    if (flags == BLT_ALPHABLEND &&
+        HasBlendFunction(pParms) &&
+        pParms->blendFunction.BlendOp == AC_SRC_OVER
+    ) {
+        // Per-pixel alpha needs a source with an alpha channel; constant
+        // alpha also takes plain 32 bpp and RGB565 sources
+        if ((pParms->blendFunction.AlphaFormat & AC_SRC_ALPHA) != 0) {
+            if (IsSurfaceArgb(pSrc)) {
+                pParms->pBlt = (SCODE (GPE::*)(GPEBltParms *))&Vc4GPE::BltAlphaTo32;
+            }
+        } else if (IsSurfaceX888(pSrc) || IsSurface565(pSrc)) {
+            pParms->pBlt = (SCODE (GPE::*)(GPEBltParms *))&Vc4GPE::BltAlphaTo32;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  BltInvert32
+//
+//  DSTINVERT on the colour bits; the top byte is left alone.
+//
+SCODE Vc4GPE::BltInvert32(GPEBltParms *pParms)
+{
+    const RECTL *prcDst = pParms->prclDst;
+    int width = prcDst->right - prcDst->left;
+    int height = prcDst->bottom - prcDst->top;
+    int dstStride = pParms->pDst->Stride();
+    BYTE *pDstRow = (BYTE*)pParms->pDst->Buffer() + prcDst->top * dstStride +
+        prcDst->left * 4;
+    int x, y;
+
+    for (y = 0; y < height; y++) {
+        DWORD *pD = (DWORD*)pDstRow;
+
+        for (x = 0; x < width; x++) pD[x] ^= PX32_RGB;
+        pDstRow += dstStride;
+    }
+    return S_OK;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  BltCopy24To32
+//
+//  SRCCOPY from 24 bpp (bytes B, G, R) to 0x00RRGGBB.
+//
+SCODE Vc4GPE::BltCopy24To32(GPEBltParms *pParms)
+{
+    const RECTL *prcDst = pParms->prclDst;
+    const RECTL *prcSrc = pParms->prclSrc;
+    int width = prcDst->right - prcDst->left;
+    int height = prcDst->bottom - prcDst->top;
+    int dstStride = pParms->pDst->Stride();
+    int srcStride = pParms->pSrc->Stride();
+    BYTE *pDstRow = (BYTE*)pParms->pDst->Buffer() + prcDst->top * dstStride +
+        prcDst->left * 4;
+    const BYTE *pSrcRow = (const BYTE*)pParms->pSrc->Buffer() +
+        prcSrc->top * srcStride + prcSrc->left * 3;
+    int x, y;
+
+    for (y = 0; y < height; y++) {
+        DWORD *pD = (DWORD*)pDstRow;
+        const BYTE *pS = pSrcRow;
+
+        for (x = 0; x < width; x++) {
+            pD[x] = VC4_PX32_OPAQUE | ((DWORD)pS[2] << 16) | ((DWORD)pS[1] << 8) | pS[0];
+            pS += 3;
+        }
+        pDstRow += dstStride;
+        pSrcRow += srcStride;
+    }
+    return S_OK;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  BltCopy565To32
+//
+//  SRCCOPY from RGB565 to 0x00RRGGBB (Px565To32).
+//
+SCODE Vc4GPE::BltCopy565To32(GPEBltParms *pParms)
+{
+    const RECTL *prcDst = pParms->prclDst;
+    const RECTL *prcSrc = pParms->prclSrc;
+    int width = prcDst->right - prcDst->left;
+    int height = prcDst->bottom - prcDst->top;
+    int dstStride = pParms->pDst->Stride();
+    int srcStride = pParms->pSrc->Stride();
+    BYTE *pDstRow = (BYTE*)pParms->pDst->Buffer() + prcDst->top * dstStride +
+        prcDst->left * 4;
+    const BYTE *pSrcRow = (const BYTE*)pParms->pSrc->Buffer() +
+        prcSrc->top * srcStride + prcSrc->left * 2;
+    int x, y;
+
+    for (y = 0; y < height; y++) {
+        DWORD *pD = (DWORD*)pDstRow;
+        const WORD *pS = (const WORD*)pSrcRow;
+
+        for (x = 0; x < width; x++) {
+            pD[x] = VC4_PX32_OPAQUE | Px565To32(pS[x]);
+        }
+        pDstRow += dstStride;
+        pSrcRow += srcStride;
+    }
+    return S_OK;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  BltTrans32To32
+//
+//  Transparent SRCCOPY between 32 bpp surfaces: source pixels whose colour
+//  equals the key (solidColor) are skipped. The top byte is ignored in the
+//  comparison and not copied.
+//
+SCODE Vc4GPE::BltTrans32To32(GPEBltParms *pParms)
+{
+    const RECTL *prcDst = pParms->prclDst;
+    const RECTL *prcSrc = pParms->prclSrc;
+    int width = prcDst->right - prcDst->left;
+    int height = prcDst->bottom - prcDst->top;
+    int dstStride = pParms->pDst->Stride();
+    int srcStride = pParms->pSrc->Stride();
+    BYTE *pDstRow = (BYTE*)pParms->pDst->Buffer() + prcDst->top * dstStride +
+        prcDst->left * 4;
+    const BYTE *pSrcRow = (const BYTE*)pParms->pSrc->Buffer() +
+        prcSrc->top * srcStride + prcSrc->left * 4;
+    DWORD key = (DWORD)pParms->solidColor & PX32_RGB;
+    int x, y;
+
+    for (y = 0; y < height; y++) {
+        DWORD *pD = (DWORD*)pDstRow;
+        const DWORD *pS = (const DWORD*)pSrcRow;
+
+        for (x = 0; x < width; x++) {
+            DWORD p = pS[x] & PX32_RGB;
+            if (p != key) pD[x] = VC4_PX32_OPAQUE | p;
+        }
+        pDstRow += dstStride;
+        pSrcRow += srcStride;
+    }
+    return S_OK;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  BltAlphaTo32
+//
+//  AlphaBlend (AC_SRC_OVER) onto 0x00RRGGBB, no stretch, same blend as
+//  BltAlpha32To565. AC_SRC_ALPHA (ARGB source, premultiplied):
+//  dst = src + dst * (1 - a); a constant alpha below 255 first scales the
+//  whole source pixel. Otherwise (32 bpp or RGB565 source):
+//  dst = src * c + dst * (1 - c).
+//
+SCODE Vc4GPE::BltAlphaTo32(GPEBltParms *pParms)
+{
+    const RECTL *prcDst = pParms->prclDst;
+    const RECTL *prcSrc = pParms->prclSrc;
+    int width = prcDst->right - prcDst->left;
+    int height = prcDst->bottom - prcDst->top;
+    int dstStride = pParms->pDst->Stride();
+    int srcStride = pParms->pSrc->Stride();
+    BOOL fSrc16 = (pParms->pSrc->Format() == gpe16Bpp);
+    BYTE *pDstRow = (BYTE*)pParms->pDst->Buffer() + prcDst->top * dstStride +
+        prcDst->left * 4;
+    const BYTE *pSrcRow = (const BYTE*)pParms->pSrc->Buffer() +
+        prcSrc->top * srcStride + prcSrc->left * (fSrc16 ? 2 : 4);
+    DWORD c = pParms->blendFunction.SourceConstantAlpha;
+    BOOL fPerPixel = (pParms->blendFunction.AlphaFormat & AC_SRC_ALPHA) != 0;
+    int x, y;
+
+    if (c == 0) return S_OK;
+
+    for (y = 0; y < height; y++) {
+        DWORD *pD = (DWORD*)pDstRow;
+
+        if (fPerPixel) {
+            const DWORD *pS = (const DWORD*)pSrcRow;
+
+            for (x = 0; x < width; x++) {
+                DWORD p = pS[x];
+                DWORD a;
+
+                if (c != 255) p = Scale32(p, c);
+                a = p >> 24;
+                if (a == 0) continue;               // as FastBlt: no change
+                if (a == 255) {
+                    pD[x] = VC4_PX32_OPAQUE | (p & PX32_RGB);
+                    continue;
+                }
+                pD[x] = Over32(p, pD[x], a);
+            }
+        } else if (fSrc16) {
+            const WORD *pS = (const WORD*)pSrcRow;
+
+            for (x = 0; x < width; x++) {
+                pD[x] = Mix32(Px565To32(pS[x]), pD[x], c);
+            }
+        } else {
+            const DWORD *pS = (const DWORD*)pSrcRow;
+
+            if (c == 255) {
+                for (x = 0; x < width; x++) {
+                    pD[x] = VC4_PX32_OPAQUE | (pS[x] & PX32_RGB);
+                }
+            } else {
+                for (x = 0; x < width; x++) {
+                    pD[x] = Mix32(pS[x], pD[x], c);
+                }
             }
         }
 

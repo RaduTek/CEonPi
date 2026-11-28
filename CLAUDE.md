@@ -506,6 +506,17 @@ ARM1176.
   alpha-0 pixel with non-zero RGB *adds* its colour. Consequence for a 32 bpp desktop: GDI writes
   alpha 0, so desktop pixels would need alpha 255 (or a framebuffer alpha mode that treats 0 as
   opaque, unverified) to be opaque over a video plane below them.
+- **32 bpp desktop (branch `vc4-argb`, 2026-11-29, verified on a Pi 1 Model B, 720p):** catalog item
+  `BSP_VID32` (`image_cfg.h` `VID_BITSPP` 32; the `oallib` and `VidConDebugOut` `sources` add
+  `-DBSP_VID32`; needs src\oal and src\Common rebuilt). The OAL allocates the 32 bpp framebuffer with
+  one property message (`video.cpp` `AllocFrameBufferProp`: phys/virt size, depth, pixel order,
+  alpha mode 2 = ignored, allocate, get pitch). **Pixel order 1 ("RGB" in the docs) shows red and
+  blue swapped; 0 gives `0x00RRGGBB` (bytes B, G, R, A), the GDI/DIB layout.** Mode info reports
+  bit fields `ff0000/00ff00/0000ff`. vc4disp's 565-only paths switch themselves off; `vc4blt.cpp`
+  `SelectDriverBlt32` adds Invert, 24->32, 565->32, transparent 32->32 and alpha onto 32 bpp
+  (8-bit exact). gdibench kpix/s generic -> driver: Invert 2007 -> 15564, Up565 1505 -> 12204, Up24
+  2051 -> 17072, Transp 1629 -> 14246, AlphaC 955 -> 6694, AlphaP 843 -> 4230; Fill 45711, Scroll
+  43398, Upload 29705, Readback 27576, Up32 29803; Stretch still generic (1578).
 - **Future goal (user, 2026-11-23): VCHIQ.** The real video acceleration path: HVS YUV planes
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would

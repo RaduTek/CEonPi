@@ -27,6 +27,7 @@
     <BspItemId>Item:CEonPi:RaspiDisplay:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:GdiBench:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:OvlTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:IdleMon:raspi2">
     <Title>CPU Idle Monitor (demo)</Title>
@@ -194,5 +195,12 @@
       <Title>BASIC DISPLAY DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\RASPIBASIC_DDI</Path>
     </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Vid32:raspi2">
+    <Title>32 bpp desktop (ARGB framebuffer)</Title>
+    <Description>Boots with a 32 bpp ARGB framebuffer instead of 16 bpp RGB565 (OAL, boot console and splash; vc4disp follows the OAL's mode). Groundwork for showing the desktop over the hardware video overlay. Needs src\oal and src\Common rebuilt after changing it. Experimental. Sets BSP_VID32=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VID32</Variable>
+    <Location>Device Drivers\Display Options</Location>
   </Item>
 </CatalogFile>
