@@ -73,6 +73,19 @@
 // DWORD: 1 (default) answer the video overlay escape (vc4ovl.h), 0 do not
 #define VC4DISP_REG_OVERLAY         L"Overlay"
 
+// DWORD: size in MB of the off-screen video memory heap for DirectDraw
+// surfaces (vc4vidmem.cpp; the window compositor asks for one surface per
+// window there). Committed on the first request. Default 32, 0 = off
+#define VC4DISP_REG_VIDEOMEMORYMB   L"VideoMemoryMB"
+
+// DWORD: 1 (default) use vc4disp's own RGB565 alpha blends (vc4blt.cpp)
+// instead of gpe.lib's FastBlt ones, 0 do not
+#define VC4DISP_REG_DRIVERALPHA     L"DriverAlpha"
+
+// DWORD: blit profiler report interval in seconds (vc4prof.cpp), 0
+// (default) = off
+#define VC4DISP_REG_BLTPROFILE      L"BltProfile"
+
 // Driver settings, read from the registry by DisplayInit
 typedef struct {
     BOOL  fCachedFb;
@@ -88,7 +101,30 @@ typedef struct {
     DWORD dwDmaMinPixels;
     DWORD dwDmaBurst;
     DWORD dwDmaBusOffset;
+    DWORD dwVideoMemoryMB;
+    BOOL  fDriverAlpha;
+    DWORD dwBltProfileSec;
 } VC4DISP_SETTINGS;
+
+// Blit profiler (vc4prof.cpp): one table entry per kind of blit
+typedef struct {
+    BYTE  kind;                 // PROF_xxx in vc4prof.cpp
+    BYTE  fStretch;
+    BYTE  srcBpp;
+    BYTE  dstBpp;
+    BYTE  fScreen;              // destination is the primary surface
+    BYTE  fDriver;              // one of vc4disp's routines ran it
+    WORD  rop;
+} VC4_PROF_KEY;
+
+typedef struct {
+    VC4_PROF_KEY key;
+    DWORD     count;
+    ULONGLONG pixels;
+    DWORD     us;
+} VC4_PROF_ENTRY;
+
+#define VC4_PROF_MAX    32
 
 // Windows Mobile RawFrameBufferInfo (GETRAWFRAMEBUFFER escape output)
 typedef struct {
@@ -157,6 +193,12 @@ public:
     VOID *DdLockPointer(DDGPESurf *pSurf, VOID *p);
     VOID DirectDrawOpened();
 
+    // vc4vidmem.cpp: off-screen video memory heap for DirectDraw surfaces
+    SCODE VidMemAllocSurface(DDGPESurf **ppSurf, int width, int height,
+        EGPEFormat format, EDDGPEPixelFormat pixelFormat);
+    VOID VidMemFree(SurfaceHeap *pNode);
+    DWORD VidMemConfiguredBytes() { return m_cbVidMemCfg; }
+
     // vc4ddovl.cpp: DirectDraw overlay on the HVS plane (the escape's engine)
     HRESULT DdOverlayShow(Vc4OvlSurf *pSurf, const RECT *prcSrc,
         const RECT *prcDst);
@@ -191,6 +233,25 @@ private:
 
     // TRUE: BltPrepare may route blits to the routines in vc4blt.cpp
     BOOL   m_fDriverBlt;
+    BOOL   m_fDriverAlpha;          // ... including the alpha blends
+
+    // Blit profiler (vc4prof.cpp); m_dwProfIntervalUs 0 = off
+    DWORD  m_dwProfIntervalUs;
+    volatile DWORD *m_pProfTimer;   // BCM2835 system timer (1 MHz)
+    DWORD  m_dwProfPeriodStart;
+    DWORD  m_dwProfStart;
+    DWORD  m_dwProfPixels;
+    BOOL   m_fProfTiming;           // a blit between ProfBegin and ProfEnd
+    VC4_PROF_KEY m_profKey;
+    VC4_PROF_ENTRY m_prof[VC4_PROF_MAX];
+    DWORD  m_nProf;
+    VOID ProfInit(DWORD dwIntervalSec);
+    VOID ProfDeinit();
+    SCODE (GPE::*m_pfnProfBlt)(GPEBltParms *);  // the routine ProfBlt wraps
+    VOID ProfBegin(GPEBltParms *pParms);
+    VOID ProfEnd(GPEBltParms *pParms);
+    VOID ProfReport(DWORD dwPeriodUs);
+    SCODE ProfBlt(GPEBltParms *pParms);
 
     // Software cursor
     BOOL   m_cursorDisabled;
@@ -311,6 +372,17 @@ private:
     BYTE*  m_pDdFbView;
     DWORD  m_cbDdFbView;
 
+    // Video memory heap (vc4vidmem.cpp); m_csVidMem guards the heap
+    CRITICAL_SECTION m_csVidMem;
+    DWORD  m_cbVidMemCfg;           // registry VideoMemoryMB in bytes
+    BYTE*  m_pVidMem;               // committed block, NULL until first use
+    SurfaceHeap *m_pVidHeap;
+    DWORD  m_nVidSurfs;
+    BOOL   m_fVidMemFailed;         // allocation failed once: do not retry
+    BOOL   m_fVidMemFullLogged;
+    BOOL VidMemCreate();
+    VOID VidMemDeinit();
+
     // HVS overlay plane probe (vc4overlay.cpp)
     BOOL   m_fOverlayProbe;
     BOOL   m_fOverlayProbeStarted;
@@ -324,6 +396,8 @@ private:
     SCODE BltCopy32To565(GPEBltParms *pParms);
     SCODE BltCopy24To565(GPEBltParms *pParms);
     SCODE BltInvert16(GPEBltParms *pParms);
+    SCODE BltAlpha32To565(GPEBltParms *pParms);
+    SCODE BltAlpha565To565(GPEBltParms *pParms);
 
     // vc4mbox.cpp
     BOOL MailboxTags(DWORD *pTags, DWORD cbTags);

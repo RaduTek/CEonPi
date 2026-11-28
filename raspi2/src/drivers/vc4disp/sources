@@ -29,7 +29,9 @@ SOURCES=\
     vc4escape.cpp \
     vc4overlay.cpp \
     vc4hal.cpp \
-    vc4ddovl.cpp
+    vc4ddovl.cpp \
+    vc4vidmem.cpp \
+    vc4prof.cpp
 
 TARGETLIBS= \
     $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \

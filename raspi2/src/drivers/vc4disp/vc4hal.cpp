@@ -289,12 +289,15 @@ EXTERN_C void buildDDHALInfo(LPDDHALINFO lpddhi, DWORD modeidx)
 
     lpddhi->ddCaps.dwSize = sizeof(DDCAPS);
 
-    // The framebuffer (filled by the primary) plus a nominal budget for
-    // overlay surfaces, which really come from system RAM (AllocPhysMem per
-    // surface); reported so the runtime does not refuse video-memory overlay
+    // The framebuffer (filled by the primary), the off-screen video memory
+    // heap (vc4vidmem.cpp, window compositor surfaces) and a nominal budget
+    // for overlay surfaces, which really come from system RAM (AllocPhysMem
+    // per surface); reported so the runtime does not refuse video-memory
     // requests before they reach AllocSurface
-    lpddhi->ddCaps.dwVidMemTotal = size + VC4HAL_OVERLAY_BUDGET;
-    lpddhi->ddCaps.dwVidMemFree = VC4HAL_OVERLAY_BUDGET;
+    lpddhi->ddCaps.dwVidMemTotal = size + pGpe->VidMemConfiguredBytes() +
+        VC4HAL_OVERLAY_BUDGET;
+    lpddhi->ddCaps.dwVidMemFree = pGpe->VidMemConfiguredBytes() +
+        VC4HAL_OVERLAY_BUDGET;
     lpddhi->ddCaps.dwVidMemStride = 0;
 
     // Overlay surfaces (flip chains of YV12 Vc4OvlSurf) are allocated per

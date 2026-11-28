@@ -44,6 +44,11 @@ IF BSP_VC4DISP
 ; gpe.lib); 0 = leave them off.
 ; DriverBlt: 1 = vc4disp's own routines for 24/32 bpp -> RGB565 copies and
 ; DSTINVERT (vc4blt.cpp); 0 = leave those to gpe.lib's slow generic path.
+; DriverAlpha: 1 = vc4disp's own RGB565 alpha blends (vc4blt.cpp) instead of
+; gpe.lib's FastBlt ones; 0 = FastBlt's. Off until tested on hardware.
+; BltProfile: blit profiler report interval in seconds (vc4prof.cpp): blit
+; counts, pixels (after clipping) and time per kind of blit in the debug
+; output; 0 = off. Each report costs ~0.3 s of KITL output.
 ; HwCursor: 1 = VideoCore hardware cursor overlay (vc4cursor.cpp; falls back
 ; to the software cursor if the firmware rejects it); 0 = software cursor.
 [HKEY_LOCAL_MACHINE\Drivers\Display\vc4disp\Config]
@@ -51,6 +56,8 @@ IF BSP_VC4DISP
     "CachedFrameBuffer"=dword:1
     "FastBlt"=dword:1
     "DriverBlt"=dword:1
+    "DriverAlpha"=dword:0
+    "BltProfile"=dword:0
     "HwCursor"=dword:1
 ; HwCursorInterval: shortest time between two hardware cursor moves, in ms.
 ; A cursor thread sends only the newest position, so a fast mouse costs at
@@ -84,6 +91,12 @@ IF BSP_VC4DISP
 ; one YUV image on a hardware plane above the desktop, scaled and colour-
 ; converted by the VideoCore (ovltest.exe); 0 = off.
     "Overlay"=dword:1
+; VideoMemoryMB: off-screen video memory heap for DirectDraw surfaces in MB
+; (vc4vidmem.cpp). The CE 7 window compositor (pulled in by the Video Player
+; and Photo Viewer catalog items) asks for one such surface per window and
+; child window. RAM is committed only on the first request; 0 = off.
+; dword:20 = 32 MB (the driver's default).
+    "VideoMemoryMB"=dword:20
 
 [HKEY_LOCAL_MACHINE\System\GDI\Drivers]
     "Display"="vc4disp.dll"
@@ -411,3 +424,14 @@ ENDIF BSP_NOUSB !
 ; USB - default class driver for debugging
 [HKEY_LOCAL_MACHINE\Drivers\USB\LoadClients\Default\Default\Default\GenUSB]
    "DLL"="GenUSB.DLL"
+
+; SQL Server Compact tracing off. Debug and Checked images get the checked
+; SQL Compact engine (others\sqlcompact\ARMV6\$(WINCEDEBUG)), which traces
+; every failed lookup to the debug output ("Tag:SE", "Tag:QP", "Tag:OLEDB"
+; lines from ML.exe, the Media Library). sqlcompact.reg sets this key only in
+; Debug builds (TraceSinks 2, TraceLevel 1); 0 silences it (verified in a
+; Checked image, 2026-11-27). Harmless in images without SQL Compact.
+[HKEY_LOCAL_MACHINE\SOFTWARE\MICROSOFT\Microsoft SQL Server Compact Edition\v3.5\Debug]
+   "TraceInfo"=dword:0
+   "TraceLevel"=dword:0
+   "TraceSinks"=dword:0

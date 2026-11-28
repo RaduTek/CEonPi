@@ -483,6 +483,17 @@ ARM1176.
   over the video area are hidden by the plane (options if revisited: hide/crop the plane when covered,
   or a 32 bpp desktop with alpha above the video plane). TCPMP Debug-kernel noise:
   `Virtual free failure!!! addr: 0x00000000` is TCPMP's `FreeBlock` freeing an empty block.
+- **Window compositor + XAML (2026-11-27, Pi 1 Model B):** the Video Player / Photo Viewer items set
+  `SYSGEN_COMPOSITION` (compositor.exe + gdicompositor.dll); GWES then wants one DirectDraw surface
+  **in video memory** per window and child window (no fallback: `Failed to create surface,
+  sc=0x8876017c` otherwise). `vc4vidmem.cpp` serves them from a lazily committed cached RAM heap
+  (registry `VideoMemoryMB`, default 32; Control Panel at 1080p filled 32 MB, 64 is safer); errors
+  gone, verified. Still unexplained: Control Panel applet windows lose their frames under composition.
+  XAML (Silverlight) apps do not need the compositor. Blit profiler (`vc4prof.cpp`, registry
+  `BltProfile` = report seconds, default 0) on Music (mplayer.exe, 720p): **no GDI alpha blits at
+  all** (XAML blends in software itself), blits only 1-3% of time, top item the compositor's
+  32 bpp window -> 16 bpp copy at ~15 Mpix/s; idlemon shows the CPU saturated by XAML rendering
+  itself. `DriverAlpha` RGB565 alpha routines (`vc4blt.cpp`) are committed **off** and untested.
 - **Future goal (user, 2026-11-23): VCHIQ.** The real video acceleration path: HVS YUV planes
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would
