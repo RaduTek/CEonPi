@@ -138,7 +138,7 @@ BOOL DisplayInit(LPCTSTR pszInstance, DWORD monitors)
     settings.fDmaCopy = ReadRegDword(hKey, VC4DISP_REG_DMACOPY, 0) != 0;
     settings.fRawFb = ReadRegDword(hKey, VC4DISP_REG_RAWFB, 1) != 0;
     settings.fRawFbWriteCombine = ReadRegDword(hKey, VC4DISP_REG_RAWFBWC, 1) != 0;
-    settings.fOverlayProbe = ReadRegDword(hKey, VC4DISP_REG_OVERLAYPROBE, 0) != 0;
+    settings.dwOverlayProbe = ReadRegDword(hKey, VC4DISP_REG_OVERLAYPROBE, 0);
     settings.fOverlay = ReadRegDword(hKey, VC4DISP_REG_OVERLAY, 1) != 0;
     settings.dwDmaMinPixels = ReadRegDword(hKey, VC4DISP_REG_DMAMINPIXELS, 16384);
     // Burst 8 lost the HDMI signal (bus offset 0x40000000) or hung the
@@ -314,7 +314,7 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_nVidSurfs = 0;
     m_fVidMemFailed = FALSE;
     m_fVidMemFullLogged = FALSE;
-    m_fOverlayProbe = pSettings->fOverlayProbe;
+    m_dwOverlayProbe = pSettings->dwOverlayProbe;
     m_fOverlayProbeStarted = FALSE;
 }
 

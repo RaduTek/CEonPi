@@ -494,6 +494,18 @@ ARM1176.
   all** (XAML blends in software itself), blits only 1-3% of time, top item the compositor's
   32 bpp window -> 16 bpp copy at ~15 Mpix/s; idlemon shows the CPU saturated by XAML rendering
   itself. `DriverAlpha` RGB565 alpha routines (`vc4blt.cpp`) are committed **off** and untested.
+- **Compositor dropped (user decision, 2026-11-29):** the XAML 10-ft UI does not need it and it made
+  GDI apps choppy (screen presents ~3/s while an app draws continuously; raising
+  `NotifyThrdPrio256` to 250 helped only a little). The video-memory heap stays (harmless).
+- **ARGB plane probe verified (2026-11-29, Pi 1 Model B, 720p, `OverlayProbe`=2, all 5 stages; plane
+  alpha works on ARGB and YUV planes, ARGB planes scale smoothly):**
+  Set plane with `vc_image_type` **43 = ARGB8888** works next to the 16 bpp legacy framebuffer; pixels
+  are `0xAARRGGBB` (blue in the low byte); plane 2 at layer fb+2 shows above the YUV plane 1 (fb+1);
+  the HVS blends **premultiplied** alpha (`src + dst * (1 - a)`), the same convention as GDI
+  `AlphaBlend` with `AC_SRC_ALPHA`. So a straight-alpha source must be premultiplied first, and an
+  alpha-0 pixel with non-zero RGB *adds* its colour. Consequence for a 32 bpp desktop: GDI writes
+  alpha 0, so desktop pixels would need alpha 255 (or a framebuffer alpha mode that treats 0 as
+  opaque, unverified) to be opaque over a video plane below them.
 - **Future goal (user, 2026-11-23): VCHIQ.** The real video acceleration path: HVS YUV planes
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would

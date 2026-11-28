@@ -66,8 +66,8 @@
 #define VC4DISP_REG_RAWFB           L"RawFrameBuffer"
 #define VC4DISP_REG_RAWFBWC         L"RawFbWriteCombine"
 
-// DWORD: 1 = run the HVS overlay plane probe (vc4overlay.cpp) after the
-// first SetMode, 0 (default) do not
+// DWORD: HVS plane probe (vc4overlay.cpp) after the first SetMode:
+// 1 = YUV plane probe (V0), 2 = ARGB plane alpha probe, 0 (default) none
 #define VC4DISP_REG_OVERLAYPROBE    L"OverlayProbe"
 
 // DWORD: 1 (default) answer the video overlay escape (vc4ovl.h), 0 do not
@@ -96,7 +96,7 @@ typedef struct {
     BOOL  fDmaCopy;
     BOOL  fRawFb;
     BOOL  fRawFbWriteCombine;
-    BOOL  fOverlayProbe;
+    DWORD dwOverlayProbe;
     BOOL  fOverlay;
     DWORD dwDmaMinPixels;
     DWORD dwDmaBurst;
@@ -384,7 +384,7 @@ private:
     VOID VidMemDeinit();
 
     // HVS overlay plane probe (vc4overlay.cpp)
-    BOOL   m_fOverlayProbe;
+    DWORD  m_dwOverlayProbe;        // 0 none, 1 YUV probe, 2 ARGB probe
     BOOL   m_fOverlayProbeStarted;
 
     // Helper functions
@@ -444,6 +444,7 @@ private:
     VOID OverlayEscapeBufferLocked(DWORD dwBuffer);
     VOID OverlayProbeStart();
     VOID OverlayProbe();
+    VOID OverlayArgbProbe();
     static DWORD WINAPI OverlayProbeThreadProc(LPVOID pContext);
 };
 

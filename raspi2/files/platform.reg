@@ -85,7 +85,10 @@ IF BSP_VC4DISP
     "RawFbWriteCombine"=dword:1
 ; OverlayProbe: 1 = test the firmware's "Set plane" tag (vc4overlay.cpp): 10 s
 ; after the desktop mode is set, show a scaled YUV colour-bar test image on an
-; HVS plane for a few stages and log each result; 0 = off. Verified 2026-11-25.
+; HVS plane for a few stages and log each result (verified 2026-11-25).
+; 2 = ARGB probe: a 32 bpp plane with per-pixel alpha over the YUV plane and
+; the desktop, 5 stages of 10 s (verified 2026-11-29: premultiplied alpha,
+; plane alpha and ARGB scaling work). 0 = off. Do not play video while a probe runs (they share plane 1).
     "OverlayProbe"=dword:0
 ; Overlay: 1 = answer the video overlay escape (vc4ovl.h, vc4overlay.cpp):
 ; one YUV image on a hardware plane above the desktop, scaled and colour-
