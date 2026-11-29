@@ -35,9 +35,17 @@ BOOL VcGencmd(const char *pszCmd, int *pnError, char *pszReply, DWORD cchReply);
 //------------------------------------------------------------------------------
 // Shared memory
 //
-// Alias for imported memory: uncached, as Linux vc-sm-cma insists on; the
-// same alias our HVS planes read through.
-#define VCSM_IMPORT_ALIAS           0xC0000000
+// VideoCore bus alias for imported memory (registry SmemImportAlias).
+// Default 0x80000000, the L2-coherent alias the Raspberry Pi Linux kernel
+// uses for DMA on the BCM2835 (bcm2708.dtsi dma-ranges; vc-sm-cma accepts
+// 0x8... or 0xC...). On the Pi 1 the ARM's memory traffic goes through the
+// VideoCore's L2 cache, so with 0xC0000000 (L2 bypassed) the decoder could
+// read stale SDRAM under our newest writes: decoding was corrupt whenever
+// it read input soon after we wrote it. Verified 2026-11-30 (Pi 1 B): with
+// 0x80000000 hardware decoding is clean (no lost frames) at 360p-1080p.
+#define VCSM_DEFAULT_IMPORT_ALIAS   0x80000000
+extern DWORD g_dwVcsmImportAlias;
+#define VCSM_IMPORT_ALIAS           g_dwVcsmImportAlias
 
 // Opens the service and announces client protocol dwClientVersion (2 =
 // the firmware reports when it has stopped using an imported block, and may

@@ -353,9 +353,18 @@ static MMRESULT OutOpen(LPWAVEFORMATEX pwfx, BOOL fQueryOnly)
     }
     LeaveCriticalSection(&g_cs);
 
-    if (mmRet == MMSYSERR_NOERROR)
-        RETAILMSG(1, (L"PWMAUD: open %u Hz %u-bit %s\r\n", pwfx->nSamplesPerSec,
-                      pwfx->wBitsPerSample, (pwfx->nChannels == 2) ? L"stereo" : L"mono"));
+    // Only when the format differs from the last open: the key click sound
+    // reopens the device for every key press (each KITL line costs ~30 ms)
+    if (mmRet == MMSYSERR_NOERROR) {
+        static DWORD s_dwLastFormat;
+        DWORD dwFormat = pwfx->nSamplesPerSec ^ ((DWORD)pwfx->wBitsPerSample << 24) ^
+                         ((DWORD)pwfx->nChannels << 30);
+        if (dwFormat != s_dwLastFormat) {
+            s_dwLastFormat = dwFormat;
+            RETAILMSG(1, (L"PWMAUD: open %u Hz %u-bit %s\r\n", pwfx->nSamplesPerSec,
+                          pwfx->wBitsPerSample, (pwfx->nChannels == 2) ? L"stereo" : L"mono"));
+        }
+    }
     return mmRet;
 }
 

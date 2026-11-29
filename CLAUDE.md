@@ -606,6 +606,32 @@ ARM1176.
   unchanged. New owner watch (`OverlayWatch`, every 500 ms) destroys the escape overlay of a dead
   process; `ovltest -external -nodestroy` verified: vchiq released the 3 frames, then vc4disp hid
   the plane (frames are freed up to 0.5 s before the hide: the HVS may briefly scan freed memory).
+  **H5 trap (observed 2026-11-29):** an MP4 container fed to `ril.video_decode` as a raw MPEG-4
+  elementary stream (iTunes `.m4v` taken for an ES by its extension) produced no frames and wedged
+  the firmware's MMAL worker: port disable, component disable/destroy and later component creates got
+  no reply until a reboot, while VCHIQ itself stayed fine. `vdectest` now sniffs the first box.
+  **H5 verified 2026-11-30 (Pi 1 Model B, 1280x720 desktop, default 64 MB GPU memory):** hardware
+  decode to the overlay, zero copy end to end (`vdectest FILE`; `vdecplay.cpp`, `mp4read.cpp`).
+  H.264 1080p 24.9 fps (95 s, 0 dropped, 0 lost), 720p 23.9, 360p iPod 29.9, MPEG-4 Part 2 480x360
+  24.9 fps, CPU idle 58-63% (76% with the decoder stalled, so decode costs ~15-18%).
+  **Key trap: the bus alias of imported memory.** On the Pi 1 the ARM's writes go through the
+  VideoCore's L2 cache; buffers imported with `0xC0000000` (L2 bypassed) made the decoder read stale
+  input whenever it read soon after we wrote: corrupt/green pictures, lost frames (gaps in output pts),
+  a 720p file swallowing 2400 frames and decoding 10. Fixed by `SmemImportAlias` = `0x80000000`
+  (registry, `vcsvc.h`; the L2-coherent alias Raspberry Pi Linux uses for DMA on the BCM2835); the
+  HVS reads the frames through it too. Many wrong turns before this (flow control, buffer counts,
+  FFmpeg parameters) were chasing this one cause. Setup now mirrors Linux `bcm2835-codec` (the only
+  reference with zero copy into ARM memory): input format flags 0, `FRAME_END`(+`KEYFRAME`) per
+  frame, SPS/PPS/VOL as bitstream before the first frame, pts only, 512/768 KB input buffers,
+  `buffer_num` 33 (firmware header pool), 11 output buffers; feed only while the decoder holds >= 3
+  empty output buffers. MP4s are recognised by their first box (iTunes `.m4v` are MP4).
+  Other observed traps (2026-11-29, zero copy, 64 MB GPU memory): FFmpeg's
+  `MMAL_PARAMETER_EXTRA_BUFFERS`=10 on the output port made a 1080p decode fail at once with a flood of
+  `ENOSPC` error events, after which the MMAL worker stopped answering (reboot); FFmpeg's input
+  `MAX_NUM_CALLBACKS`=-11 coincided with green lower picture areas; neither is used. Flow control by
+  counting "fed - decoded" frames stalls (the decoder does not output one frame per input frame);
+  `vdecplay.cpp` paces by decode time (1 s lead over the newest output) and gives the decoder
+  11 output buffers in ARM RAM.
   Code: `src\drivers\vchiq` (catalog item `BSP_VCHIQ`; FreeBSD core +
   `vchiq_cecompat.h` OS layer + `vchiq_ce.c` platform + `vchiqdrv.c`), OAL `SYSINTR_VCHIQ` = 21 (ARM
   doorbell 0, basic IRQ bit 2, `intr.c`). `VCHIQ_ENABLE_DEBUG` must stay 1: it sizes `debug[]` inside the

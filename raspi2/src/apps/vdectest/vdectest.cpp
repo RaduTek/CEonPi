@@ -15,8 +15,21 @@
 //      then asks for,
 //   6. destroys the component.
 // Every result goes to the debug output (KITL) as lines starting with
-// "vdectest:"; a message box says when it is done. Decoding files to the
-// screen comes with milestone H5.
+// "vdectest:"; a message box says when it is done.
+//
+// Milestone H5: "vdectest [options] FILE" decodes FILE with the hardware
+// decoder and shows it full screen on vc4disp's video overlay, zero copy
+// end to end (vdecplay.cpp). FILE is an MP4/MOV (H.264, MPEG-4 Part 2,
+// H.263; mp4read.cpp) or an elementary stream by extension (.h264 .264
+// .m4v .263 .m2v .mpv .vc1). Options:
+//   -nodisplay   decode only (decoder speed; frames go straight back)
+//   -avc         H.264 from MP4 as avcC + length-prefixed NAL units
+//                (default: converted to Annex B start codes)
+//   -fps N       frame rate of elementary streams (default 25)
+//   -t SECONDS   stop after this long
+//   -inbufs N    input buffers (default 10), -outbufs N (default: the
+//                decoder's number + 10, as FFmpeg)
+// Esc stops. Statistics every 5 s in the debug output.
 //
 // Optional image component: set BSP_VDECTEST=1 (catalog item "Hardware
 // video decode test (vdectest.exe)"). Needs vchiq.dll (BSP_VCHIQ=1).
@@ -25,7 +38,9 @@
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
+#include <stdlib.h>
 #include <vcmmal.h>
+#include "vdectest.h"
 
 #define PROBE_MEM_BYTES     (1024 * 1024)
 #define PROBE_WIDTH         1920
@@ -33,7 +48,6 @@
 
 static int g_nErrors;
 
-#define Log VcMmalLog
 
 static void FourccText(DWORD fcc, char *psz)
 {
@@ -230,17 +244,95 @@ static void Probe(void)
     VcMmalClose(pMmal);
 }
 
+// Splits the command line into arguments ("..." keeps spaces)
+static int SplitArgs(LPWSTR pszLine, LPWSTR *argv, int maxArgs)
+{
+    int argc = 0;
+    WCHAR *p = pszLine;
+
+    while (p != NULL && *p != L'\0' && argc < maxArgs) {
+        while (*p == L' ' || *p == L'\t') p++;
+        if (*p == L'\0') break;
+        if (*p == L'"') {
+            argv[argc++] = ++p;
+            while (*p != L'\0' && *p != L'"') p++;
+        } else {
+            argv[argc++] = p;
+            while (*p != L'\0' && *p != L' ' && *p != L'\t') p++;
+        }
+        if (*p != L'\0') *p++ = L'\0';
+    }
+    return argc;
+}
+
+static void Usage(void)
+{
+    Log("vdectest: usage: vdectest [-probe]");
+    Log("vdectest:        vdectest [-nodisplay] [-avc] [-fps N] [-t SECONDS] "
+        "[-inbufs N] [-outbufs N] FILE");
+    Log("vdectest: FILE: .mp4/.mov/.m4v-in-MP4 (H.264, MPEG-4, H.263), or an elementary "
+        "stream: .h264 .264 .m4v .263 .m2v .mpv .vc1");
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine,
     int nCmdShow)
 {
-    WCHAR msg[128];
+    WCHAR msg[256], wszError[160];
+    LPWSTR argv[16];
+    int argc, i;
+    PLAY_OPTIONS opt;
+    char szError[160];
+    BOOL fProbe = FALSE;
 
     (void)hInstance;
     (void)hPrevInstance;
     (void)nCmdShow;
 
-    if (lpCmdLine != NULL && lpCmdLine[0] != L'\0' && _wcsicmp(lpCmdLine, L"-probe") != 0) {
-        Log("vdectest: unknown arguments (only -probe so far)");
+    memset(&opt, 0, sizeof(opt));
+    opt.dwFpsNum = 25000;
+    opt.dwFpsDen = 1000;
+    opt.nInBufs = 10;
+    opt.nOutBufs = 0;          // 0 = the decoder's number + 10 (vdecplay.cpp)
+    argc = SplitArgs(lpCmdLine, argv, 16);
+    for (i = 0; i < argc; i++) {
+        if (!_wcsicmp(argv[i], L"-probe")) {
+            fProbe = TRUE;
+        } else if (!_wcsicmp(argv[i], L"-nodisplay")) {
+            opt.fNoDisplay = TRUE;
+        } else if (!_wcsicmp(argv[i], L"-avc")) {
+            opt.fAvc = TRUE;
+        } else if (!_wcsicmp(argv[i], L"-fps") && i + 1 < argc) {
+            // e.g. 25 or 29.97
+            double fps = wcstod(argv[++i], NULL);
+            if (fps > 0.5 && fps < 500) opt.dwFpsNum = (DWORD)(fps * 1000 + 0.5);
+        } else if (!_wcsicmp(argv[i], L"-t") && i + 1 < argc) {
+            opt.dwSeconds = (DWORD)_wtoi(argv[++i]);
+        } else if (!_wcsicmp(argv[i], L"-inbufs") && i + 1 < argc) {
+            opt.nInBufs = (DWORD)_wtoi(argv[++i]);
+        } else if (!_wcsicmp(argv[i], L"-outbufs") && i + 1 < argc) {
+            opt.nOutBufs = (DWORD)_wtoi(argv[++i]);
+        } else if (argv[i][0] == L'-') {
+            Usage();
+            return 2;
+        } else {
+            opt.pszFile = argv[i];
+        }
+    }
+    if (opt.nOutBufs != 0 && opt.nOutBufs < 3) opt.nOutBufs = 3;
+    if (opt.nInBufs < 2) opt.nInBufs = 2;
+
+    if (opt.pszFile != NULL && !fProbe) {
+        Log("vdectest: playing %S", opt.pszFile);
+        if (!PlayFile(&opt, szError, sizeof(szError))) {
+            Log("vdectest: FAILED: %s", szError);
+            for (i = 0; szError[i] != '\0' && i < 159; i++) wszError[i] = (WCHAR)(BYTE)szError[i];
+            wszError[i] = L'\0';
+            wsprintf(msg, L"Playback failed:\r\n%s", wszError);
+            MessageBox(NULL, msg, L"vdectest", MB_OK | MB_ICONWARNING);
+            return 1;
+        }
+        Log("vdectest: done");
+        return 0;
     }
 
     Log("vdectest: probe start");

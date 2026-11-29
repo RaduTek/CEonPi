@@ -229,7 +229,10 @@ typedef union {
 #define MMAL_EVENT_PARAMETER_CHANGED MMAL_FOURCC('E', 'P', 'C', 'H')
 
 // FORMAT_CHANGED event data: this, then an MMAL_ES_FORMAT_T, then its
-// MMAL_ES_SPECIFIC_FORMAT_T, then the extradata (userland mmal_events.c)
+// MMAL_ES_SPECIFIC_FORMAT_T, then the extradata (userland mmal_events.c).
+// With a zero-copy output port the decoder writes the event into one of
+// the port's buffers and returns that buffer with cmd = the event (Linux
+// bcm2835-codec handle_fmt_changed); otherwise it comes as EVENT_TO_HOST.
 typedef struct {
     DWORD buffer_size_min;
     DWORD buffer_num_min;
@@ -274,6 +277,21 @@ typedef struct {
 #define MMAL_PARAMETER_VIDEO_INTERLACE_TYPE         131118
 #define MMAL_PARAMETER_VIDEO_INTERPOLATE_TIMESTAMPS 131119
 #define MMAL_PARAMETER_VIDEO_MAX_NUM_CALLBACKS      131121
+#define MMAL_PARAMETER_VIDEO_VALIDATE_TIMESTAMPS    131127
+#define MMAL_PARAMETER_VIDEO_STOP_ON_PAR_COLOUR_CHANGE 131128
+
+// MMAL_PARAMETER_VIDEO_INTERLACE_TYPE value (after the parameter header)
+#define MMAL_INTERLACE_PROGRESSIVE                  0
+#define MMAL_INTERLACE_FIELD_SINGLE_UPPER_FIRST     1
+#define MMAL_INTERLACE_FIELD_SINGLE_LOWER_FIRST     2
+#define MMAL_INTERLACE_FIELDS_INTERLEAVED_UPPER_FIRST 3
+#define MMAL_INTERLACE_FIELDS_INTERLEAVED_LOWER_FIRST 4
+#define MMAL_INTERLACE_MIXED                        5
+
+typedef struct {
+    DWORD eMode;                    // MMAL_INTERLACE_*
+    MMAL_BOOL_T bRepeatFirstField;
+} MMAL_VIDEO_INTERLACE_T;
 
 typedef struct {
     DWORD id;

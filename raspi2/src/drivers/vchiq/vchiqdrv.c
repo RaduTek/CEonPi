@@ -45,6 +45,7 @@
 #define REG_REMOTE_TIMEOUT      L"RemoteTimeoutMs"
 #define REG_SMEM_VERSION        L"SmemClientVersion"
 #define REG_PROBE               L"Probe"
+#define REG_IMPORT_ALIAS        L"SmemImportAlias"
 
 #define DEFAULT_IST_PRIORITY    105
 #define DEFAULT_THREAD_PRIORITY 106
@@ -257,11 +258,13 @@ DWORD VCQ_Init(LPCTSTR pContext, LPCVOID lpvBusContext)
         DEFAULT_REMOTE_TIMEOUT);
     g_dwSmemVersion = RegReadDword(hKey, REG_SMEM_VERSION, DEFAULT_SMEM_VERSION);
     g_fProbe = (RegReadDword(hKey, REG_PROBE, 1) != 0);
+    g_dwVcsmImportAlias = RegReadDword(hKey, REG_IMPORT_ALIAS, VCSM_DEFAULT_IMPORT_ALIAS) &
+        0xC0000000;
     if (hKey != NULL) RegCloseKey(hKey);
 
-    RETAILMSG(1, (L"vchiq: init, SysIntr %u, bus offset 0x%08x, priorities %d/%d, "
-        L"log level %d\r\n", cfg.dwSysIntr, cfg.dwBusOffset, cfg.nIstPriority,
-        cfg.nThreadPriority, cfg.nLogLevel));
+    RETAILMSG(1, (L"vchiq: init, SysIntr %u, bus offset 0x%08x, import alias 0x%08x, "
+        L"priorities %d/%d, log level %d\r\n", cfg.dwSysIntr, cfg.dwBusOffset,
+        g_dwVcsmImportAlias, cfg.nIstPriority, cfg.nThreadPriority, cfg.nLogLevel));
 
     g_hConnectedEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
     g_hReadyEvent = CreateEvent(NULL, TRUE, FALSE, NULL);

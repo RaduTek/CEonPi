@@ -282,6 +282,11 @@ static BOOL MsgSend(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn)
         SetLastError(ERROR_INVALID_HANDLE);
         return FALSE;
     }
+    // The caller may just have written a buffer this message hands to the
+    // VideoCore (e.g. a zero-copy MMAL input buffer, mapped uncached): get
+    // those writes out of the ARM write buffer first (vc4disp's mailbox
+    // thread does the same before every message)
+    CacheRangeFlush(NULL, 0, CACHE_SYNC_WRITEBACK);
     status = vchiq_queue_message(s->h, VcCopyFromContext,
         (void *)(pBufIn + sizeof(*pHdr)), pHdr->cbData);
     ServicePut(s);

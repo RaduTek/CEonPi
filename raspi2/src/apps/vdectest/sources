@@ -1,7 +1,8 @@
 # Hardware video decode test (src\apps\vdectest, vdectest.exe).
 #
 # Talks to the VideoCore's MMAL video decoder through vcmmal.lib and
-# vchiq.dll (VCQ1:). H3: probes the decoder; see vdectest.cpp. Included in
+# vchiq.dll (VCQ1:). H3: probes the decoder; H5: decodes files to the
+# screen (vdecplay.cpp, mp4read.cpp); see vdectest.cpp. Included in
 # the image only when BSP_VDECTEST=1 (catalog item "Hardware video decode
 # test (vdectest.exe)"); needs BSP_VCHIQ=1.
 
@@ -15,4 +16,6 @@ TARGETLIBS= \
     $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
 
 SOURCES= \
-    vdectest.cpp
+    vdectest.cpp \
+    vdecplay.cpp \
+    mp4read.cpp

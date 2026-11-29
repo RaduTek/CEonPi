@@ -101,6 +101,8 @@ typedef struct {
     DWORD kernel_id;
 } SM_MEM_REQUEST_REPLY_MSG;
 
+DWORD g_dwVcsmImportAlias = VCSM_DEFAULT_IMPORT_ALIAS;   // see vcsvc.h
+
 static VCHIQ_SERVICE_HANDLE_T g_hSmem;
 static CRITICAL_SECTION g_csSend;       // trans_id + one waiting request
 static CRITICAL_SECTION g_csState;

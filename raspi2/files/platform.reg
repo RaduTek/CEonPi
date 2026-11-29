@@ -413,6 +413,10 @@ IF BSP_VCHIQ
    ; Shared memory protocol announced to the firmware: 2 = it reports when it
    ; has stopped using imported memory (and may ask us for memory); 0 = none.
    "SmemClientVersion"=dword:2
+   ; VideoCore bus alias for memory imported for MMAL and the overlay:
+   ; 80000000 = L2-coherent (what Linux uses on the BCM2835); C0000000 =
+   ; uncached, L2 bypassed (may read stale data the ARM wrote through L2).
+   "SmemImportAlias"=dword:80000000
    ; 1 = at load, log firmware answers (version, memory split, enabled
    ; codecs) and import/free a 64 KB test block (hardware decode bring-up).
    "Probe"=dword:1
