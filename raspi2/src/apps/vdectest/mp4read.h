@@ -32,6 +32,9 @@ typedef struct {
     char        szCodec[5];         // sample entry type, e.g. "avc1"
     DWORD       dwWidth;
     DWORD       dwHeight;
+    LONG        lParNum, lParDen;   // 'pasp' pixel aspect ratio (0 = none)
+    DWORD       dwDispWidth;        // 'tkhd' presentation size (0 = none)
+    DWORD       dwDispHeight;
     DWORD       dwTimeScale;
     BYTE       *pConfig;            // avcC body or DecoderSpecificInfo
     DWORD       cbConfig;

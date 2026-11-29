@@ -46,6 +46,7 @@
 #include <string.h>
 #include <vc4ovl.h>
 #include "mp4read.h"
+#include "vidinfo.h"
 #include "vdectest.h"
 
 #define MAX_IN_BUFS         20
@@ -154,6 +155,7 @@ typedef struct {
     DWORD fmtW, fmtH, fmtPitch;
     MMAL_RECT_T crop;
     MMAL_RATIONAL_T par;
+    LONG lParNum, lParDen;      // from the stream/container (0 = not stated)
 
     // Display
     HDC hdc;
@@ -635,6 +637,96 @@ static void SetGeometry(const MMAL_ES_SPECIFIC_FORMAT_T *es)
     g_p.fmtPitch = es->video.width;         // MMAL I420: pitch = (aligned) width
     g_p.crop = es->video.crop;
     g_p.par = es->video.par;
+    // The decoder reports 1:1 even for anamorphic streams (2026-11-30): use
+    // what the stream or the container states
+    if (g_p.lParNum > 0 && g_p.lParDen > 0 &&
+        (g_p.par.num <= 0 || g_p.par.den <= 0 || g_p.par.num == g_p.par.den)) {
+        g_p.par.num = g_p.lParNum;
+        g_p.par.den = g_p.lParDen;
+    }
+}
+
+//------------------------------------------------------------------------------
+// Pixel aspect ratio: MP4 'pasp', else the bitstream's sequence header, else
+// the MP4 track's presentation size (tkhd)
+//
+
+static void ReduceRatio(LONG *pn, LONG *pd)
+{
+    LONG a = *pn, b = *pd, t;
+
+    while (b != 0) {
+        t = a % b;
+        a = b;
+        b = t;
+    }
+    if (a > 1) {
+        *pn /= a;
+        *pd /= a;
+    }
+}
+
+static void DetectAspect(void)
+{
+    char szWhat[96];
+    LONG n = 0, d = 0;
+    BYTE *pBuf = NULL;
+    DWORD cb = 0;
+
+    szWhat[0] = '\0';
+    if (g_p.fMp4 && g_p.mp4.lParNum > 0 && g_p.mp4.lParDen > 0) {
+        n = g_p.mp4.lParNum;
+        d = g_p.mp4.lParDen;
+        _snprintf(szWhat, sizeof(szWhat), "MP4 pasp");
+    } else {
+        if (g_p.fMp4) {
+            // Configuration with start codes: Annex B SPS/PPS, MPEG-4 VOL,
+            // MPEG-2 sequence header
+            if (g_p.mp4.dwCodec == MP4_CODEC_H264 && g_p.mp4.pConfig != NULL) {
+                DWORD cbMax = g_p.mp4.cbConfig * 2 + 64;
+                pBuf = (BYTE *)LocalAlloc(LMEM_FIXED, cbMax);
+                if (pBuf != NULL) {
+                    cb = Mp4AvcCToAnnexB(g_p.mp4.pConfig, g_p.mp4.cbConfig, pBuf, cbMax);
+                }
+            } else if (g_p.mp4.pConfig != NULL) {
+                pBuf = (BYTE *)LocalAlloc(LMEM_FIXED, g_p.mp4.cbConfig);
+                if (pBuf != NULL) {
+                    memcpy(pBuf, g_p.mp4.pConfig, g_p.mp4.cbConfig);
+                    cb = g_p.mp4.cbConfig;
+                }
+            }
+        } else {
+            // Elementary stream: the sequence header is near the start
+            HANDLE h = CreateFile(g_p.opt->pszFile, GENERIC_READ, FILE_SHARE_READ, NULL,
+                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+            if (h != INVALID_HANDLE_VALUE) {
+                pBuf = (BYTE *)LocalAlloc(LMEM_FIXED, 256 * 1024);
+                if (pBuf != NULL && !ReadFile(h, pBuf, 256 * 1024, &cb, NULL)) cb = 0;
+                CloseHandle(h);
+            }
+        }
+        if (pBuf != NULL && cb > 0 &&
+            !VidParseAspect(g_p.dwEncoding, pBuf, cb, &n, &d, szWhat, sizeof(szWhat))) {
+            n = d = 0;
+        }
+        if (pBuf != NULL) LocalFree(pBuf);
+        if (n <= 0 && g_p.fMp4 && g_p.mp4.dwDispWidth > 0 && g_p.mp4.dwDispHeight > 0 &&
+            g_p.mp4.dwWidth > 0 && g_p.mp4.dwHeight > 0 &&
+            g_p.mp4.dwDispWidth * g_p.mp4.dwHeight != g_p.mp4.dwDispHeight * g_p.mp4.dwWidth) {
+            n = (LONG)(g_p.mp4.dwDispWidth * g_p.mp4.dwHeight);
+            d = (LONG)(g_p.mp4.dwDispHeight * g_p.mp4.dwWidth);
+            _snprintf(szWhat, sizeof(szWhat), "MP4 tkhd %ux%u", g_p.mp4.dwDispWidth,
+                g_p.mp4.dwDispHeight);
+        }
+    }
+    if (n > 0 && d > 0) {
+        ReduceRatio(&n, &d);
+        g_p.lParNum = n;
+        g_p.lParDen = d;
+        Log("vdectest: pixel aspect %d:%d (%s)", n, d, szWhat);
+    } else {
+        Log("vdectest: pixel aspect not stated, square pixels");
+    }
 }
 
 static BOOL HandleFormatChange(void)
@@ -1250,6 +1342,7 @@ BOOL PlayFile(const PLAY_OPTIONS *pOpt, char *pszError, DWORD cchError)
     pszError[0] = '\0';
 
     if (!OpenSource(pszError, cchError)) goto done;
+    DetectAspect();
     if (g_p.fMp4) {
         Log("vdectest: %s %ux%u, %u samples, timescale %u, largest sample %u bytes, %s",
             g_p.pszCodec, g_p.dwWidth, g_p.dwHeight, g_p.mp4.nSamples, g_p.mp4.dwTimeScale,

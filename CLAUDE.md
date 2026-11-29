@@ -625,6 +625,12 @@ ARM1176.
   frame, SPS/PPS/VOL as bitstream before the first frame, pts only, 512/768 KB input buffers,
   `buffer_num` 33 (firmware header pool), 11 output buffers; feed only while the decoder holds >= 3
   empty output buffers. MP4s are recognised by their first box (iTunes `.m4v` are MP4).
+  Also verified 2026-11-30: MPEG-2 ES (576p/480p DVD, 720p, 1080p, 1080i) and 1080p VC-1 (Blu-ray
+  ES) decode cleanly (needs the user's patched `start.elf`). **The decoder reports `par 1/1` for
+  every stream, anamorphic ones included**, so `vdectest` takes the pixel aspect from MP4 `pasp`,
+  else the stream header (H.264 SPS VUI, MPEG-2 sequence header DAR, MPEG-4 VOL, VC-1 sequence
+  header; `vidinfo.cpp`), else MP4 `tkhd`; verified on DVD 16:9 (64:45, 32:27) and a `pasp`
+  4995:4264 H.264 file. 1080i MPEG-2 reports interlace mode 3 and is shown without deinterlacing.
   Other observed traps (2026-11-29, zero copy, 64 MB GPU memory): FFmpeg's
   `MMAL_PARAMETER_EXTRA_BUFFERS`=10 on the output port made a 1080p decode fail at once with a flood of
   `ENOSPC` error events, after which the MMAL worker stopped answering (reboot); FFmpeg's input

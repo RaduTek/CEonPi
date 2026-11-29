@@ -170,6 +170,13 @@ static BOOL ParseStsd(MP4_FILE *pf, const BYTE *p, DWORD cb, char *pszError, DWO
     pf->dwWidth = Rd16(entry.pBody + 24);
     pf->dwHeight = Rd16(entry.pBody + 26);
 
+    // PixelAspectRatioBox (14496-12 12.1.4): hSpacing, vSpacing
+    if (FindBox(entry.pBody + 78, entry.cbBody - 78, FOURCC_BE('p', 'a', 's', 'p'), &child) &&
+        child.cbBody >= 8 && Rd32(child.pBody) != 0 && Rd32(child.pBody + 4) != 0) {
+        pf->lParNum = (LONG)Rd32(child.pBody);
+        pf->lParDen = (LONG)Rd32(child.pBody + 4);
+    }
+
     switch (entry.dwType) {
     case FOURCC_BE('a', 'v', 'c', '1'):
     case FOURCC_BE('a', 'v', 'c', '3'):
@@ -331,7 +338,7 @@ bad:
 static BOOL ParseMoov(MP4_FILE *pf, const BYTE *p, DWORD cb, char *pszError, DWORD cchError)
 {
     const BYTE *q = p, *end = p + cb;
-    BOX trak, mdia, hdlr, mdhd, minf, stbl, mvex;
+    BOX trak, mdia, hdlr, mdhd, minf, stbl, mvex, tkhd;
 
     if (FindBox(p, cb, FOURCC_BE('m', 'v', 'e', 'x'), &mvex)) {
         _snprintf(pszError, cchError, "fragmented MP4 (mvex) not supported: remux with "
@@ -351,6 +358,15 @@ static BOOL ParseMoov(MP4_FILE *pf, const BYTE *p, DWORD cb, char *pszError, DWO
         }
         pf->dwTimeScale = (mdhd.pBody[0] == 1) ? Rd32(mdhd.pBody + 20) : Rd32(mdhd.pBody + 12);
         if (pf->dwTimeScale == 0) pf->dwTimeScale = 1000;
+        // tkhd width/height (16.16): the presentation size, which can differ
+        // from the coded size for anamorphic video (version 1: 64-bit times)
+        if (FindBox(trak.pBody, trak.cbBody, FOURCC_BE('t', 'k', 'h', 'd'), &tkhd)) {
+            DWORD off = (tkhd.cbBody > 0 && tkhd.pBody[0] == 1) ? 88 : 76;
+            if (tkhd.cbBody >= off + 8) {
+                pf->dwDispWidth = Rd32(tkhd.pBody + off) >> 16;
+                pf->dwDispHeight = Rd32(tkhd.pBody + off + 4) >> 16;
+            }
+        }
         if (!FindBox(mdia.pBody, mdia.cbBody, FOURCC_BE('m', 'i', 'n', 'f'), &minf) ||
             !FindBox(minf.pBody, minf.cbBody, FOURCC_BE('s', 't', 'b', 'l'), &stbl)) {
             continue;
