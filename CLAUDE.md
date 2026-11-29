@@ -549,6 +549,23 @@ ARM1176.
   `cutout: 256 desktop updates, ...`, Debug image), so caching did not measurably help; a slight
   lag the user felt was gone in the same test (per-tag logging was removed at the same time).
   Unexplored: the Debug build's unoptimized loop, two pixels per read.
+  `HalCanCreateSurface` refuses overlay surfaces in any format but YV12 (`DDERR_INVALIDPIXELFORMAT`):
+  DDGPE otherwise made TCPMP's RGB fallback (a PNG album cover with alpha) an ordinary surface whose
+  UpdateOverlay failed, leaving the key colour on screen; refused, TCPMP draws the picture itself
+  (verified).
+- **Escape colour key (B2) verified (2026-11-29, Pi 1 Model B, 720p, 16 bpp):** SHOW of the video
+  overlay with `VC4OVL_FLAG_KEYDEST` + `dwColorKey` (screen pixel format; new last request field,
+  `VC4OVL_REQUEST_V1_SIZE`/`_V2_SIZE` keep older apps working, the UI plane checks `dwAlpha`
+  against V2) drives the same cutout as DirectDraw. `ovltest` phase 8 (magenta key, a GDI box
+  bouncing over moving video): box shown over the video, 29.9 fps, 0 failed; TCPMP keying and the
+  OSD over TCPMP unchanged. Edge artefacts remain while the box and the video move (black/magenta
+  trails, even with every pixel painted once and the key painted only after a waited move);
+  accepted, TCPMP shows none. **Application-facing documentation of the escape (video overlay, UI
+  plane, colour key) is `docs/overlay.md`.** B3 (AlphaBlend translucency into the cutout) is parked:
+  XAML hands the driver opaque pixels and translucent UI over video belongs on the UI plane.
+- TCPMP's "Show video in background" (`PLAYER_SHOWINBACKGROUND`, default off on CE): TCPMP hides
+  the overlay itself when it thinks it is not the foreground app (`player.c` `UpdateVideoEx`); a
+  hidden paused video is TCPMP behaviour, not the driver.
 - **Future goal (user, 2026-11-23): VCHIQ.** The real video acceleration path: HVS YUV planes
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would

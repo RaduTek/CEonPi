@@ -16,7 +16,9 @@
 //            process owns it.
 //   DESTROY  hides the plane, unmaps and frees the buffers.
 //   SHOW     rcSrc (pixels of the image), rcDst (screen pixels; clipped to
-//            the screen by the driver), fShow.
+//            the screen by the driver), fShow. With VC4OVL_FLAG_KEYDEST the
+//            video shows only where the desktop has the colour dwColorKey
+//            (destination colour key, see below).
 //   FLIP     dwBuffer: the buffer to display from now on. With
 //            VC4OVL_FLAG_WAIT the call returns once the firmware has
 //            answered the plane update (dwSeqDone >= the flip's sequence).
@@ -46,6 +48,18 @@
 //   dwFlags has VC4OVL_FLAG_ALPHA (255 otherwise); it multiplies every
 //   pixel. SHOW scales rcSrc to rcDst like the video overlay.
 //
+// Destination colour key (2026-11-29): SHOW of the video overlay with
+// VC4OVL_FLAG_KEYDEST and dwColorKey (the key in the screen's pixel format:
+// an RGB565 value on the 16 bpp desktop, 0x00RRGGBB on 32 bpp) makes the
+// desktop show over the video wherever its pixels are not the key, like
+// DirectDraw's DDOVER_KEYDEST: paint the key colour into the video's
+// rectangle and draw windows, menus or text over it with GDI as usual. The
+// driver keeps a copy of the desktop over the video on its own plane
+// between the video and the UI plane (the "cutout"), updated after every
+// GDI drawing operation, so no polling is needed. SHOW without the flag
+// (or a hide) turns it off. Fails with ERROR_NOT_SUPPORTED when the driver
+// has it switched off (registry Cutout=0) or the desktop is not 16/32 bpp.
+//
 // Every SHOW and FLIP takes a sequence number (dwSeqQueued); dwSeqDone is
 // the newest one the firmware has answered. The answer does not mean the
 // HVS has stopped reading the previous buffer (flipping far faster than the
@@ -66,6 +80,7 @@
 #define VC4OVL_FLAG_WAIT            0x00000001
 #define VC4OVL_FLAG_UI              0x00000002  // command is for the UI plane
 #define VC4OVL_FLAG_ALPHA           0x00000004  // SHOW: dwAlpha is valid
+#define VC4OVL_FLAG_KEYDEST         0x00000008  // SHOW (video): dwColorKey is valid
 
 #define VC4OVL_MAX_BUFFERS          3
 #define VC4OVL_MAX_WIDTH            2048
@@ -92,10 +107,13 @@ typedef struct {
     DWORD fShow;            // SHOW
     DWORD dwBuffer;         // FLIP
     DWORD dwAlpha;          // SHOW with VC4OVL_FLAG_ALPHA: plane alpha 0..255
+    DWORD dwColorKey;       // SHOW with VC4OVL_FLAG_KEYDEST: screen pixel value
 } VC4OVL_REQUEST;
 
-// Size of the request before dwAlpha was added; the driver accepts both
-#define VC4OVL_REQUEST_V1_SIZE      (sizeof(VC4OVL_REQUEST) - sizeof(DWORD))
+// Sizes of older requests, still accepted: V1 ends before dwAlpha, V2
+// before dwColorKey
+#define VC4OVL_REQUEST_V1_SIZE      (sizeof(VC4OVL_REQUEST) - 2 * sizeof(DWORD))
+#define VC4OVL_REQUEST_V2_SIZE      (sizeof(VC4OVL_REQUEST) - sizeof(DWORD))
 
 typedef struct {
     DWORD dwSize;           // sizeof(VC4OVL_INFO)

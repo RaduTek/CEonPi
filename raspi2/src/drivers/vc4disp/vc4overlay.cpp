@@ -133,7 +133,7 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
     const VC4OVL_REQUEST *pReq = (const VC4OVL_REQUEST*)pvIn;
     VC4OVL_INFO *pInfo = NULL;
     DWORD dwCaller, dwSeq = 0, dwError = ERROR_SUCCESS;
-    BOOL fWait = FALSE;
+    BOOL fWait = FALSE, fKey;
     BYTE *frames[VC4OVL_MAX_BUFFERS];
 
     if (!m_fOverlayEnabled) return 0;
@@ -156,11 +156,14 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
          pReq->dwFourCC == VC4OVL_FOURCC_ARGB)
     ) {
         return UiEscape(pReq,
-            cjIn >= sizeof(VC4OVL_REQUEST) && pReq->dwSize >= sizeof(VC4OVL_REQUEST),
+            cjIn >= VC4OVL_REQUEST_V2_SIZE && pReq->dwSize >= VC4OVL_REQUEST_V2_SIZE,
             pInfo, dwCaller);
     }
 
     EnterCriticalSection(&m_csOvl);
+
+    // A cutout left from an earlier hide: free it once that was answered
+    CutoutReleaseIdle();
 
     // Everything but CREATE and QUERY needs the caller's own overlay
     if (pReq->dwCommand != VC4OVL_CMD_CREATE &&
@@ -200,6 +203,25 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
             dwError = ERROR_INVALID_PARAMETER;
             break;
         }
+
+        // Destination colour key (vc4cutout.cpp): the cutout's pixels for
+        // the new rectangle are converted before the plane update is queued
+        fKey = (pReq->dwFlags & VC4OVL_FLAG_KEYDEST) != 0;
+        if (fKey && (cjIn < sizeof(VC4OVL_REQUEST) ||
+            pReq->dwSize < sizeof(VC4OVL_REQUEST))
+        ) {
+            dwError = ERROR_INVALID_PARAMETER;
+            break;
+        }
+        if (fKey && (!CutoutEnabled() ||
+            (m_gpeMode.Bpp != 16 && m_gpeMode.Bpp != 32))
+        ) {
+            dwError = ERROR_NOT_SUPPORTED;
+            break;
+        }
+        CutoutPrepare(fKey && pReq->fShow, FALSE, fKey ? pReq->dwColorKey : 0,
+            pReq->fShow ? &pReq->rcDst : NULL);
+
         EnterCriticalSection(&m_csMbox);
         m_fOvlShow = (pReq->fShow != 0);
         if (m_fOvlShow) {
@@ -207,6 +229,7 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
             m_rcOvlDst = pReq->rcDst;
         }
         dwSeq = OverlayQueueLocked();
+        CutoutQueueLocked(dwSeq);
         LeaveCriticalSection(&m_csMbox);
         MboxWake();
         fWait = (pReq->dwFlags & VC4OVL_FLAG_WAIT) != 0;
@@ -409,12 +432,15 @@ VOID Vc4GPE::OverlayDestroy()
 
     if (!m_fOvlCreated) return;
 
+    CutoutPrepare(FALSE, FALSE, 0, NULL);
     EnterCriticalSection(&m_csMbox);
     m_fOvlShow = FALSE;
     dwSeq = OverlayQueueLocked();
+    CutoutQueueLocked(dwSeq);
     LeaveCriticalSection(&m_csMbox);
     MboxWake();
     fHidden = OverlayWait(dwSeq, OVL_DESTROY_WAIT_MS);
+    CutoutReleaseIdle();
 
     EnterCriticalSection(&m_csMbox);
     m_fOvlCreated = FALSE;
