@@ -570,6 +570,18 @@ ARM1176.
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would
   sit on top of that.
+- **Hardware video decode (planned 2026-11-29, nothing built):** VCHIQ transport (`vchiq.dll`, FreeBSD
+  port) + user-mode MMAL client + `vdectest.exe`, decoding into vchiq-owned buffers the overlay plane
+  shows by bus address (zero copy); later DirectShow filters and fdk-aac. Plan with milestones H1-H6 and
+  the reference facts: `~/.claude/plans/vc4-hwdecode.md`. References in `C:\Dev` (`freebsd`,
+  `raspberrypi\{linux,userland}`, `ffmpeg`, `fdk-aac`).
+  **H1 verified 2026-11-29 (Pi 1 Model B):** slots at bus `0x4xxxxxxx` (BusOffset `0x40000000` works),
+  `VCHIQ_INIT` answer 0, VideoCore side initialised at once, CONNECT done with 1 doorbell (VCHIQ v8).
+  Code: `src\drivers\vchiq` (catalog item `BSP_VCHIQ`; FreeBSD core +
+  `vchiq_cecompat.h` OS layer + `vchiq_ce.c` platform + `vchiqdrv.c`), OAL `SYSINTR_VCHIQ` = 21 (ARM
+  doorbell 0, basic IRQ bit 2, `intr.c`). `VCHIQ_ENABLE_DEBUG` must stay 1: it sizes `debug[]` inside the
+  shared slot-zero layout the firmware checks. `VCHIQ_MAX_SERVICES` is 64 (was 4096: one semaphore each).
+  Trap: Git Bash `sed -i` on a CRLF file stripped every CR; edit LF and re-add `\r`, then check.
 - **D2 dropped (user decision, 2026-11-23):** the firmware already picks the native resolution per
   display and `config.txt` can override it, which beats registry settings plus an image rebuild.
   Depth stays **16 bpp RGB565**, fixed at compile time by `VID_BITSPP` (`image_cfg.h`) and requested by

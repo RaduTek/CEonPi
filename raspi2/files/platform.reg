@@ -389,6 +389,29 @@ ENDIF BSP_AUDIO
 ENDIF BSP_NOAUDIO !
 ; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
 
+; VCHIQ - message queue interface to the VideoCore firmware (src\drivers\vchiq),
+; the transport for hardware video decode (MMAL). Optional: catalog item
+; "VideoCore VCHIQ interface" sets BSP_VCHIQ=1.
+IF BSP_VCHIQ
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\VCHIQ]
+   "Prefix"="VCQ"
+   "Dll"="vchiq.dll"
+   "Index"=dword:1
+   "Order"=dword:28
+   ; Static SysIntr for ARM doorbell 0 (basic IRQ 2), wired in the OAL as
+   ; SYSINTR_VCHIQ (= 21).
+   "SysIntr"=dword:15
+   ; Physical to VideoCore bus address offset for the slot memory (as dwchci).
+   "BusOffset"=dword:40000000
+   ; Doorbell IST and VCHIQ core thread priorities (105/106): below USB's IST
+   ; (101), above audio (110).
+   "Priority256"=dword:69
+   "ThreadPriority256"=dword:6A
+   ; VCHIQ core log level: 3 error, 4 warning, 6 info, 7 trace. KITL costs
+   ; about 30 ms per line, so keep it at 4 unless debugging.
+   "LogLevel"=dword:4
+ENDIF BSP_VCHIQ
+
 ; USB Ethernet - SMSC LAN9512/LAN9514 (src\drivers\smsc95xx), the on-board
 ; Ethernet of the Pi 1 Model B/B+. USBD loads it for the Ethernet function,
 ; VID 0x0424 (1060) / PID 0xEC00 (60416). Optional: set BSP_ETHERNET=1

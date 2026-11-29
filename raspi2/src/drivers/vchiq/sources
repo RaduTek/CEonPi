@@ -1,0 +1,24 @@
+# VCHIQ driver (src\drivers\vchiq): message queue interface to the VideoCore
+# firmware, the transport for hardware video decode (MMAL).
+#
+# vchiq_core.c and vchiq_kern_lib.c are the VCHIQ core from FreeBSD
+# sys/contrib/vchiq (Broadcom, BSD/GPL dual licence, used under the BSD
+# terms; see the notice in each file). vchiq_ce.c is the CE platform layer,
+# vchiqdrv.c the stream driver. Opt-in: the image only gets it with
+# BSP_VCHIQ=1.
+
+TARGETNAME=vchiq
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+
+# vchiq.def is used as is (no PREPROCESSDEFFILE, see ..\sdhcbcm\sources).
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \
+
+SOURCES= \
+    vchiq_core.c \
+    vchiq_kern_lib.c \
+    vchiq_ce.c \
+    vchiqdrv.c

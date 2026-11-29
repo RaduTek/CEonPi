@@ -138,6 +138,13 @@ ENDIF BSP_AUDIO
 ENDIF BSP_NOAUDIO !
 ; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
 
+; VCHIQ (src\drivers\vchiq): message queue interface to the VideoCore
+; firmware, the transport for hardware video decode. Optional: set
+; BSP_VCHIQ=1 (catalog item "VideoCore VCHIQ interface").
+IF BSP_VCHIQ
+    vchiq.dll          $(_FLATRELEASEDIR)\vchiq.dll                    NK     SHK
+ENDIF BSP_VCHIQ
+
 ; @CESYSGEN ENDIF CE_MODULES_DEVICE
 
 ; CPU idle monitor demo (src\apps\idlemon): shows CPU load, idle % and

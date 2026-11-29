@@ -1,0 +1,11 @@
+;
+; VCHIQ driver: stream interface exports (vchiqdrv.c).
+;
+LIBRARY         VCHIQ
+
+EXPORTS
+                VCQ_Init
+                VCQ_Deinit
+                VCQ_Open
+                VCQ_Close
+                VCQ_IOControl
