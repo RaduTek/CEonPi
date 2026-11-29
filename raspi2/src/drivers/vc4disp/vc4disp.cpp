@@ -271,6 +271,8 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     memset(&m_rcOvlSrc, 0, sizeof(m_rcOvlSrc));
     memset(&m_rcOvlDst, 0, sizeof(m_rcOvlDst));
     m_dwOvlShown = 0;
+    m_fOvlExternal = FALSE;
+    m_fOvlWatchRunning = FALSE;
     m_dwOvlUser = OVL_USER_NONE;
     m_dwOvlBusY = 0;
     m_dwOvlBusU = 0;

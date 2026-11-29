@@ -35,9 +35,13 @@
 // once the firmware has answered the hide; otherwise it leaks them rather
 // than let the HVS scan freed memory.
 //
-// Limits: if the owning process exits without DESTROY, the plane stays on
-// screen until another process creates an overlay (the owner is then seen
-// to be gone and its overlay destroyed). The overlay is always above the
+// External buffers (H4 of the hardware decode plan, 2026-11-29): CREATE with
+// VC4OVL_FLAG_EXTERNAL allocates nothing; each FLIP brings the Y/U/V bus
+// addresses of the caller's frame (e.g. a VideoCore decoder's output buffer
+// from vchiq.dll), which go straight into the plane state.
+//
+// If the owning process exits without DESTROY, a watch thread (OverlayWatch)
+// notices within OVL_WATCH_MS and destroys the overlay. The overlay is always above the
 // desktop (no colour key: the 16 bpp desktop has no alpha), so windows over
 // the video area are hidden by it; the hardware cursor stays on top.
 //
@@ -133,7 +137,7 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
     const VC4OVL_REQUEST *pReq = (const VC4OVL_REQUEST*)pvIn;
     VC4OVL_INFO *pInfo = NULL;
     DWORD dwCaller, dwSeq = 0, dwError = ERROR_SUCCESS;
-    BOOL fWait = FALSE, fKey;
+    BOOL fWait = FALSE, fKey, fFull;
     BYTE *frames[VC4OVL_MAX_BUFFERS];
 
     if (!m_fOverlayEnabled) return 0;
@@ -149,6 +153,8 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
         pInfo = (VC4OVL_INFO*)pvOut;
     }
     dwCaller = (DWORD)GetCallerVMProcessId();
+    // The request has the external-buffer fields (dwPitch .. dwBusV)
+    fFull = (cjIn >= sizeof(VC4OVL_REQUEST) && pReq->dwSize >= sizeof(VC4OVL_REQUEST));
 
     // The UI plane (vc4uiplane.cpp): CREATE with ARGB, or the UI flag
     if ((pReq->dwFlags & VC4OVL_FLAG_UI) != 0 ||
@@ -177,11 +183,18 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
     switch (pReq->dwCommand) {
     case VC4OVL_CMD_CREATE:
         memset(frames, 0, sizeof(frames));
-        if (!OverlayCreate(pReq->dwFourCC, pReq->dwWidth, pReq->dwHeight,
+        if ((pReq->dwFlags & VC4OVL_FLAG_EXTERNAL) != 0) {
+            if (!fFull) {
+                dwError = ERROR_INVALID_PARAMETER;
+            } else if (!OverlayCreateExternal(pReq->dwFourCC, pReq->dwWidth,
+                pReq->dwHeight, pReq->dwPitch)) {
+                dwError = GetLastError();
+            }
+        } else if (!OverlayCreate(pReq->dwFourCC, pReq->dwWidth, pReq->dwHeight,
                 pReq->dwBuffers, frames)) {
             dwError = GetLastError();
-            if (dwError == ERROR_SUCCESS) dwError = ERROR_GEN_FAILURE;
         }
+        if (dwError == ERROR_SUCCESS && !m_fOvlCreated) dwError = ERROR_GEN_FAILURE;
         break;
 
     case VC4OVL_CMD_DESTROY:
@@ -207,8 +220,8 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
         // Destination colour key (vc4cutout.cpp): the cutout's pixels for
         // the new rectangle are converted before the plane update is queued
         fKey = (pReq->dwFlags & VC4OVL_FLAG_KEYDEST) != 0;
-        if (fKey && (cjIn < sizeof(VC4OVL_REQUEST) ||
-            pReq->dwSize < sizeof(VC4OVL_REQUEST))
+        if (fKey && (cjIn < VC4OVL_REQUEST_V3_SIZE ||
+            pReq->dwSize < VC4OVL_REQUEST_V3_SIZE)
         ) {
             dwError = ERROR_INVALID_PARAMETER;
             break;
@@ -236,7 +249,31 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
         break;
 
     case VC4OVL_CMD_FLIP:
-        if (pReq->dwBuffer >= m_dwOvlBuffers) {
+        if (m_fOvlExternal) {
+            // The caller's frame, by bus address (see vc4ovl.h)
+            if ((pReq->dwFlags & VC4OVL_FLAG_EXTERNAL) == 0 || !fFull ||
+                pReq->dwBusY == 0 || pReq->dwBusU == 0 || pReq->dwBusV == 0 ||
+                ((pReq->dwBusY | pReq->dwBusU | pReq->dwBusV) & 15) != 0
+            ) {
+                dwError = ERROR_INVALID_PARAMETER;
+                break;
+            }
+            EnterCriticalSection(&m_csMbox);
+            m_dwOvlBusY = pReq->dwBusY;
+            m_dwOvlBusU = pReq->dwBusU;
+            m_dwOvlBusV = pReq->dwBusV;
+            m_dwPlaneWidth = m_dwOvlWidth;
+            m_dwPlaneHeight = m_dwOvlHeight;
+            m_dwPlanePitch = m_dwOvlPitch;
+            m_dwOvlShown++;
+            dwSeq = OverlayQueueLocked();
+            LeaveCriticalSection(&m_csMbox);
+            MboxWake();
+            fWait = (pReq->dwFlags & VC4OVL_FLAG_WAIT) != 0;
+            break;
+        }
+        if ((pReq->dwFlags & VC4OVL_FLAG_EXTERNAL) != 0 ||
+            pReq->dwBuffer >= m_dwOvlBuffers) {
             dwError = ERROR_INVALID_PARAMETER;
             break;
         }
@@ -297,24 +334,7 @@ BOOL Vc4GPE::OverlayCreate(DWORD dwFourCC, DWORD dwWidth, DWORD dwHeight,
     BYTE *pMem, *pVa;
 
     dwCaller = (DWORD)GetCallerVMProcessId();
-
-    // One overlay at a time: not while DirectDraw shows one; replace our
-    // own, or a dead process's
-    if (m_dwOvlUser == OVL_USER_DDRAW) {
-        SetLastError(ERROR_BUSY);
-        return FALSE;
-    }
-    if (m_fOvlCreated) {
-        if (m_dwOvlOwner != dwCaller && Vc4IsProcessAlive(m_dwOvlOwner)) {
-            SetLastError(ERROR_BUSY);
-            return FALSE;
-        }
-        OverlayDestroy();
-        if (m_fOvlCreated) {
-            SetLastError(ERROR_BUSY);
-            return FALSE;
-        }
-    }
+    if (!OverlayTakeOver(dwCaller)) return FALSE;
 
     // Layout: planar 4:2:0 only. Packed 4:2:2 (YUY2 = vc_image_type 45,
     // UYVY = 47) was tried: the firmware accepts the plane but shows nothing
@@ -401,9 +421,11 @@ BOOL Vc4GPE::OverlayCreate(DWORD dwFourCC, DWORD dwWidth, DWORD dwHeight,
     m_pOvlOwnerVa = pVa;
     m_fOvlShow = FALSE;
     OverlayEscapeBufferLocked(0);
+    m_fOvlExternal = FALSE;
     m_fOvlCreated = TRUE;
     m_dwOvlUser = OVL_USER_ESCAPE;
     LeaveCriticalSection(&m_csMbox);
+    OverlayStartWatch();
 
     for (i = 0; i < dwBuffers; i++) ppFrames[i] = pVa + i * frame;
 
@@ -416,6 +438,163 @@ BOOL Vc4GPE::OverlayCreate(DWORD dwFourCC, DWORD dwWidth, DWORD dwHeight,
         dwCaller, (DWORD)pVa
     ));
     return TRUE;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  OverlayTakeOver
+//
+//  Called with m_csOvl held before a CREATE: one overlay at a time, not
+//  while DirectDraw shows one; replaces the caller's own overlay or a dead
+//  process's.
+//
+BOOL Vc4GPE::OverlayTakeOver(DWORD dwCaller)
+{
+    if (m_dwOvlUser == OVL_USER_DDRAW) {
+        SetLastError(ERROR_BUSY);
+        return FALSE;
+    }
+    if (m_fOvlCreated) {
+        if (m_dwOvlOwner != dwCaller && Vc4IsProcessAlive(m_dwOvlOwner)) {
+            SetLastError(ERROR_BUSY);
+            return FALSE;
+        }
+        OverlayDestroy();
+        if (m_fOvlCreated) {
+            SetLastError(ERROR_BUSY);
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  OverlayCreateExternal
+//
+//  Called with m_csOvl held. CREATE with VC4OVL_FLAG_EXTERNAL: the overlay
+//  shows the caller's planar 4:2:0 frames, given by bus address with each
+//  FLIP; nothing is allocated. Hidden until the first such FLIP.
+//
+BOOL Vc4GPE::OverlayCreateExternal(DWORD dwFourCC, DWORD dwWidth, DWORD dwHeight,
+    DWORD dwPitch)
+{
+    DWORD dwCaller = (DWORD)GetCallerVMProcessId();
+
+    if (!OverlayTakeOver(dwCaller)) return FALSE;
+
+    if (dwFourCC != VC4OVL_FOURCC_YV12 && dwFourCC != VC4OVL_FOURCC_I420) {
+        RETAILMSG(1, (L"vc4disp: overlay: format 0x%08x not supported\r\n", dwFourCC));
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
+    if (dwPitch == 0) dwPitch = (dwWidth + 31) & ~31;
+    if (dwWidth < 2 || dwHeight < 2 || (dwWidth & 1) != 0 || (dwHeight & 1) != 0 ||
+        dwWidth > VC4OVL_MAX_WIDTH || dwHeight > VC4OVL_MAX_HEIGHT ||
+        dwPitch < dwWidth || (dwPitch & 1) != 0 || dwPitch > 0xFFFF
+    ) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+
+    OverlayDisplayInit();
+    if (!MboxInit()) {
+        SetLastError(ERROR_GEN_FAILURE);
+        return FALSE;
+    }
+
+    EnterCriticalSection(&m_csMbox);
+    m_dwOvlFourCC = dwFourCC;
+    m_dwOvlWidth = dwWidth;
+    m_dwOvlHeight = dwHeight;
+    m_dwOvlBuffers = 0;
+    m_dwOvlPitch = dwPitch;
+    m_dwOvlChromaPitch = dwPitch / 2;
+    m_dwOvlOffset[0] = m_dwOvlOffset[1] = m_dwOvlOffset[2] = 0;
+    m_dwOvlFrameBytes = 0;
+    m_pOvlMem = NULL;
+    m_dwOvlBus = 0;
+    m_cbOvlMem = 0;
+    m_dwOvlOwner = dwCaller;
+    m_pOvlOwnerVa = NULL;
+    m_fOvlShow = FALSE;
+    m_dwOvlShown = 0;
+    m_dwOvlBusY = m_dwOvlBusU = m_dwOvlBusV = 0;   // hidden until a FLIP
+    m_dwPlaneWidth = dwWidth;
+    m_dwPlaneHeight = dwHeight;
+    m_dwPlanePitch = dwPitch;
+    m_fOvlExternal = TRUE;
+    m_fOvlCreated = TRUE;
+    m_dwOvlUser = OVL_USER_ESCAPE;
+    LeaveCriticalSection(&m_csMbox);
+    OverlayStartWatch();
+
+    RETAILMSG(1, (L"vc4disp: overlay: external buffers, %ux%u %c%c%c%c, pitch %u, "
+        L"process 0x%08x\r\n", dwWidth, dwHeight,
+        (WCHAR)(dwFourCC & 0xFF), (WCHAR)((dwFourCC >> 8) & 0xFF),
+        (WCHAR)((dwFourCC >> 16) & 0xFF), (WCHAR)((dwFourCC >> 24) & 0xFF),
+        dwPitch, dwCaller));
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  OverlayStartWatch / OverlayWatch
+//
+//  While an escape overlay exists, a thread checks every OVL_WATCH_MS that
+//  its owner is still alive and destroys the overlay (hides the plane) when
+//  it is not. That matters for external buffers: once the owner is gone its
+//  memory is freed (vchiq.dll frees it when the VideoCore lets go), and the
+//  HVS must not keep scanning it. The thread ends with the overlay.
+//
+#define OVL_WATCH_MS            500
+
+VOID Vc4GPE::OverlayStartWatch()
+{
+    HANDLE hThread;
+
+    // m_csOvl is held by every caller (CREATE)
+    if (m_fOvlWatchRunning) return;
+    hThread = CreateThread(NULL, 0, OverlayWatchThreadProc, this, 0, NULL);
+    if (hThread == NULL) {
+        RETAILMSG(1, (L"vc4disp: overlay: cannot start the owner watch (%d)\r\n",
+            GetLastError()));
+        return;
+    }
+    m_fOvlWatchRunning = TRUE;
+    CloseHandle(hThread);
+}
+
+DWORD WINAPI Vc4GPE::OverlayWatchThreadProc(LPVOID pContext)
+{
+    ((Vc4GPE*)pContext)->OverlayWatch();
+    return 0;
+}
+
+VOID Vc4GPE::OverlayWatch()
+{
+    DWORD dwOwner;
+
+    for (;;) {
+        Sleep(OVL_WATCH_MS);
+
+        EnterCriticalSection(&m_csOvl);
+        if (!m_fOvlCreated || m_dwOvlUser != OVL_USER_ESCAPE) {
+            m_fOvlWatchRunning = FALSE;
+            LeaveCriticalSection(&m_csOvl);
+            return;
+        }
+        dwOwner = m_dwOvlOwner;
+        if (!Vc4IsProcessAlive(dwOwner)) {
+            RETAILMSG(1, (L"vc4disp: overlay: owner 0x%08x has exited, overlay "
+                L"destroyed\r\n", dwOwner));
+            OverlayDestroy();
+            m_fOvlWatchRunning = FALSE;
+            LeaveCriticalSection(&m_csOvl);
+            return;
+        }
+        LeaveCriticalSection(&m_csOvl);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -462,7 +641,14 @@ VOID Vc4GPE::OverlayDestroy()
     }
     m_pOvlOwnerVa = NULL;
 
-    if (fHidden) {
+    if (m_fOvlExternal) {
+        // The caller's memory: nothing to free here
+        if (!fHidden) {
+            RETAILMSG(1, (L"vc4disp: overlay: hide of the external-buffer overlay "
+                L"not confirmed\r\n"));
+        }
+        DEBUGMSG(GPE_ZONE_PDD, (L"vc4disp: overlay: external overlay destroyed\r\n"));
+    } else if (fHidden) {
         FreePhysMem(m_pOvlMem);
         DEBUGMSG(GPE_ZONE_PDD, (L"vc4disp: overlay: destroyed\r\n"));
     } else {
@@ -476,6 +662,7 @@ VOID Vc4GPE::OverlayDestroy()
     m_cbOvlMem = 0;
     m_dwOvlBuffers = 0;
     m_dwOvlOwner = 0;
+    m_fOvlExternal = FALSE;
 }
 
 //------------------------------------------------------------------------------

@@ -342,6 +342,8 @@ private:
     RECT   m_rcOvlSrc;
     RECT   m_rcOvlDst;
     DWORD  m_dwOvlShown;            // escape: buffer on screen (last queued)
+    BOOL   m_fOvlExternal;          // escape: the caller's buffers (no m_pOvlMem)
+    BOOL   m_fOvlWatchRunning;      // owner watch thread (m_csOvl)
 
     // Plane image (OverlayBuildTag): planar 4:2:0, set by the escape's
     // CREATE/FLIP or by DirectDraw's UpdateOverlay/Flip
@@ -515,6 +517,12 @@ private:
     ULONG OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut);
     BOOL OverlayCreate(DWORD dwFourCC, DWORD dwWidth, DWORD dwHeight,
         DWORD dwBuffers, BYTE **ppFrames);
+    BOOL OverlayCreateExternal(DWORD dwFourCC, DWORD dwWidth, DWORD dwHeight,
+        DWORD dwPitch);
+    BOOL OverlayTakeOver(DWORD dwCaller);
+    VOID OverlayStartWatch();
+    static DWORD WINAPI OverlayWatchThreadProc(LPVOID pContext);
+    VOID OverlayWatch();
     VOID OverlayDestroy();
     DWORD OverlayQueueLocked();
     BOOL OverlayWait(DWORD dwSeq, DWORD dwTimeoutMs);

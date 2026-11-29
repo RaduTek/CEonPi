@@ -108,8 +108,9 @@ created it (others get `ERROR_BUSY`; commands on someone else's plane fail with
 other way round. A plane whose owner died stays on screen until the next CREATE replaces it, so
 **destroy your planes on exit** (also on error paths).
 
-Compatibility: requests from apps built against older headers (without `dwAlpha`, or without
-`dwColorKey`) are still accepted (`VC4OVL_REQUEST_V1_SIZE`, `VC4OVL_REQUEST_V2_SIZE`).
+Compatibility: requests from apps built against older headers (without `dwAlpha`, without
+`dwColorKey`, or without the external-buffer fields) are still accepted
+(`VC4OVL_REQUEST_V1_SIZE`, `VC4OVL_REQUEST_V2_SIZE`, `VC4OVL_REQUEST_V3_SIZE`).
 
 ### Video overlay
 
@@ -121,6 +122,24 @@ Compatibility: requests from apps built against older headers (without `dwAlpha`
   32), `dwChromaPitch` = pitch of both chroma planes.
 - Scaling is free (smooth hardware filter); a 640x360 YV12 stream scaled to 1920x1080 at 30 fps
   measured 74-75% idle on a Pi 1.
+
+### External buffers (frames the app owns)
+
+For frames the driver did not allocate, typically a VideoCore hardware decoder's output buffers
+from `vchiq.dll` (`VCQ1:` `IOCTL_VCHIQ_MEM_ALLOC`, see `src\INC\vchiqapi.h`):
+
+- `CREATE` with `VC4OVL_FLAG_EXTERNAL`: `dwFourCC` (YV12 or I420; only "planar 4:2:0" matters),
+  `dwWidth`/`dwHeight` = the frame as laid out in memory (a 1080p decoder frame is 1920x1088),
+  `dwPitch` = luma pitch (0 = width rounded up to 32). The chroma pitch is half of it. Nothing is
+  allocated, `VC4OVL_INFO` reports `dwBuffers` 0 and no `pFrame`; the plane stays hidden until the
+  first flip.
+- `SHOW` as usual; crop with `rcSrc` (e.g. `0,0,1920,1080` of a 1920x1088 frame).
+- `FLIP` with `VC4OVL_FLAG_EXTERNAL` and the VideoCore bus addresses of the frame's planes in
+  `dwBusY`, `dwBusU`, `dwBusV` (16-byte aligned; for an I420 block at bus address `b`: `b`,
+  `b + pitch*h`, `b + pitch*h + (pitch/2)*(h/2)`).
+- The driver only reads the memory. Keep a frame alive until a later flip has been answered and
+  a refresh has passed, and keep all of them until `DESTROY` has returned.
+- These fields need the full current `VC4OVL_REQUEST` (`dwSize = sizeof(VC4OVL_REQUEST)`).
 
 ### UI plane (alpha OSD)
 
@@ -247,6 +266,9 @@ Through standard DirectDraw (CE 7 `ddraw.dll`) the driver offers:
 ## Limitations
 
 - One video overlay and one UI plane at a time; planar 4:2:0 video only.
-- No hardware decoding (needs the firmware's VCHIQ interface, not done): the app decodes in software.
+- Hardware decoding is in progress (`vchiq.dll`, `vdectest`); the overlay can show a decoder's
+  frames through external buffers.
 - Colour key is opaque only (no translucent GDI over video).
-- A crashed owner's plane stays on screen until the next CREATE.
+- A crashed owner's video overlay is destroyed (plane hidden) within about half a second. With
+  external buffers `vchiq.dll` may free the frames slightly earlier, so the HVS can scan freed
+  memory for that moment (a glimpse of garbage at worst; it only reads).

@@ -28,6 +28,20 @@
 //      the strip it now covers. Painting the key ahead of the plane shows
 //      magenta, and black inside the video shows black until it is keyed.
 //
+//   9  external buffers (needs vchiq.dll, skipped without VCQ1:): three
+//      1920x1088 I420 frames from VCQ1: MEM_ALLOC, shown with
+//      VC4OVL_FLAG_EXTERNAL by bus address, cropped to 1920x1080 and scaled
+//      to the screen: first one flip per 500 ms (1, 2, 3 white squares top
+//      left; white bar and coloured band in a different place each; along
+//      every edge three white lines, 4 source pixels each with 4-pixel black
+//      gaps, to count what the edges lose; no green may show at the bottom,
+//      that is the 8 rows the crop hides), then 30 fps; 12 s in all.
+//
+// "ovltest -external" runs phase 9 only. "ovltest -external -nodestroy"
+// exits 3 s into phase 9 without DESTROY or MEM_FREE: the plane must vanish
+// within about half a second, and vchiq.dll must report the three frames
+// released when the handle closes.
+//
 // (The overlay takes planar 4:2:0 only: packed YUY2/UYVY planes were
 // accepted by the firmware but never shown.)
 //
@@ -53,6 +67,7 @@
 
 #include <windows.h>
 #include <vc4ovl.h>
+#include <vchiqapi.h>
 
 #define OVLTEST_CLASS   TEXT("RaspiOvlTest")
 #define OVLTEST_TITLE   TEXT("Overlay Test")
@@ -74,6 +89,15 @@
 #define KEY_RGB         RGB(255, 0, 255)    // magenta: exact in RGB565 too
 #define KEY_565         0xF81F
 #define KEY_888         0x00FF00FF
+
+// Phase 9: frames in the layout of a 1080p hardware decoder output buffer
+#define EXT_BUFFERS     3
+#define EXT_W           1920
+#define EXT_H           1088
+#define EXT_CROP_H      1080
+#define EXT_Y_BYTES     (EXT_W * EXT_H)
+#define EXT_C_BYTES     ((EXT_W / 2) * (EXT_H / 2))
+#define EXT_FRAME_BYTES (EXT_Y_BYTES + 2 * EXT_C_BYTES)    // 3133440
 
 enum { MODE_MAX, MODE_FULL, MODE_MOVE, MODE_CLIP, MODE_UI, MODE_KEY };
 
@@ -107,7 +131,9 @@ static const BYTE g_colours[6][3] = {
 
 static HWND  g_hwnd;
 static HDC   g_hdc;
-static TCHAR g_results[NUM_PHASES + 2][RESULT_LEN];
+static TCHAR g_results[NUM_PHASES + 3][RESULT_LEN];
+static BOOL  g_fExternalOnly;
+static BOOL  g_fNoDestroy;
 static DWORD g_dwKey;       // the key in the screen's pixel format
 static int   g_nResults;
 static BOOL  g_fDone;
@@ -612,6 +638,209 @@ static BOOL RunPhase(DWORD phase)
 }
 
 //------------------------------------------------------------------------------
+//
+//  Function:  RenderExternal
+//
+//  Phase 9 frame b (0..EXT_BUFFERS-1) in the layout of a 1080p decoder
+//  frame (I420, EXT_W x EXT_H, pitch EXT_W): a grey horizontal ramp, a
+//  coloured band and a white bar at a different place per buffer, b + 1
+//  white squares top left, an edge "ladder" round the visible
+//  EXT_W x EXT_CROP_H picture, and bright green in the EXT_H - EXT_CROP_H
+//  rows below it, which the crop must hide.
+//
+//  The ladder (EdgeLine): along every edge, three 4-pixel white lines with
+//  4-pixel black gaps, i.e. source pixels 0-3, 8-11 and 16-19 from the edge
+//  white, 4-7 and 12-15 black. Counting the white lines visible on each
+//  side shows how many source pixels the scaler or the monitor loses there.
+//
+#define EDGE_LADDER     20
+
+static BOOL EdgeLine(DWORD pos, DWORD size)
+{
+    DWORD d = (pos < size - 1 - pos) ? pos : size - 1 - pos;
+    return d < EDGE_LADDER && ((d / 4) % 2) == 0;
+}
+
+static void RenderExternal(BYTE *pFrame, DWORD b)
+{
+    static BYTE yRamp[EXT_W], yGap[EXT_W], yWhite[EXT_W];
+    BYTE *pY = pFrame, *pU = pFrame + EXT_Y_BYTES, *pV = pU + EXT_C_BYTES;
+    const BYTE *pc = g_colours[(b * 2) % 6];
+    DWORD x, y, barX = 200 + b * 600, bandTop = 300 + b * 200, m;
+
+    // Row templates: picture rows, ladder gap rows (black), ladder line rows
+    for (x = 0; x < EXT_W; x++) {
+        BOOL fEdge = EdgeLine(x, EXT_W);
+        BOOL fLadder = (x < EDGE_LADDER || x >= EXT_W - EDGE_LADDER);
+        yRamp[x] = (BYTE)(16 + (x * 219) / (EXT_W - 1));
+        if (fLadder) yRamp[x] = fEdge ? 235 : 16;
+        if (x >= barX && x < barX + 64) yRamp[x] = 235;
+        yGap[x] = fEdge ? 235 : 16;
+        yWhite[x] = 235;
+    }
+    for (y = 0; y < EXT_H; y++) {
+        BYTE *pRow = pY + y * EXT_W;
+        if (y >= EXT_CROP_H) {
+            memset(pRow, 145, EXT_W);                       // green (hidden)
+        } else if (y < EDGE_LADDER || y >= EXT_CROP_H - EDGE_LADDER) {
+            memcpy(pRow, EdgeLine(y, EXT_CROP_H) ? yWhite : yGap, EXT_W);
+        } else {
+            memcpy(pRow, yRamp, EXT_W);
+        }
+    }
+    for (y = 0; y < EXT_H / 2; y++) {
+        BOOL fGreen = (y * 2 >= EXT_CROP_H);
+        BOOL fBand = (y * 2 >= bandTop && y * 2 < bandTop + 120);
+        memset(pU + y * (EXT_W / 2), fGreen ? 54 : (fBand ? pc[1] : 128), EXT_W / 2);
+        memset(pV + y * (EXT_W / 2), fGreen ? 34 : (fBand ? pc[2] : 128), EXT_W / 2);
+    }
+    for (m = 0; m <= b; m++) {
+        for (y = 32; y < 32 + 64; y++) memset(pY + y * EXT_W + 32 + m * 96, 235, 64);
+    }
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  RunExternal
+//
+//  Phase 9: the overlay shows frames it did not allocate, as it will show a
+//  hardware decoder's output (H4 of the hardware decode plan). The frames
+//  come from vchiq.dll (VCQ1: MEM_ALLOC: contiguous, uncached, imported into
+//  the VideoCore); the overlay is created with VC4OVL_FLAG_EXTERNAL and every
+//  FLIP passes a frame's Y/U/V bus addresses. First half: one flip per
+//  500 ms (each buffer can be checked: 1-3 squares, bar and band move);
+//  second half: 30 fps. With fNoDestroy the process exits in the middle of
+//  the phase without DESTROY or MEM_FREE: the display driver must hide the
+//  plane by itself and vchiq.dll must release the frames.
+//
+static void RunExternal(BOOL fNoDestroy)
+{
+    VC4OVL_REQUEST req;
+    VC4OVL_INFO info;
+    VCHIQ_MEM_INFO mem[EXT_BUFFERS];
+    HANDLE hVcq;
+    DWORD nMem = 0, cb, i, frame = 0, dwStart, dwElapsed, dwIdle0, dwIdle, dwT;
+    DWORD dwFlipMs = 0, dwFlipMax = 0, nFlipFail = 0, dwRenderMs, shown = 0;
+    TCHAR *pszResult = g_results[g_nResults];
+
+    hVcq = CreateFile(VCHIQ_DEVICE_NAME, GENERIC_READ | GENERIC_WRITE, 0, NULL,
+        OPEN_EXISTING, 0, NULL);
+    if (hVcq == INVALID_HANDLE_VALUE) {
+        wsprintf(pszResult, TEXT("9 external buffers: no VCQ1: (error %u), skipped"),
+            GetLastError());
+        Log(TEXT("ovltest: %s"), pszResult);
+        g_nResults++;
+        return;
+    }
+
+    dwT = GetTickCount();
+    for (i = 0; i < EXT_BUFFERS; i++) {
+        cb = EXT_FRAME_BYTES;
+        if (!DeviceIoControl(hVcq, IOCTL_VCHIQ_MEM_ALLOC, &cb, sizeof(cb), &mem[i],
+            sizeof(mem[i]), NULL, NULL)) {
+            Log(TEXT("ovltest: MEM_ALLOC %u failed (error %u)"), i, GetLastError());
+            break;
+        }
+        nMem++;
+        RenderExternal((BYTE*)mem[i].pvUser, i);
+        Log(TEXT("ovltest: frame %u: %u bytes at 0x%08x, bus 0x%08x"), i,
+            mem[i].cbSize, (DWORD)mem[i].pvUser, mem[i].dwBusAddr);
+    }
+    dwRenderMs = (GetTickCount() - dwT) / EXT_BUFFERS;
+    if (nMem < EXT_BUFFERS) {
+        wsprintf(pszResult, TEXT("9 external buffers: MEM_ALLOC failed"));
+        goto cleanUp;
+    }
+
+    memset(&req, 0, sizeof(req));
+    req.dwFlags = VC4OVL_FLAG_EXTERNAL;
+    req.dwFourCC = VC4OVL_FOURCC_I420;
+    req.dwWidth = EXT_W;
+    req.dwHeight = EXT_H;
+    req.dwPitch = EXT_W;
+    if (!Ovl(VC4OVL_CMD_CREATE, &req, &info)) {
+        wsprintf(pszResult, TEXT("9 external buffers: CREATE failed (error %u)"),
+            GetLastError());
+        goto cleanUp;
+    }
+    Log(TEXT("ovltest: phase 9: external I420 %ux%u, pitch %u/%u, buffers %u, screen %ux%u"),
+        info.dwWidth, info.dwHeight, info.dwPitch, info.dwChromaPitch, info.dwBuffers,
+        info.dwScreenWidth, info.dwScreenHeight);
+
+    // Plane state first, then the first frame makes it visible
+    memset(&req, 0, sizeof(req));
+    SetRect(&req.rcSrc, 0, 0, EXT_W, EXT_CROP_H);
+    SetRect(&req.rcDst, 0, 0, (LONG)info.dwScreenWidth, (LONG)info.dwScreenHeight);
+    req.fShow = TRUE;
+    if (!Ovl(VC4OVL_CMD_SHOW, &req, &info)) {
+        Log(TEXT("ovltest: SHOW failed (error %u)"), GetLastError());
+    }
+
+    dwStart = GetTickCount();
+    dwIdle0 = GetIdleTime();
+    for (;;) {
+        dwElapsed = GetTickCount() - dwStart;
+        if (dwElapsed >= 2 * PHASE_MS) break;
+        if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) break;
+        if (fNoDestroy && dwElapsed >= PHASE_MS / 2) {
+            Log(TEXT("ovltest: -nodestroy: exiting now without DESTROY or MEM_FREE"));
+            ExitProcess(2);
+        }
+
+        memset(&req, 0, sizeof(req));
+        req.dwFlags = VC4OVL_FLAG_EXTERNAL | VC4OVL_FLAG_WAIT;
+        req.dwBusY = mem[shown].dwBusAddr;
+        req.dwBusU = req.dwBusY + EXT_Y_BYTES;
+        req.dwBusV = req.dwBusU + EXT_C_BYTES;
+        dwT = GetTickCount();
+        if (!Ovl(VC4OVL_CMD_FLIP, &req, &info)) {
+            if (nFlipFail == 0) Log(TEXT("ovltest: FLIP failed (error %u)"), GetLastError());
+            nFlipFail++;
+        }
+        dwT = GetTickCount() - dwT;
+        dwFlipMs += dwT;
+        if (dwT > dwFlipMax) dwFlipMax = dwT;
+        frame++;
+        shown = (shown + 1) % EXT_BUFFERS;
+
+        // Slow first (check each buffer), then 30 fps
+        if (dwElapsed < PHASE_MS) {
+            Sleep(500);
+        } else {
+            DWORD due = ((frame + 1) * 1000) / 30;
+            DWORD now = GetTickCount() - dwStart - PHASE_MS;
+            if (due > now && due - now < 1000) Sleep(due - now);
+        }
+    }
+    dwElapsed = GetTickCount() - dwStart;
+    dwIdle = GetIdleTime() - dwIdle0;
+
+    memset(&req, 0, sizeof(req));
+    if (!Ovl(VC4OVL_CMD_DESTROY, &req, &info)) {
+        Log(TEXT("ovltest: DESTROY failed (error %u)"), GetLastError());
+    }
+    if (frame == 0) frame = 1;
+    if (dwElapsed == 0) dwElapsed = 1;
+    wsprintf(pszResult,
+        TEXT("9 external buffers (1080p I420 from VCQ1:): %u flips, render %u ms/frame, ")
+        TEXT("flip avg %u ms max %u ms, %u failed, idle %u%%"),
+        frame, dwRenderMs, dwFlipMs / frame, dwFlipMax, nFlipFail,
+        (dwIdle * 100) / dwElapsed);
+
+cleanUp:
+    // Only after DESTROY returned: the HVS no longer reads the frames
+    for (i = 0; i < nMem; i++) {
+        if (!DeviceIoControl(hVcq, IOCTL_VCHIQ_MEM_FREE, &mem[i].dwId,
+            sizeof(mem[i].dwId), NULL, 0, NULL, NULL)) {
+            Log(TEXT("ovltest: MEM_FREE %u failed (error %u)"), i, GetLastError());
+        }
+    }
+    CloseHandle(hVcq);
+    Log(TEXT("ovltest: %s"), pszResult);
+    g_nResults++;
+}
+
+//------------------------------------------------------------------------------
 
 static void RunTests()
 {
@@ -623,10 +852,13 @@ static void RunTests()
         lstrcpy(g_results[g_nResults++],
             TEXT("The display driver has no video overlay (vc4disp with Overlay=1 needed)."));
         Log(TEXT("ovltest: %s"), g_results[0]);
+    } else if (g_fExternalOnly) {
+        RunExternal(g_fNoDestroy);
     } else {
         for (phase = 0; phase < NUM_PHASES; phase++) {
             if (!RunPhase(phase)) break;
         }
+        if (phase == NUM_PHASES) RunExternal(FALSE);
     }
     ReleaseDC(NULL, g_hdc);
     g_hdc = NULL;
@@ -683,6 +915,13 @@ int WINAPI WinMain(HINSTANCE hInst, HINSTANCE hPrev, LPWSTR pszCmdLine, int nSho
 {
     WNDCLASS wc;
     MSG msg;
+
+    // "-external": phase 9 only; "-external -nodestroy": exit in the middle
+    // of it without DESTROY / MEM_FREE (cleanup test)
+    if (pszCmdLine != NULL && wcsstr(pszCmdLine, L"-external") != NULL) {
+        g_fExternalOnly = TRUE;
+        g_fNoDestroy = (wcsstr(pszCmdLine, L"-nodestroy") != NULL);
+    }
 
     memset(&wc, 0, sizeof(wc));
     wc.lpfnWndProc = WndProc;

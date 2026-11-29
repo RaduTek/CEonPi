@@ -597,6 +597,15 @@ ARM1176.
   MPEG-4, H.263, MPEG-2, WVC1 and WMV3 formats all accepted at commit (WMV3 is not in the list:
   real decoding decides); 1920x1080 output = I420 1920x1088, one buffer of 3133440 bytes min/rec,
   the same layout as vc4disp's overlay (pitch 1920, U at pitch*1088).
+  **H4 verified 2026-11-29 (Pi 1 Model B, 1280x720 desktop):** vc4disp video overlay with external
+  buffers (`vc4ovl.h` `VC4OVL_FLAG_EXTERNAL`: CREATE with format/size/pitch allocates nothing, FLIP
+  takes Y/U/V bus addresses; request V3 size defined by field offset so older apps still work; see
+  `docs/overlay.md`). `ovltest` phase 9 (`-external`): three 1920x1088 I420 frames from `VCQ1:`
+  MEM_ALLOC, cropped to 1080 and scaled: correct picture, crop hides the 8 extra rows, edge ladder
+  shows no lost pixels on any side, 30 fps with 0 failed flips, flip ~2 ms, idle 76%; phases 1-8
+  unchanged. New owner watch (`OverlayWatch`, every 500 ms) destroys the escape overlay of a dead
+  process; `ovltest -external -nodestroy` verified: vchiq released the 3 frames, then vc4disp hid
+  the plane (frames are freed up to 0.5 s before the hide: the HVS may briefly scan freed memory).
   Code: `src\drivers\vchiq` (catalog item `BSP_VCHIQ`; FreeBSD core +
   `vchiq_cecompat.h` OS layer + `vchiq_ce.c` platform + `vchiqdrv.c`), OAL `SYSINTR_VCHIQ` = 21 (ARM
   doorbell 0, basic IRQ bit 2, `intr.c`). `VCHIQ_ENABLE_DEBUG` must stay 1: it sizes `debug[]` inside the
