@@ -60,7 +60,7 @@ static DDHAL_DDCALLBACKS g_ddCallbacks = {
     0,
     DDGPECreateSurface,         // CreateSurface
     NULL,                       // WaitForVerticalBlank
-    DDGPECanCreateSurface,      // CanCreateSurface
+    HalCanCreateSurface,        // CanCreateSurface
     NULL,                       // CreatePalette
     NULL                        // GetScanLine
 };
@@ -184,6 +184,32 @@ VOID Vc4GPE::DirectDrawOpened()
         CacheRangeFlush(NULL, 0, CACHE_SYNC_DISCARD);
         RETAILMSG(1, (L"vc4disp: DirectDraw maps the framebuffer\r\n"));
     }
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  HalCanCreateSurface
+//
+//  Only YV12 can be shown as an overlay (Vc4OvlSurf). An overlay request in
+//  any other format (TCPMP's last resort is the desktop's RGB format) is
+//  refused here: DDGPE would otherwise make it an ordinary surface whose
+//  UpdateOverlay then fails, and the app would stay in overlay mode with
+//  nothing shown.
+//
+DWORD WINAPI HalCanCreateSurface(LPDDHAL_CANCREATESURFACEDATA pd)
+{
+    LPDDSURFACEDESC pDesc = pd->lpDDSurfaceDesc;
+
+    if (pDesc != NULL && (pDesc->ddsCaps.dwCaps & DDSCAPS_OVERLAY) != 0) {
+        BOOL fYv12 = (pDesc->dwFlags & DDSD_PIXELFORMAT) != 0 &&
+            (pDesc->ddpfPixelFormat.dwFlags & DDPF_FOURCC) != 0 &&
+            pDesc->ddpfPixelFormat.dwFourCC == FOURCC_YV12;
+        if (!fYv12) {
+            pd->ddRVal = DDERR_INVALIDPIXELFORMAT;
+            return DDHAL_DRIVER_HANDLED;
+        }
+    }
+    return DDGPECanCreateSurface(pd);
 }
 
 //------------------------------------------------------------------------------
