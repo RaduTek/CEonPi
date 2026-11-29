@@ -5,9 +5,11 @@
 // the same engine as the VC4OVL_ESCAPE overlay (vc4overlay.cpp: the plane
 // state is a set of Y/U/V bus addresses, a source and a destination
 // rectangle; the mailbox thread sends it with the firmware's Set plane tag).
-// The VideoCore scales and colour-converts; no colour key (the plane is
-// above the 16 bpp desktop, which has no alpha), so windows over the video
-// area are hidden by it. One plane: either the escape or DirectDraw owns it.
+// The VideoCore scales and colour-converts. The plane is above the desktop;
+// with a destination colour key (DDOVER_KEYDEST / DDOVER_KEYDESTOVERRIDE)
+// the cutout plane (vc4cutout.cpp) puts the desktop back over it, except
+// where the key colour is, so windows over the video stay visible. One
+// plane: either the escape or DirectDraw owns it.
 //
 // Surfaces (Vc4OvlSurf): AllocSurface turns every YV12 request into one.
 // Each has its own physically contiguous uncached buffer (Y, then V, then
@@ -239,7 +241,7 @@ static VOID SetPlaneImage(Vc4OvlSurf *pSurf, DWORD *pBusY, DWORD *pBusU,
 //  Method:  DdOverlayShow
 //
 HRESULT Vc4GPE::DdOverlayShow(Vc4OvlSurf *pSurf, const RECT *prcSrc,
-    const RECT *prcDst)
+    const RECT *prcDst, BOOL fKey, BOOL fKeyPrimary, DWORD dwKey)
 {
     DWORD dwSeq;
     BOOL fWasShown;
@@ -262,6 +264,10 @@ HRESULT Vc4GPE::DdOverlayShow(Vc4OvlSurf *pSurf, const RECT *prcSrc,
         return DDERR_CURRENTLYNOTAVAIL;
     }
 
+    // Colour key: the cutout's pixels for the new rectangle, converted
+    // before the plane update is queued
+    CutoutPrepare(fKey, fKeyPrimary, dwKey, prcDst);
+
     EnterCriticalSection(&m_csMbox);
     fWasShown = (m_dwOvlUser == OVL_USER_DDRAW && m_fOvlShow && m_pOvlDdSurf != NULL);
     if (!fWasShown) {
@@ -276,6 +282,7 @@ HRESULT Vc4GPE::DdOverlayShow(Vc4OvlSurf *pSurf, const RECT *prcSrc,
     m_rcOvlSrc = *prcSrc;
     m_rcOvlDst = *prcDst;
     dwSeq = OverlayQueueLocked();
+    CutoutQueueLocked(dwSeq);
     LeaveCriticalSection(&m_csMbox);
     LeaveCriticalSection(&m_csOvl);
     MboxWake();
@@ -297,18 +304,20 @@ HRESULT Vc4GPE::DdOverlayShow(Vc4OvlSurf *pSurf, const RECT *prcSrc,
 //  UpdateOverlay without show or hide: new rectangles if shown.
 //
 HRESULT Vc4GPE::DdOverlayUpdate(Vc4OvlSurf *pSurf, const RECT *prcSrc,
-    const RECT *prcDst)
+    const RECT *prcDst, BOOL fKey, BOOL fKeyPrimary, DWORD dwKey)
 {
     if (!ValidRects(pSurf, prcSrc, prcDst)) return DDERR_INVALIDRECT;
 
+    // m_dwOvlUser and m_fOvlShow change only under m_csOvl (and m_csMbox)
     EnterCriticalSection(&m_csOvl);
-    EnterCriticalSection(&m_csMbox);
     if (m_dwOvlUser == OVL_USER_DDRAW && m_fOvlShow) {
+        CutoutPrepare(fKey, fKeyPrimary, dwKey, prcDst);
+        EnterCriticalSection(&m_csMbox);
         m_rcOvlSrc = *prcSrc;
         m_rcOvlDst = *prcDst;
-        OverlayQueueLocked();
+        CutoutQueueLocked(OverlayQueueLocked());
+        LeaveCriticalSection(&m_csMbox);
     }
-    LeaveCriticalSection(&m_csMbox);
     LeaveCriticalSection(&m_csOvl);
     MboxWake();
     return DD_OK;
@@ -324,20 +333,25 @@ HRESULT Vc4GPE::DdOverlayHide()
     BOOL fHide = FALSE;
 
     EnterCriticalSection(&m_csOvl);
-    EnterCriticalSection(&m_csMbox);
     if (m_dwOvlUser == OVL_USER_DDRAW) {
+        CutoutPrepare(FALSE, FALSE, 0, NULL);
+        EnterCriticalSection(&m_csMbox);
         m_fOvlShow = FALSE;
         m_dwOvlUser = OVL_USER_NONE;
         m_pOvlDdSurf = NULL;
         dwSeq = OverlayQueueLocked();
+        CutoutQueueLocked(dwSeq);
+        LeaveCriticalSection(&m_csMbox);
         fHide = TRUE;
     }
-    LeaveCriticalSection(&m_csMbox);
     LeaveCriticalSection(&m_csOvl);
 
     if (fHide) {
         MboxWake();
         OverlayWait(dwSeq, DDOVL_WAIT_MS);
+        EnterCriticalSection(&m_csOvl);
+        CutoutReleaseIdle();
+        LeaveCriticalSection(&m_csOvl);
         DEBUGMSG(GPE_ZONE_PDD, (L"vc4disp: DirectDraw overlay hidden\r\n"));
     }
     return DD_OK;
@@ -381,13 +395,18 @@ HRESULT Vc4GPE::DdOverlayFlip(Vc4OvlSurf *pTarget)
 //
 HRESULT Vc4GPE::DdOverlayMove(LONG x, LONG y)
 {
+    RECT rc;
+
     EnterCriticalSection(&m_csOvl);
-    EnterCriticalSection(&m_csMbox);
     if (m_dwOvlUser == OVL_USER_DDRAW && m_fOvlShow) {
-        OffsetRect(&m_rcOvlDst, x - m_rcOvlDst.left, y - m_rcOvlDst.top);
-        OverlayQueueLocked();
+        rc = m_rcOvlDst;
+        OffsetRect(&rc, x - rc.left, y - rc.top);
+        CutoutPrepare(m_fOvlKeyed, m_fOvlKeyPrimary, m_dwOvlKey, &rc);
+        EnterCriticalSection(&m_csMbox);
+        m_rcOvlDst = rc;
+        CutoutQueueLocked(OverlayQueueLocked());
+        LeaveCriticalSection(&m_csMbox);
     }
-    LeaveCriticalSection(&m_csMbox);
     LeaveCriticalSection(&m_csOvl);
     MboxWake();
     return DD_OK;
@@ -407,24 +426,81 @@ BOOL Vc4GPE::DdOverlaySurfaceGone(Vc4OvlSurf *pSurf)
     BOOL fHide = FALSE, fOk;
 
     EnterCriticalSection(&m_csOvl);
-    EnterCriticalSection(&m_csMbox);
     if (m_dwOvlUser == OVL_USER_DDRAW && m_pOvlDdSurf == pSurf) {
+        CutoutPrepare(FALSE, FALSE, 0, NULL);
+        EnterCriticalSection(&m_csMbox);
         m_fOvlShow = FALSE;
         m_dwOvlUser = OVL_USER_NONE;
         m_pOvlDdSurf = NULL;
         dwSeq = OverlayQueueLocked();
+        CutoutQueueLocked(dwSeq);
+        LeaveCriticalSection(&m_csMbox);
         fHide = TRUE;
     }
-    LeaveCriticalSection(&m_csMbox);
     LeaveCriticalSection(&m_csOvl);
 
     if (!fHide) return TRUE;
 
     MboxWake();
     fOk = OverlayWait(dwSeq, DDOVL_GONE_WAIT_MS);
+    EnterCriticalSection(&m_csOvl);
+    CutoutReleaseIdle();
+    LeaveCriticalSection(&m_csOvl);
     RETAILMSG(1, (L"vc4disp: DirectDraw overlay surface destroyed while shown: "
         L"plane hidden%s\r\n", fOk ? L"" : L" (not confirmed)"));
     return fOk;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  DdSetDestKey
+//
+//  SetColorKey(DDCKEY_DESTOVERLAY): the destination colour key (screen
+//  pixel format). There is one primary surface, so the driver keeps it;
+//  a shown overlay keyed with the primary's key (DDOVER_KEYDEST) switches
+//  to the new key at once.
+//
+VOID Vc4GPE::DdSetDestKey(DWORD dwKey)
+{
+    BOOL fChanged, fQueued = FALSE;
+
+    EnterCriticalSection(&m_csOvl);
+    fChanged = !m_fDdDestKeySet || m_dwDdDestKey != dwKey;
+    m_fDdDestKeySet = TRUE;
+    m_dwDdDestKey = dwKey;
+    if (m_dwOvlUser == OVL_USER_DDRAW && m_fOvlShow && m_fOvlKeyed &&
+        m_fOvlKeyPrimary
+    ) {
+        CutoutPrepare(TRUE, TRUE, dwKey, &m_rcOvlDst);
+        EnterCriticalSection(&m_csMbox);
+        CutoutQueueLocked(OverlayQueueLocked());
+        LeaveCriticalSection(&m_csMbox);
+        fQueued = TRUE;
+    }
+    LeaveCriticalSection(&m_csOvl);
+
+    if (fQueued) MboxWake();
+    if (fChanged) {
+        RETAILMSG(1, (L"vc4disp: DirectDraw destination colour key 0x%08x%s\r\n",
+            dwKey, fQueued ? L" (overlay shown)" : L""));
+    }
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  DdGetDestKey
+//
+//  The key from SetColorKey(DDCKEY_DESTOVERLAY), FALSE if none was set.
+//
+BOOL Vc4GPE::DdGetDestKey(DWORD *pdwKey)
+{
+    BOOL fSet;
+
+    EnterCriticalSection(&m_csOvl);
+    fSet = m_fDdDestKeySet;
+    *pdwKey = m_dwDdDestKey;
+    LeaveCriticalSection(&m_csOvl);
+    return fSet;
 }
 
 //==============================================================================
@@ -458,6 +534,9 @@ DWORD WINAPI HalUpdateOverlay(LPDDHAL_UPDATEOVERLAYDATA pd)
     Vc4GPE *pGpe = static_cast<Vc4GPE*>(GetDDGPE());
     Vc4OvlSurf *pSurf = OvlSurf(pd->lpDDSrcSurface);
     RECT rcSrc = pd->rSrc;
+    BOOL fKey = FALSE, fKeyPrimary = FALSE, fSet;
+    DWORD dwKey = 0, dwLcl = 0;
+    static DWORD s_dwLoggedKey = 0xFFFFFFFF;
 
     if (pSurf == NULL) {
         pd->ddRVal = DDERR_NOTAOVERLAYSURFACE;
@@ -466,14 +545,60 @@ DWORD WINAPI HalUpdateOverlay(LPDDHAL_UPDATEOVERLAYDATA pd)
     // An empty source means the whole surface
     if (IsRectEmpty(&rcSrc)) SetRect(&rcSrc, 0, 0, pSurf->Width(), pSurf->Height());
 
+    // Destination colour key (cutout plane): the one passed with the call,
+    // or the primary's from SetColorKey(DDCKEY_DESTOVERLAY). The ragexl and
+    // SMDK6410 HALs read the latter from the destination surface's
+    // ddckCKDestOverlay instead; that is the fallback here (whether the CE 7
+    // runtime fills it is unverified: the log line shows both).
+    if (pd->dwFlags & DDOVER_KEYDESTOVERRIDE) {
+        fKey = TRUE;
+        dwKey = pd->overlayFX.dckDestColorkey.dwColorSpaceLowValue;
+    } else if (pd->dwFlags & DDOVER_KEYDEST) {
+        fKey = TRUE;
+        fKeyPrimary = TRUE;
+        if (pd->lpDDDestSurface != NULL) {
+            dwLcl = pd->lpDDDestSurface->ddckCKDestOverlay.dwColorSpaceLowValue;
+        }
+        fSet = pGpe->DdGetDestKey(&dwKey);
+        if (!fSet) dwKey = dwLcl;
+        if ((pd->dwFlags & DDOVER_SHOW) && dwKey != s_dwLoggedKey) {
+            s_dwLoggedKey = dwKey;
+            RETAILMSG(1, (L"vc4disp: DirectDraw overlay keyed (DDOVER_KEYDEST): key "
+                L"0x%08x, SetColorKey %s, primary ddckCKDestOverlay 0x%08x\r\n",
+                dwKey, fSet ? L"seen" : L"not seen", dwLcl));
+        }
+    }
+
     if (pd->dwFlags & DDOVER_HIDE) {
         pd->ddRVal = pGpe->DdOverlayHide();
     } else if (pd->dwFlags & DDOVER_SHOW) {
-        pd->ddRVal = pGpe->DdOverlayShow(pSurf, &rcSrc, &pd->rDest);
+        pd->ddRVal = pGpe->DdOverlayShow(pSurf, &rcSrc, &pd->rDest,
+            fKey, fKeyPrimary, dwKey);
     } else {
-        pd->ddRVal = pGpe->DdOverlayUpdate(pSurf, &rcSrc, &pd->rDest);
+        pd->ddRVal = pGpe->DdOverlayUpdate(pSurf, &rcSrc, &pd->rDest,
+            fKey, fKeyPrimary, dwKey);
     }
     return DDHAL_DRIVER_HANDLED;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  HalSetColorKey
+//
+//  DDGPESetColorKey knows only DDCKEY_SRCBLT (anything else returns
+//  DDERR_NOCOLORKEYHW); the destination overlay key is the driver's
+//  (cutout plane), as in the OMAP35xx and SMDK6410 HALs.
+//
+DWORD WINAPI HalSetColorKey(LPDDHAL_SETCOLORKEYDATA pd)
+{
+    Vc4GPE *pGpe = static_cast<Vc4GPE*>(GetDDGPE());
+
+    if ((pd->dwFlags & DDCKEY_DESTOVERLAY) != 0 && pGpe->CutoutEnabled()) {
+        pGpe->DdSetDestKey(pd->ckNew.dwColorSpaceLowValue);
+        pd->ddRVal = DD_OK;
+        return DDHAL_DRIVER_HANDLED;
+    }
+    return DDGPESetColorKey(pd);
 }
 
 //------------------------------------------------------------------------------

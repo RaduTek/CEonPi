@@ -1,8 +1,9 @@
 //
 // idlemon.cpp - CPU idle monitor demo (src\apps\idlemon, idlemon.exe)
 //
-// Small window, centered on the work area, that samples GetIdleTime() and
-// GetTickCount() once per second and shows:
+// Small always-on-top window (WS_EX_TOPMOST) in the top-right corner of the
+// work area, so it stays visible over the app being measured. It samples
+// GetIdleTime() and GetTickCount() once per second and shows:
 //   - CPU load over the last interval  (100% - idle%)
 //   - idle percentage over the last interval
 //   - the raw GetIdleTime() and GetTickCount() values (ms)
@@ -213,7 +214,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR pszCmdLi
     TEXTMETRIC tm;
     RECT rcWin, rcWork;
     DWORD dwStyle = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE;
-    DWORD dwExStyle = 0;
+    DWORD dwExStyle = WS_EX_TOPMOST;
     int cxWin, cyWin, x, y;
 
     // One instance only: bring the existing window to the front.
@@ -250,7 +251,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR pszCmdLi
     cxWin = rcWin.right - rcWin.left;
     cyWin = rcWin.bottom - rcWin.top;
 
-    // Center on the work area (screen minus taskbar)
+    // Top-right corner of the work area (screen minus taskbar)
     if (!SystemParametersInfo(SPI_GETWORKAREA, 0, &rcWork, 0))
     {
         rcWork.left = 0;
@@ -258,8 +259,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR pszCmdLi
         rcWork.right = GetSystemMetrics(SM_CXSCREEN);
         rcWork.bottom = GetSystemMetrics(SM_CYSCREEN);
     }
-    x = rcWork.left + ((rcWork.right - rcWork.left) - cxWin) / 2;
-    y = rcWork.top + ((rcWork.bottom - rcWork.top) - cyWin) / 2;
+    x = rcWork.right - cxWin;
+    y = rcWork.top;
 
     hWnd = CreateWindowEx(dwExStyle, IDLEMON_CLASS, IDLEMON_TITLE, dwStyle,
                           x, y, cxWin, cyWin, NULL, NULL, hInstance, NULL);

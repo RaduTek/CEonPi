@@ -35,6 +35,11 @@ CDEFINES=$(CDEFINES) -DSERIAL_KITL=1
 CDEFINES=$(CDEFINES) -DVIDEO_DEBUG_OUT=1
 !ENDIF
 
+# 32 bpp desktop (catalog item BSP_VID32, see image_cfg.h VID_BITSPP)
+!IF "$(BSP_VID32)" == "1"
+CDEFINES=$(CDEFINES) -DBSP_VID32
+!ENDIF
+
 # Add public include paths
 INCLUDES=$(INCLUDES);$(_WINCEROOT)\public\common\oak\inc;$(_WINCEROOT)\public\common\sdk\inc
 

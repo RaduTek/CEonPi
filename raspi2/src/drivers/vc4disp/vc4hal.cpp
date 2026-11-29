@@ -60,7 +60,7 @@ static DDHAL_DDCALLBACKS g_ddCallbacks = {
     0,
     DDGPECreateSurface,         // CreateSurface
     NULL,                       // WaitForVerticalBlank
-    DDGPECanCreateSurface,      // CanCreateSurface
+    HalCanCreateSurface,        // CanCreateSurface
     NULL,                       // CreatePalette
     NULL                        // GetScanLine
 };
@@ -84,7 +84,7 @@ static DDHAL_DDSURFACECALLBACKS g_ddSurfaceCallbacks = {
     HalFlip,                    // Flip (vc4ddovl.cpp)
     HalLock,                    // Lock
     DDGPEUnlock,                // Unlock
-    DDGPESetColorKey,           // SetColorKey
+    HalSetColorKey,             // SetColorKey (vc4ddovl.cpp)
     HalGetBltStatus,            // GetBltStatus
     HalGetFlipStatus,           // GetFlipStatus (vc4ddovl.cpp)
     HalUpdateOverlay,           // UpdateOverlay (vc4ddovl.cpp)
@@ -184,6 +184,32 @@ VOID Vc4GPE::DirectDrawOpened()
         CacheRangeFlush(NULL, 0, CACHE_SYNC_DISCARD);
         RETAILMSG(1, (L"vc4disp: DirectDraw maps the framebuffer\r\n"));
     }
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  HalCanCreateSurface
+//
+//  Only YV12 can be shown as an overlay (Vc4OvlSurf). An overlay request in
+//  any other format (TCPMP's last resort is the desktop's RGB format) is
+//  refused here: DDGPE would otherwise make it an ordinary surface whose
+//  UpdateOverlay then fails, and the app would stay in overlay mode with
+//  nothing shown.
+//
+DWORD WINAPI HalCanCreateSurface(LPDDHAL_CANCREATESURFACEDATA pd)
+{
+    LPDDSURFACEDESC pDesc = pd->lpDDSurfaceDesc;
+
+    if (pDesc != NULL && (pDesc->ddsCaps.dwCaps & DDSCAPS_OVERLAY) != 0) {
+        BOOL fYv12 = (pDesc->dwFlags & DDSD_PIXELFORMAT) != 0 &&
+            (pDesc->ddpfPixelFormat.dwFlags & DDPF_FOURCC) != 0 &&
+            pDesc->ddpfPixelFormat.dwFourCC == FOURCC_YV12;
+        if (!fYv12) {
+            pd->ddRVal = DDERR_INVALIDPIXELFORMAT;
+            return DDHAL_DRIVER_HANDLED;
+        }
+    }
+    return DDGPECanCreateSurface(pd);
 }
 
 //------------------------------------------------------------------------------
@@ -289,12 +315,15 @@ EXTERN_C void buildDDHALInfo(LPDDHALINFO lpddhi, DWORD modeidx)
 
     lpddhi->ddCaps.dwSize = sizeof(DDCAPS);
 
-    // The framebuffer (filled by the primary) plus a nominal budget for
-    // overlay surfaces, which really come from system RAM (AllocPhysMem per
-    // surface); reported so the runtime does not refuse video-memory overlay
+    // The framebuffer (filled by the primary), the off-screen video memory
+    // heap (vc4vidmem.cpp, window compositor surfaces) and a nominal budget
+    // for overlay surfaces, which really come from system RAM (AllocPhysMem
+    // per surface); reported so the runtime does not refuse video-memory
     // requests before they reach AllocSurface
-    lpddhi->ddCaps.dwVidMemTotal = size + VC4HAL_OVERLAY_BUDGET;
-    lpddhi->ddCaps.dwVidMemFree = VC4HAL_OVERLAY_BUDGET;
+    lpddhi->ddCaps.dwVidMemTotal = size + pGpe->VidMemConfiguredBytes() +
+        VC4HAL_OVERLAY_BUDGET;
+    lpddhi->ddCaps.dwVidMemFree = pGpe->VidMemConfiguredBytes() +
+        VC4HAL_OVERLAY_BUDGET;
     lpddhi->ddCaps.dwVidMemStride = 0;
 
     // Overlay surfaces (flip chains of YV12 Vc4OvlSurf) are allocated per
@@ -320,12 +349,17 @@ EXTERN_C void buildDDHALInfo(LPDDHALINFO lpddhi, DWORD modeidx)
     lpddhi->ddCaps.dwAlphaCaps = 0;
 
     // Overlay (vc4ddovl.cpp): one HVS plane, YV12, flippable, hardware
-    // scaled; no colour key, no alignment rules
+    // scaled, no alignment rules; destination colour key through the cutout
+    // plane (vc4cutout.cpp) unless registry Cutout=0. CE 7's ddraw.h has no
+    // DDCKEYCAPS_DESTOVERLAY, so dwCKeyCaps stays 0.
     lpddhi->ddCaps.dwOverlayCaps =
         DDOVERLAYCAPS_OVERLAYSUPPORT |
         DDOVERLAYCAPS_FLIP |
         DDOVERLAYCAPS_FOURCC |
         0;
+    if (pGpe->CutoutEnabled()) {
+        lpddhi->ddCaps.dwOverlayCaps |= DDOVERLAYCAPS_CKEYDEST;
+    }
     lpddhi->ddCaps.dwMaxVisibleOverlays = 1;
     lpddhi->ddCaps.dwCurrVisibleOverlays = 0;
     lpddhi->ddCaps.dwAlignBoundarySrc = 0;
@@ -336,6 +370,7 @@ EXTERN_C void buildDDHALInfo(LPDDHALINFO lpddhi, DWORD modeidx)
     lpddhi->ddCaps.dwMaxOverlayStretch = VC4HAL_MAX_OVERLAY_STRETCH;
 
     RETAILMSG(1, (L"vc4disp: DirectDraw HAL: primary = framebuffer, video "
-        L"memory view 0x%08x (%u bytes), YV12 overlay\r\n", base, size
+        L"memory view 0x%08x (%u bytes), YV12 overlay%s\r\n", base, size,
+        pGpe->CutoutEnabled() ? L", destination colour key" : L""
     ));
 }

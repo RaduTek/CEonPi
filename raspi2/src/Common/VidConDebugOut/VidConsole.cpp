@@ -37,6 +37,10 @@ extern "C" ROMHDR * volatile const pTOC;
 #define FORECOLOR  0x00c0c0c0 //Light gray
 #define FILLCOLOR  0x00000000 //Black
 
+#elif VID_BITSPP == 32
+#define FORECOLOR  0x00c0c0c0 //Light gray (0x00RRGGBB)
+#define FILLCOLOR  0x00000000 //Black
+
 #else
 #define FORECOLOR  0x00c0c0c0
 #define FILLCOLOR  0x00000000

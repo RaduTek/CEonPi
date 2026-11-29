@@ -12,6 +12,21 @@
 //   4  YV12, 3 buffers, 30 fps, 960x540 window moving around
 //   5  YV12, 3 buffers, 30 fps, clipped (top-left, then bottom-right)
 //   6  I420, 3 buffers, 30 fps, full screen
+//   7  YV12, 3 buffers, 30 fps, full screen, plus the UI plane (ARGB,
+//      2 buffers) across the bottom quarter: a translucent dark band, an
+//      opaque white block and a translucent blue block moving along it,
+//      the whole plane's alpha pulsing between 96 and 255
+//   8  YV12, 3 buffers, 30 fps, 960x540 with the destination colour key
+//      (VC4OVL_FLAG_KEYDEST): the test paints the key (magenta) into the
+//      video's rectangle and moves a GDI box ("GDI over video", white with
+//      a black frame) across the screen; the box must show over the video
+//      and the video must show everywhere else in its rectangle. In the
+//      second half the video also moves left and right. Paint order matters
+//      (every pixel painted once per frame): the box's old place gets the
+//      key inside the video and black outside; a move blacks the strip the
+//      video leaves, moves the plane (waiting for the firmware), then keys
+//      the strip it now covers. Painting the key ahead of the plane shows
+//      magenta, and black inside the video shows black until it is keyed.
 //
 // (The overlay takes planar 4:2:0 only: packed YUY2/UYVY planes were
 // accepted by the firmware but never shown.)
@@ -51,10 +66,16 @@
 #define BAR_W           16
 #define BAND_H          32
 #define MARK_SIZE       16
-#define NUM_PHASES      6
+#define NUM_PHASES      8
 #define RESULT_LEN      160
+#define UI_BLOCK_W      96
+#define BOX_W           240
+#define BOX_H           120
+#define KEY_RGB         RGB(255, 0, 255)    // magenta: exact in RGB565 too
+#define KEY_565         0xF81F
+#define KEY_888         0x00FF00FF
 
-enum { MODE_MAX, MODE_FULL, MODE_MOVE, MODE_CLIP };
+enum { MODE_MAX, MODE_FULL, MODE_MOVE, MODE_CLIP, MODE_UI, MODE_KEY };
 
 typedef struct {
     LPCTSTR pszName;
@@ -70,6 +91,8 @@ static const PHASE g_phases[NUM_PHASES] = {
     { TEXT("YV12 x3, 30 fps, moving window"),   VC4OVL_FOURCC_YV12, 3, MODE_MOVE },
     { TEXT("YV12 x3, 30 fps, clipped"),         VC4OVL_FOURCC_YV12, 3, MODE_CLIP },
     { TEXT("I420 x3, 30 fps, full screen"),     VC4OVL_FOURCC_I420, 3, MODE_FULL },
+    { TEXT("YV12 x3 + UI plane, 30 fps"),       VC4OVL_FOURCC_YV12, 3, MODE_UI   },
+    { TEXT("YV12 x3, 30 fps, colour key + GDI"), VC4OVL_FOURCC_YV12, 3, MODE_KEY  },
 };
 
 // Band colours (BT.601 limited range Y, U, V)
@@ -85,6 +108,7 @@ static const BYTE g_colours[6][3] = {
 static HWND  g_hwnd;
 static HDC   g_hdc;
 static TCHAR g_results[NUM_PHASES + 2][RESULT_LEN];
+static DWORD g_dwKey;       // the key in the screen's pixel format
 static int   g_nResults;
 static BOOL  g_fDone;
 
@@ -192,6 +216,35 @@ static void RenderFrame(const VC4OVL_INFO *pi, BYTE *pFrame, DWORD frame,
 
 //------------------------------------------------------------------------------
 //
+//  Function:  RenderUi
+//
+//  UI plane frame (premultiplied ARGB): a dark band at 60% alpha, an opaque
+//  white block and a 50% blue block (premultiplied) moving with the frame.
+//
+static void RenderUi(const VC4OVL_INFO *pi, BYTE *pFrame, DWORD frame)
+{
+    DWORD w = pi->dwWidth, h = pi->dwHeight, x, y;
+    DWORD range = (w > 2 * UI_BLOCK_W) ? w - 2 * UI_BLOCK_W : 1;
+    DWORD bx = (frame * 8) % range;
+
+    for (y = 0; y < h; y++) {
+        DWORD *p = (DWORD*)(pFrame + y * pi->dwPitch);
+        BOOL fBlockRow = (y >= h / 4 && y < (h * 3) / 4);
+
+        for (x = 0; x < w; x++) {
+            DWORD px = 0x99000000;                          // black, alpha 153
+            if (fBlockRow && x >= bx && x < bx + UI_BLOCK_W) {
+                px = 0xFFFFFFFF;                            // opaque white
+            } else if (fBlockRow && x >= bx + UI_BLOCK_W && x < bx + 2 * UI_BLOCK_W) {
+                px = 0x80000080;                            // blue, alpha 128
+            }
+            p[x] = px;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+//
 //  Function:  DestRect
 //
 //  Where the overlay goes in this phase at this time.
@@ -215,6 +268,17 @@ static void DestRect(int mode, DWORD frame, DWORD elapsed, LONG scrW, LONG scrH,
         SetRect(prc, x, y, x + WIN_W, y + WIN_H);
         break;
 
+    case MODE_KEY:
+        // Centred; in the second half moving left and right (+-160 px)
+        x = (scrW - WIN_W) / 2;
+        y = (scrH - WIN_H) / 2;
+        if (elapsed >= PHASE_MS / 2) {
+            LONG t = (LONG)((frame * 4) % 640);
+            x += (t < 320) ? t - 160 : 480 - t;
+        }
+        SetRect(prc, x, y, x + WIN_W, y + WIN_H);
+        break;
+
     case MODE_CLIP:
         // Screen-sized, a quarter off the top-left, then the bottom-right
         if (elapsed < PHASE_MS / 2) {
@@ -232,6 +296,90 @@ static void DestRect(int mode, DWORD frame, DWORD elapsed, LONG scrW, LONG scrH,
 
 //------------------------------------------------------------------------------
 //
+//  Function:  Minus
+//
+//  rcA minus rcB as up to four rectangles; returns how many.
+//
+static int Minus(const RECT *prcA, const RECT *prcB, RECT *prcOut)
+{
+    RECT i, r[4];
+    int n = 0, k;
+
+    if (!IntersectRect(&i, prcA, prcB)) {
+        prcOut[0] = *prcA;
+        return 1;
+    }
+    SetRect(&r[0], prcA->left, prcA->top, prcA->right, i.top);
+    SetRect(&r[1], prcA->left, i.bottom, prcA->right, prcA->bottom);
+    SetRect(&r[2], prcA->left, i.top, i.left, i.bottom);
+    SetRect(&r[3], i.right, i.top, prcA->right, i.bottom);
+    for (k = 0; k < 4; k++) {
+        if (!IsRectEmpty(&r[k])) prcOut[n++] = r[k];
+    }
+    return n;
+}
+
+static void FillMinus(HDC hdc, const RECT *prcA, const RECT *prcB, HBRUSH hbr)
+{
+    RECT r[4];
+    int n = Minus(prcA, prcB, r), k;
+
+    for (k = 0; k < n; k++) FillRect(hdc, &r[k], hbr);
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  FillSplit
+//
+//  Fills prc with the key where it lies inside the video, black elsewhere:
+//  each pixel once, so the cutout never sees black over the video.
+//
+static void FillSplit(HDC hdc, const RECT *prc, const RECT *prcVideo, HBRUSH hbrKey)
+{
+    RECT i;
+
+    if (IntersectRect(&i, prc, prcVideo)) FillRect(hdc, &i, hbrKey);
+    FillMinus(hdc, prc, prcVideo, (HBRUSH)GetStockObject(BLACK_BRUSH));
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  DrawBox
+//
+//  The GDI box: white, black frame, a label.
+//
+static void DrawBox(HDC hdc, const RECT *prcBox)
+{
+    SelectObject(hdc, GetStockObject(WHITE_BRUSH));
+    SelectObject(hdc, GetStockObject(BLACK_PEN));
+    Rectangle(hdc, prcBox->left, prcBox->top, prcBox->right, prcBox->bottom);
+    SetTextColor(hdc, RGB(0, 0, 0));
+    SetBkMode(hdc, TRANSPARENT);
+    ExtTextOut(hdc, prcBox->left + 16, prcBox->top + BOX_H / 2 - 8, 0, NULL,
+        TEXT("GDI over video"), 14, NULL);
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  BoxRect
+//
+//  The GDI box, bouncing over the whole screen (7 and 5 px per frame).
+//
+static void BoxRect(DWORD frame, LONG scrW, LONG scrH, RECT *prc)
+{
+    LONG rangeX = scrW - BOX_W, rangeY = scrH - BOX_H, x, y;
+
+    if (rangeX < 1) rangeX = 1;
+    if (rangeY < 1) rangeY = 1;
+    x = (LONG)((frame * 7) % (2 * rangeX));
+    y = (LONG)((frame * 5) % (2 * rangeY));
+    if (x > rangeX) x = 2 * rangeX - x;
+    if (y > rangeY) y = 2 * rangeY - y;
+    SetRect(prc, x, y, x + BOX_W, y + BOX_H);
+}
+
+//------------------------------------------------------------------------------
+//
 //  Function:  RunPhase
 //
 //  Returns FALSE when the overlay is missing or Esc was pressed.
@@ -245,9 +393,17 @@ static BOOL RunPhase(DWORD phase)
     DWORD frame = 0, dwStart, dwNow, dwIdle0, dwElapsed, dwT;
     DWORD dwRenderMs = 0, dwFlipMs = 0, dwFlipMax = 0, nFlipFail = 0;
     DWORD shown, next, i, dwIdle;
-    RECT rcDst, rcLast;
+    RECT rcDst, rcLast, rcUi;
     LONG scrW, scrH;
     BOOL fOk = TRUE;
+    VC4OVL_INFO uiInfo;
+    BYTE *uiFrames[2];
+    BOOL fUi = FALSE;
+    DWORD uiShown = 0, nUiFail = 0, dwAlpha;
+    BOOL fKey = (pp->mode == MODE_KEY);
+    HDC hdcWin = NULL;
+    HBRUSH hbrKey = NULL;
+    RECT rcBox = { 0, 0, 0, 0 }, rcLastBox = { 0, 0, 0, 0 };
 
     memset(&req, 0, sizeof(req));
     req.dwFourCC = pp->dwFourCC;
@@ -272,15 +428,63 @@ static BOOL RunPhase(DWORD phase)
     RenderFrame(&info, frames[0], 0, phase);
     shown = 0;
     DestRect(pp->mode, 0, 0, scrW, scrH, &rcDst);
+
+    // Colour key: paint the key and the box first (through the test
+    // window's DC, so windows above it such as the taskbar stay intact;
+    // the window is at 0,0, so client = screen coordinates)
+    if (fKey) {
+        hdcWin = GetDC(g_hwnd);
+        hbrKey = CreateSolidBrush(KEY_RGB);
+        BoxRect(0, scrW, scrH, &rcBox);
+        FillRect(hdcWin, &rcDst, hbrKey);
+        DrawBox(hdcWin, &rcBox);
+        rcLastBox = rcBox;
+    }
+
     memset(&req, 0, sizeof(req));
     SetRect(&req.rcSrc, 0, 0, SRC_W, SRC_H);
     req.rcDst = rcDst;
     req.fShow = TRUE;
     req.dwFlags = VC4OVL_FLAG_WAIT;
+    if (fKey) {
+        req.dwFlags |= VC4OVL_FLAG_KEYDEST;
+        req.dwColorKey = g_dwKey;
+    }
     if (!Ovl(VC4OVL_CMD_SHOW, &req, &info)) {
         Log(TEXT("ovltest: SHOW failed (error %u)"), GetLastError());
+    } else if (fKey) {
+        Log(TEXT("ovltest: colour key 0x%06x shown"), g_dwKey);
     }
     rcLast = rcDst;
+
+    // UI plane across the bottom quarter, above the video
+    if (pp->mode == MODE_UI) {
+        memset(&req, 0, sizeof(req));
+        req.dwFourCC = VC4OVL_FOURCC_ARGB;
+        req.dwWidth = (DWORD)scrW;
+        req.dwHeight = (DWORD)(scrH / 4);
+        req.dwBuffers = 2;
+        if (!Ovl(VC4OVL_CMD_CREATE, &req, &uiInfo)) {
+            Log(TEXT("ovltest: UI plane CREATE failed (error %u)"), GetLastError());
+        } else {
+            fUi = TRUE;
+            uiFrames[0] = uiInfo.pFrame[0];
+            uiFrames[1] = uiInfo.pFrame[1];
+            Log(TEXT("ovltest: UI plane %ux%u x%u, pitch %u"),
+                uiInfo.dwWidth, uiInfo.dwHeight, uiInfo.dwBuffers, uiInfo.dwPitch);
+            RenderUi(&uiInfo, uiFrames[0], 0);
+            RenderUi(&uiInfo, uiFrames[1], 0);
+            SetRect(&rcUi, 0, scrH - (LONG)uiInfo.dwHeight, scrW, scrH);
+            memset(&req, 0, sizeof(req));
+            SetRect(&req.rcSrc, 0, 0, (LONG)uiInfo.dwWidth, (LONG)uiInfo.dwHeight);
+            req.rcDst = rcUi;
+            req.fShow = TRUE;
+            req.dwFlags = VC4OVL_FLAG_UI | VC4OVL_FLAG_WAIT;
+            if (!Ovl(VC4OVL_CMD_SHOW, &req, &uiInfo)) {
+                Log(TEXT("ovltest: UI plane SHOW failed (error %u)"), GetLastError());
+            }
+        }
+    }
 
     dwStart = GetTickCount();
     dwIdle0 = GetIdleTime();
@@ -306,15 +510,38 @@ static BOOL RunPhase(DWORD phase)
         RenderFrame(&info, frames[next], frame, phase);
         dwRenderMs += GetTickCount() - dwT;
 
-        // Move the window if needed (no wait: the flip below waits)
+        // Move the window if needed (no wait: the flip below waits); with
+        // the colour key, repaint the key and the box first
         DestRect(pp->mode, frame, GetTickCount() - dwStart, scrW, scrH, &rcDst);
+        if (fKey && !EqualRect(&rcDst, &rcLast)) {
+            // The strip the video leaves: black before the plane moves
+            FillMinus(hdcWin, &rcLast, &rcDst, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        }
         if (!EqualRect(&rcDst, &rcLast)) {
             memset(&req, 0, sizeof(req));
             SetRect(&req.rcSrc, 0, 0, SRC_W, SRC_H);
             req.rcDst = rcDst;
             req.fShow = TRUE;
-            Ovl(VC4OVL_CMD_SHOW, &req, &info);
+            if (fKey) {
+                // Wait: the strip it now covers is keyed only once it is there
+                req.dwFlags = VC4OVL_FLAG_KEYDEST | VC4OVL_FLAG_WAIT;
+                req.dwColorKey = g_dwKey;
+            }
+            if (!Ovl(VC4OVL_CMD_SHOW, &req, &info)) nFlipFail++;
+            if (fKey) FillMinus(hdcWin, &rcDst, &rcLast, hbrKey);
             rcLast = rcDst;
+        }
+        if (fKey) {
+            // The box: its old place minus the new one back to key / black,
+            // then the box (also over whatever the move painted)
+            RECT r[4];
+            int n, k;
+
+            BoxRect(frame, scrW, scrH, &rcBox);
+            n = Minus(&rcLastBox, &rcBox, r);
+            for (k = 0; k < n; k++) FillSplit(hdcWin, &r[k], &rcDst, hbrKey);
+            DrawBox(hdcWin, &rcBox);
+            rcLastBox = rcBox;
         }
 
         memset(&req, 0, sizeof(req));
@@ -326,12 +553,50 @@ static BOOL RunPhase(DWORD phase)
         dwFlipMs += dwT;
         if (dwT > dwFlipMax) dwFlipMax = dwT;
         shown = next;
+
+        // UI plane: next frame and a pulsing plane alpha (96..255, 2 s);
+        // no waits, the video flip above paces the loop
+        if (fUi) {
+            DWORD uiNext = uiShown ^ 1;
+
+            RenderUi(&uiInfo, uiFrames[uiNext], frame);
+            memset(&req, 0, sizeof(req));
+            req.dwFlags = VC4OVL_FLAG_UI;
+            req.dwBuffer = uiNext;
+            if (!Ovl(VC4OVL_CMD_FLIP, &req, &uiInfo)) nUiFail++;
+            uiShown = uiNext;
+
+            dwAlpha = frame % 60;
+            dwAlpha = (dwAlpha < 30) ? dwAlpha : 60 - dwAlpha;    // 0..30..0
+            dwAlpha = 96 + (dwAlpha * 159) / 30;
+            memset(&req, 0, sizeof(req));
+            SetRect(&req.rcSrc, 0, 0, (LONG)uiInfo.dwWidth, (LONG)uiInfo.dwHeight);
+            req.rcDst = rcUi;
+            req.fShow = TRUE;
+            req.dwFlags = VC4OVL_FLAG_UI | VC4OVL_FLAG_ALPHA;
+            req.dwAlpha = dwAlpha;
+            if (!Ovl(VC4OVL_CMD_SHOW, &req, &uiInfo)) nUiFail++;
+        }
     }
     dwElapsed = GetTickCount() - dwStart;
     dwIdle = GetIdleTime() - dwIdle0;
 
+    if (fUi) {
+        memset(&req, 0, sizeof(req));
+        req.dwFlags = VC4OVL_FLAG_UI;
+        Ovl(VC4OVL_CMD_DESTROY, &req, &uiInfo);
+    }
     memset(&req, 0, sizeof(req));
     Ovl(VC4OVL_CMD_DESTROY, &req, &info);
+
+    if (fKey) {
+        // Back to the window's black
+        RECT rc;
+        GetClientRect(g_hwnd, &rc);
+        FillRect(hdcWin, &rc, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        ReleaseDC(g_hwnd, hdcWin);
+        DeleteObject(hbrKey);
+    }
 
     if (frame == 0) frame = 1;
     if (dwElapsed == 0) dwElapsed = 1;
@@ -339,7 +604,7 @@ static BOOL RunPhase(DWORD phase)
         TEXT("%u %s: %u.%u fps, render %u ms, flip avg %u ms max %u ms, %u failed, idle %u%%"),
         phase + 1, pp->pszName,
         (frame * 1000) / dwElapsed, ((frame * 10000) / dwElapsed) % 10,
-        dwRenderMs / frame, dwFlipMs / frame, dwFlipMax, nFlipFail,
+        dwRenderMs / frame, dwFlipMs / frame, dwFlipMax, nFlipFail + nUiFail,
         (dwIdle * 100) / dwElapsed);
     Log(TEXT("ovltest: %s"), g_results[g_nResults]);
     g_nResults++;
@@ -353,6 +618,7 @@ static void RunTests()
     DWORD phase, dwEsc = VC4OVL_ESCAPE;
 
     g_hdc = GetDC(NULL);
+    g_dwKey = (GetDeviceCaps(g_hdc, BITSPIXEL) == 16) ? KEY_565 : KEY_888;
     if (ExtEscape(g_hdc, QUERYESCSUPPORT, sizeof(dwEsc), (LPCSTR)&dwEsc, 0, NULL) <= 0) {
         lstrcpy(g_results[g_nResults++],
             TEXT("The display driver has no video overlay (vc4disp with Overlay=1 needed)."));

@@ -70,8 +70,21 @@ void VidTxtBlt_16(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY,
 void VidSet_24(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY, DWORD dwColor);
 void VidCopy_24(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY, 
 				HSURF hSrc,  int nXSrc, int nYSrc);
-void VidTxtBlt_24(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY, 
+void VidTxtBlt_24(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY,
 				  HSURF hSrc,  int nXSrc, int nYSrc, DWORD dwForeClr, DWORD dwBkClr);
+
+//----------------------------------------------------------------------------------
+// 32 bit Blts (0x00RRGGBB per pixel; the top byte is the alpha channel, which
+// the framebuffer is set to ignore)
+//
+void VidSet_32(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY, DWORD dwColor);
+void VidCopy_32(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY,
+				HSURF hSrc,  int nXSrc, int nYSrc);
+void VidTxtBlt_32(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY,
+				  HSURF hSrc,  int nXSrc, int nYSrc, DWORD dwForeClr, DWORD dwBkClr);
+
+static int AllocFrameBufferProp(int nWidth, int nHeight, int nBitsPerPixel,
+				BOOL fVirtualMem, PMAILBOXFRAMEBUFFSTRUCT pFBS);
 
 void VidXBlt_i(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY, 
 			 HSURF hSrc,  int nXSrc, int nYSrc, DWORD dwXClr);
@@ -89,7 +102,21 @@ int InitVideoSystem(int nWidth, int nHeight, int nBitsPerPixel, HSURF *phVidFram
 	// Get a pointer to a safe place to put this structure
 	rc = MailboxGetMailboxBuffer (TRUE, (DWORD *)&pFBS, &dwData);
 
+	// 32 bpp: allocated through property tags, which also set the pixel
+	// order and alpha mode (the framebuffer channel below cannot). The
+	// result lands in the same structure, so the code after the loop is
+	// shared.
 	nRetryCnt = 200;
+	if (nBitsPerPixel == 32)
+	{
+		pFBS->pFrameBuff = 0;
+		for (nRetryCnt = 20; nRetryCnt > 0; nRetryCnt--)
+		{
+			if (AllocFrameBufferProp (nWidth, nHeight, nBitsPerPixel, fVirtualMem, pFBS) == 0)
+				break;
+		}
+		nRetryCnt = 0;		// skip the framebuffer channel
+	}
 	while (nRetryCnt > 0)
 	{
 		pFBS->dwWidth = nWidth;
@@ -184,6 +211,12 @@ int InitVideoSystem(int nWidth, int nHeight, int nBitsPerPixel, HSURF *phVidFram
 
 		switch (g_vbInfo.nBitsPerPixel)
 		{
+		case 32:
+			BltPtrs.pSetBlt = &VidSet_32;
+			BltPtrs.pCopyBlt = &VidCopy_32;
+			BltPtrs.pTxtBlt = &VidTxtBlt_32;
+			dwFill = 0;		// black (boot splash background)
+			break;
 		case 24:
 			BltPtrs.pSetBlt = &VidSet_24;
 			BltPtrs.pCopyBlt = &VidCopy_24;
@@ -281,7 +314,91 @@ void GetBootDisplaySize(BOOL fVirtualMem, int *pnWidth, int *pnHeight)
 	}
 }
 // ---------------------------------------------------------------------------
-// GetVideoSettings 
+// AllocFrameBufferProp - Allocates the framebuffer with one property message
+// (32 bpp desktop, BSP_VID32): set physical and virtual size, depth, pixel
+// order and alpha mode 2 (alpha ignored, so GDI's zero top byte does not
+// matter), then allocate the buffer and read the pitch. Pixel order: the
+// desktop must be 0x00RRGGBB in memory (bytes B, G, R, A: GDI, DIBs, XAML).
+// Verified 2026-11-29 (Pi 1 Model B): order 1, documented as "RGB", shows red
+// and blue swapped (the firmware's naming is inverted), so 0 is used. Tag ids
+// and values are from the firmware's mailbox property interface
+// documentation; the alpha mode meaning is not verified yet. Same uncached buffer and bus alias as
+// GetBootDisplaySize (runs before the cache globals exist). Fills pFBS like
+// the framebuffer channel does. Returns 0 when a buffer was allocated.
+//
+#define VIDPROP_TAG_SET_PHYS_WH		0x00048003
+#define VIDPROP_TAG_SET_VIRT_WH		0x00048004
+#define VIDPROP_TAG_SET_DEPTH		0x00048005
+#define VIDPROP_TAG_SET_PIXEL_ORDER	0x00048006
+#define VIDPROP_TAG_SET_ALPHA_MODE	0x00048007
+#define VIDPROP_TAG_ALLOCATE		0x00040001
+#define VIDPROP_TAG_GET_PITCH		0x00040008
+#define VIDPROP_PIXEL_ORDER_RGB		0		// "BGR" in the firmware docs, see above
+// Alpha mode: 0 = alpha enabled with 0 = opaque (docs), 1 = reversed
+// (refused when set at run time), 2 = ignored. vc4disp's fb alpha probe
+// (2026-11-29, Pi 1 Model B) found no visible difference between 0 and 2,
+// whether allocated with them or switched at run time: a plane below the
+// framebuffer never showed through any pixel. So the legacy framebuffer
+// cannot reveal a video plane under it; 2 is kept.
+#define VIDPROP_ALPHA_IGNORED		2
+#define VIDPROP_ALLOC_WORDS			34
+
+static int AllocFrameBufferProp(int nWidth, int nHeight, int nBitsPerPixel,
+				BOOL fVirtualMem, PMAILBOXFRAMEBUFFSTRUCT pFBS)
+{
+	volatile DWORD *pBuff;
+	DWORD dwResp = 0;
+	int rc, i;
+
+	if (fVirtualMem)
+		pBuff = (volatile DWORD *)(0xA0000000 | VIDPROP_BUFF_PA);
+	else
+		pBuff = (volatile DWORD *)VIDPROP_BUFF_PA;
+
+	for (i = 0; i < VIDPROP_ALLOC_WORDS; i++)
+		pBuff[i] = 0;
+
+	// [0] buffer size, [1] request code, then the tags (id, value size,
+	// request/response code, values), then the end tag
+	pBuff[0]  = VIDPROP_ALLOC_WORDS * sizeof(DWORD);
+	pBuff[2]  = VIDPROP_TAG_SET_PHYS_WH;	pBuff[3]  = 8;	pBuff[5]  = nWidth;	pBuff[6]  = nHeight;
+	pBuff[7]  = VIDPROP_TAG_SET_VIRT_WH;	pBuff[8]  = 8;	pBuff[10] = nWidth;	pBuff[11] = nHeight;
+	pBuff[12] = VIDPROP_TAG_SET_DEPTH;		pBuff[13] = 4;	pBuff[15] = nBitsPerPixel;
+	pBuff[16] = VIDPROP_TAG_SET_PIXEL_ORDER;pBuff[17] = 4;	pBuff[19] = VIDPROP_PIXEL_ORDER_RGB;
+	pBuff[20] = VIDPROP_TAG_SET_ALPHA_MODE;	pBuff[21] = 4;	pBuff[23] = VIDPROP_ALPHA_IGNORED;
+	pBuff[24] = VIDPROP_TAG_ALLOCATE;		pBuff[25] = 8;	pBuff[27] = 16;		// alignment in, base out
+	pBuff[29] = VIDPROP_TAG_GET_PITCH;		pBuff[30] = 4;
+	pBuff[33] = 0;							// end tag
+
+	rc = MailboxSendMail (0, MAILBOX_CHAN_PROPARM2VC, (VIDPROP_BUS_UNCACHED | VIDPROP_BUFF_PA) >> 4);
+	if (rc == 0)
+		rc = MailboxGetMail (0, MAILBOX_CHAN_PROPARM2VC, &dwResp);
+
+	if ((rc != 0) || (pBuff[1] != VIDPROP_RESPONSE_OK) || (pBuff[27] == 0))
+	{
+		Debug (TEXT("Video: 32 bpp allocation failed (rc %d resp %x base %x)\r\n"),
+		       rc, pBuff[1], pBuff[27]);
+		return -1;
+	}
+
+	pFBS->dwWidth = pBuff[5];
+	pFBS->dwHeight = pBuff[6];
+	pFBS->dwVirtWidth = pBuff[10];
+	pFBS->dwVirtHeight = pBuff[11];
+	pFBS->dwDepth = pBuff[15];
+	pFBS->dwXOffset = 0;
+	pFBS->dwYOffset = 0;
+	pFBS->pFrameBuff = (BYTE *)pBuff[27];
+	pFBS->dwFrameBuffSize = pBuff[28];
+	pFBS->dwPitch = pBuff[32];
+
+	Debug (TEXT("Video: %dx%d %d bpp pitch %d, pixel order %d, alpha mode %d, fb %x size %x\r\n"),
+	       pBuff[5], pBuff[6], pBuff[15], pBuff[32], pBuff[19], pBuff[23], pBuff[27], pBuff[28]);
+	return 0;
+}
+
+// ---------------------------------------------------------------------------
+// GetVideoSettings
 //
 // This function returns the video settings. It's called by a HAL IOCTL
 // call when the vidoe driver loads.
@@ -299,7 +416,15 @@ BOOL GetVideoSettings (PMYDISPLAYSETTTNGS pSettings)
 		pSettings->dwStride = g_vbInfo.dwStride;
 		pSettings->pFrameBuffer = g_vbInfo.pBuffer;
 		pSettings->dwFBSize = g_vbInfo.dwVidBuffSize;
-		if (g_vbInfo.nBitsPerPixel == 24)
+		if (g_vbInfo.nBitsPerPixel == 32)
+		{
+			// 0xAARRGGBB (AllocFrameBufferProp's pixel order)
+			pSettings->dwColorMaskRed =   0x00ff0000;
+			pSettings->dwColorMaskGreen = 0x0000ff00;
+			pSettings->dwColorMaskBlue =  0x000000ff;
+			pSettings->dwColorMaskAlpha = 0;
+		}
+		else if (g_vbInfo.nBitsPerPixel == 24)
 		{
 			pSettings->dwColorMaskRed = 0xff000000;
 			pSettings->dwColorMaskGreen = 0x00ff0000;
@@ -690,6 +815,77 @@ void VidTxtBlt_24(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY,
 	}
 	return;
 }
+//==================================================================================
+// 32 bit simple blits (one DWORD per pixel, 0x00RRGGBB)
+//==================================================================================
+//----------------------------------------------------------------------------------
+// VidSet_32 - Simple setblt.  Assumes we're writing to the frame buffer
+//
+void VidSet_32(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY, DWORD dwColor)
+{
+	int i, j;
+	PSURFINFO pDestSurf = (PSURFINFO)hDest;
+	DWORD *pDestRow;
+
+	for (i = nYDest; i < nYDest + nCY; i++)
+	{
+		pDestRow = (DWORD *)(pDestSurf->pBuffer + ((DWORD)i * pDestSurf->dwStride)) + nXDest;
+		for (j = 0; j < nCX; j++)
+			*pDestRow++ = dwColor;
+	}
+	return;
+}
+
+//----------------------------------------------------------------------------------
+// VidCopy_32 - Simple copyblt between 32 bpp surfaces (console scrolling).
+//
+void VidCopy_32(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY,
+				HSURF hSrc,  int nXSrc, int nYSrc)
+{
+	int i, j, k;
+	PSURFINFO pDestSurf = (PSURFINFO)hDest;
+	PSURFINFO pSrcSurf = (PSURFINFO)hSrc;
+	DWORD *pDestRow, *pSrcRow;
+
+	for (i = nYDest, k = nYSrc; i < nYDest + nCY; i++, k++)
+	{
+		pDestRow = (DWORD *)(pDestSurf->pBuffer + ((DWORD)i * pDestSurf->dwStride)) + nXDest;
+		pSrcRow = (DWORD *)(pSrcSurf->pBuffer + ((DWORD)k * pSrcSurf->dwStride)) + nXSrc;
+		for (j = 0; j < nCX; j++)
+			*pDestRow++ = *pSrcRow++;
+	}
+	return;
+}
+
+//----------------------------------------------------------------------------------
+// VidTxtBlt_32 - Font glyph to a 32 bpp surface; same rules as VidTxtBlt_16
+// (the font bmp has a white background and black letters).
+//
+void VidTxtBlt_32(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY,
+				  HSURF hSrc,  int nXSrc, int nYSrc, DWORD dwForeClr, DWORD dwBkClr)
+{
+	int i, j, k;
+	PSURFINFO pDestSurf = (PSURFINFO)hDest;
+	PSURFINFO pSrcSurf = (PSURFINFO)hSrc;
+	int nBytesPerPixel = pSrcSurf->nBitsPerPixel / 8;
+	DWORD *pDestRow;
+	BYTE *pSrcRow;
+
+	for (i = nYDest, k = nYSrc; i < nYDest + nCY; i++, k++)
+	{
+		pDestRow = (DWORD *)(pDestSurf->pBuffer + ((DWORD)i * pDestSurf->dwStride)) + nXDest;
+		pSrcRow = pSrcSurf->pBuffer + ((DWORD)k * pSrcSurf->dwStride) +
+			(nXSrc * nBytesPerPixel);
+		for (j = 0; j < nCX; j++)
+		{
+			// Look at 1st byte of font pixel for B/W
+			*pDestRow++ = (*pSrcRow == 0) ? dwForeClr : dwBkClr;
+			pSrcRow += nBytesPerPixel;
+		}
+	}
+	return;
+}
+
 //----------------------------------------------------------------------------------
 // VidCopy_24 - Simple textblt.  This assumes that the src surface is the same
 // format as the destination and that the destination is the frame buffer.
@@ -875,6 +1071,9 @@ void VidXBlt_i(HSURF hDest, int nXDest, int nYDest, int nCX, int nCY,
 			{
 				switch (nDstBytePP)
 				{
+				case 4:
+					*(DWORD *)pDestRow = ((DWORD)r << 16) | ((DWORD)g << 8) | b;
+					break;
 				case 3:
 					*(pDestRow+0) = r;
 					*(pDestRow+1) = g;

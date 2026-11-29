@@ -8,4 +8,5 @@ DIRS= \
     voltray \
     gdibench \
     ovltest \
+    osdtest \
 

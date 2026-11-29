@@ -168,6 +168,13 @@ IF BSP_OVLTEST
     ovltest.exe        $(_FLATRELEASEDIR)\ovltest.exe                  NK
 ENDIF BSP_OVLTEST
 
+; OSD test (src\apps\osdtest): a fake OSD on vc4disp's UI plane over the
+; desktop and any video overlay. Optional: set BSP_OSDTEST=1 (catalog item
+; "OSD test (osdtest.exe)"). platform.dat puts a shortcut on the desktop.
+IF BSP_OSDTEST
+    osdtest.exe        $(_FLATRELEASEDIR)\osdtest.exe                  NK
+ENDIF BSP_OSDTEST
+
 ; Audio test (src\apps\audiotest): waveOut tones and PlaySound. Optional:
 ; set BSP_AUDIOTEST=1 (catalog item "Audio test (audiotest.exe)").
 ; platform.dat puts a shortcut on the desktop.
@@ -259,6 +266,9 @@ ENDIF BSP_GDIBENCH
 IF BSP_OVLTEST
     ovltest.lnk $(_FLATRELEASEDIR)\ovltest.lnk		  NK	SH
 ENDIF BSP_OVLTEST
+IF BSP_OSDTEST
+    osdtest.lnk $(_FLATRELEASEDIR)\osdtest.lnk		  NK	SH
+ENDIF BSP_OSDTEST
 ; @CESYSGEN IF CE_MODULES_WAVEAPI
 IF BSP_NOAUDIO !
 IF BSP_AUDIOTEST

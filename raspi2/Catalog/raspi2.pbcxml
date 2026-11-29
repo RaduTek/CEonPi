@@ -27,6 +27,8 @@
     <BspItemId>Item:CEonPi:RaspiDisplay:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:GdiBench:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:OvlTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:OsdTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:IdleMon:raspi2">
     <Title>CPU Idle Monitor (demo)</Title>
@@ -63,13 +65,24 @@
   </Item>
   <Item Id="Item:CEonPi:OvlTest:raspi2">
     <Title>Video overlay test (ovltest.exe)</Title>
-    <Description>Full-screen app with a desktop shortcut that animates a YUV image on the vc4disp hardware video overlay (scaled and colour-converted by the VideoCore) in six phases: YV12 and I420, double and triple buffering, a moving window and clipping. Results are shown on screen and in the debug output (lines starting with "ovltest:"). Needs the vc4disp display driver. Sets BSP_OVLTEST=1.</Description>
+    <Description>Full-screen app with a desktop shortcut that animates a YUV image on the vc4disp hardware video overlay (scaled and colour-converted by the VideoCore) in seven phases: YV12 and I420, double and triple buffering, a moving window, clipping, and the ARGB UI plane over the video. Results are shown on screen and in the debug output (lines starting with "ovltest:"). Needs the vc4disp display driver. Sets BSP_OVLTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_OVLTEST</Variable>
     <Location>Applications</Location>
     <SourceCode>
       <Title>VIDEO OVERLAY TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\OVLTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:OsdTest:raspi2">
+    <Title>OSD test (osdtest.exe)</Title>
+    <Description>App with a desktop shortcut that shows a fake media-player OSD (translucent bar, progress bar, fades) on the vc4disp UI plane, above the desktop and any video overlay, until its small control window is closed. Start a video player (TCPMP) with it to see the OSD blended over the video. Needs the vc4disp display driver. Sets BSP_OSDTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_OSDTEST</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>OSD TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\OSDTEST</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:SdRoot:raspi2">
@@ -194,5 +207,12 @@
       <Title>BASIC DISPLAY DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\RASPIBASIC_DDI</Path>
     </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Vid32:raspi2">
+    <Title>32 bpp desktop (ARGB framebuffer)</Title>
+    <Description>Boots with a 32 bpp ARGB framebuffer instead of 16 bpp RGB565 (OAL, boot console and splash; vc4disp follows the OAL's mode). Groundwork for showing the desktop over the hardware video overlay. Needs src\oal and src\Common rebuilt after changing it. Experimental. Sets BSP_VID32=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VID32</Variable>
+    <Location>Device Drivers\Display Options</Location>
   </Item>
 </CatalogFile>

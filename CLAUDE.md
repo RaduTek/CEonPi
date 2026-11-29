@@ -483,6 +483,89 @@ ARM1176.
   over the video area are hidden by the plane (options if revisited: hide/crop the plane when covered,
   or a 32 bpp desktop with alpha above the video plane). TCPMP Debug-kernel noise:
   `Virtual free failure!!! addr: 0x00000000` is TCPMP's `FreeBlock` freeing an empty block.
+- **Window compositor + XAML (2026-11-27, Pi 1 Model B):** the Video Player / Photo Viewer items set
+  `SYSGEN_COMPOSITION` (compositor.exe + gdicompositor.dll); GWES then wants one DirectDraw surface
+  **in video memory** per window and child window (no fallback: `Failed to create surface,
+  sc=0x8876017c` otherwise). `vc4vidmem.cpp` serves them from a lazily committed cached RAM heap
+  (registry `VideoMemoryMB`, default 32; Control Panel at 1080p filled 32 MB, 64 is safer); errors
+  gone, verified. Still unexplained: Control Panel applet windows lose their frames under composition.
+  XAML (Silverlight) apps do not need the compositor. Blit profiler (`vc4prof.cpp`, registry
+  `BltProfile` = report seconds, default 0) on Music (mplayer.exe, 720p): **no GDI alpha blits at
+  all** (XAML blends in software itself), blits only 1-3% of time, top item the compositor's
+  32 bpp window -> 16 bpp copy at ~15 Mpix/s; idlemon shows the CPU saturated by XAML rendering
+  itself. `DriverAlpha` RGB565 alpha routines (`vc4blt.cpp`) are committed **off** and untested.
+- **Compositor dropped (user decision, 2026-11-29):** the XAML 10-ft UI does not need it and it made
+  GDI apps choppy (screen presents ~3/s while an app draws continuously; raising
+  `NotifyThrdPrio256` to 250 helped only a little). The video-memory heap stays (harmless).
+- **ARGB plane probe verified (2026-11-29, Pi 1 Model B, 720p, `OverlayProbe`=2, all 5 stages; plane
+  alpha works on ARGB and YUV planes, ARGB planes scale smoothly):**
+  Set plane with `vc_image_type` **43 = ARGB8888** works next to the 16 bpp legacy framebuffer; pixels
+  are `0xAARRGGBB` (blue in the low byte); plane 2 at layer fb+2 shows above the YUV plane 1 (fb+1);
+  the HVS blends **premultiplied** alpha (`src + dst * (1 - a)`), the same convention as GDI
+  `AlphaBlend` with `AC_SRC_ALPHA`. So a straight-alpha source must be premultiplied first, and an
+  alpha-0 pixel with non-zero RGB *adds* its colour. Consequence for a 32 bpp desktop: GDI writes
+  alpha 0, so desktop pixels would need alpha 255 (or a framebuffer alpha mode that treats 0 as
+  opaque, unverified) to be opaque over a video plane below them.
+- **32 bpp desktop (branch `vc4-argb`, 2026-11-29, verified on a Pi 1 Model B, 720p):** catalog item
+  `BSP_VID32` (`image_cfg.h` `VID_BITSPP` 32; the `oallib` and `VidConDebugOut` `sources` add
+  `-DBSP_VID32`; needs src\oal and src\Common rebuilt). The OAL allocates the 32 bpp framebuffer with
+  one property message (`video.cpp` `AllocFrameBufferProp`: phys/virt size, depth, pixel order,
+  alpha mode 2 = ignored, allocate, get pitch). **Pixel order 1 ("RGB" in the docs) shows red and
+  blue swapped; 0 gives `0x00RRGGBB` (bytes B, G, R, A), the GDI/DIB layout.** Mode info reports
+  bit fields `ff0000/00ff00/0000ff`. vc4disp's 565-only paths switch themselves off; `vc4blt.cpp`
+  `SelectDriverBlt32` adds Invert, 24->32, 565->32, transparent 32->32 and alpha onto 32 bpp
+  (8-bit exact). gdibench kpix/s generic -> driver: Invert 2007 -> 15564, Up565 1505 -> 12204, Up24
+  2051 -> 17072, Transp 1629 -> 14246, AlphaC 955 -> 6694, AlphaP 843 -> 4230; Fill 45711, Scroll
+  43398, Upload 29705, Readback 27576, Up32 29803; Stretch still generic (1578).
+- **The firmware framebuffer never shows a plane below it (2026-11-29, verified, fb alpha probe
+  `OverlayProbe`=3 on the 32 bpp desktop):** a YUV plane at layer fb-1 (-128) stayed hidden under
+  every pixel, whatever the top byte, with the framebuffer allocated in alpha mode 2 or 0 and with
+  modes 2/0 set at run time (both stored and read back; mode 1 is refused, answer 0). So anything
+  that must appear over video goes on HVS planes **above** the video plane (plan: an app-owned
+  ARGB UI plane, then a driver "cutout" plane for colour-keyed windows). The OAL keeps alpha mode 2.
+- **ARGB UI plane verified (2026-11-29, Pi 1 Model B, 720p, 16 and 32 bpp desktops):**
+  `vc4uiplane.cpp`. Same escape as the video overlay (`vc4ovl.h`): CREATE with
+  `VC4OVL_FOURCC_ARGB` makes an app-owned plane (plane id 2, layer fb+3; fb+2 reserved for a cutout
+  plane), other commands reach it with `VC4OVL_FLAG_UI`; SHOW takes a plane alpha
+  (`VC4OVL_FLAG_ALPHA` + `dwAlpha`, request V1 size still accepted). Pixels `0xAARRGGBB`
+  premultiplied. Buffers are **cached** in the driver and the app and read by the HVS through the
+  `0xC0000000` alias; the mailbox thread's whole-cache clean before each message is enough (no
+  stale pixels seen). Video and UI updates go out in one mailbox message and share the sequence
+  numbers. Tests: `ovltest` phase 7 (video + UI plane, pulsing plane alpha) and `osdtest.exe`
+  (`BSP_OSDTEST`, fake media OSD over the desktop until its control window closes): both correct;
+  with TCPMP playing through the DirectDraw overlay the OSD stays above the video and the desktop.
+- **Cutout plane / DirectDraw destination colour key verified (2026-11-29, Pi 1 Model B, 720p,
+  16 bpp, TCPMP windowed): menus and windows over the video show correctly.** `vc4cutout.cpp`:
+  plane 3 at fb+2, ARGB, a **screen-sized** image (pixel = screen pixel; the plane crops the
+  video's clipped dst rect 1:1), desktop pixels converted 565/x888 -> `key ? 0 : 0xFF000000|RGB`,
+  kept current from `FlushRect` (every primary write). `HalSetColorKey` takes
+  `DDCKEY_DESTOVERLAY` (`DDGPESetColorKey` rejects it); caps `DDOVERLAYCAPS_CKEYDEST` (CE 7 has no
+  `DDCKEYCAPS_DESTOVERLAY`). The CE 7 runtime **does** fill the primary's `ddckCKDestOverlay`
+  (log: key 0x2004 from both). Registry `Cutout` (default 1). **Firmware trap (verified): only
+  one "Set plane" tag per mailbox message works** - a cutout tag after the video tag in the same
+  message never showed; Linux fkms also sends one per call. The mailbox thread now sends
+  video, cutout and UI updates as separate messages. Conversion cost: 75-185 ns/pixel with an
+  uncached cutout buffer, still ~100-240 ns/pixel with it cached + row clean (statistics line
+  `cutout: 256 desktop updates, ...`, Debug image), so caching did not measurably help; a slight
+  lag the user felt was gone in the same test (per-tag logging was removed at the same time).
+  Unexplored: the Debug build's unoptimized loop, two pixels per read.
+  `HalCanCreateSurface` refuses overlay surfaces in any format but YV12 (`DDERR_INVALIDPIXELFORMAT`):
+  DDGPE otherwise made TCPMP's RGB fallback (a PNG album cover with alpha) an ordinary surface whose
+  UpdateOverlay failed, leaving the key colour on screen; refused, TCPMP draws the picture itself
+  (verified).
+- **Escape colour key (B2) verified (2026-11-29, Pi 1 Model B, 720p, 16 bpp):** SHOW of the video
+  overlay with `VC4OVL_FLAG_KEYDEST` + `dwColorKey` (screen pixel format; new last request field,
+  `VC4OVL_REQUEST_V1_SIZE`/`_V2_SIZE` keep older apps working, the UI plane checks `dwAlpha`
+  against V2) drives the same cutout as DirectDraw. `ovltest` phase 8 (magenta key, a GDI box
+  bouncing over moving video): box shown over the video, 29.9 fps, 0 failed; TCPMP keying and the
+  OSD over TCPMP unchanged. Edge artefacts remain while the box and the video move (black/magenta
+  trails, even with every pixel painted once and the key painted only after a waited move);
+  accepted, TCPMP shows none. **Application-facing documentation of the escape (video overlay, UI
+  plane, colour key) is `docs/overlay.md`.** B3 (AlphaBlend translucency into the cutout) is parked:
+  XAML hands the driver opaque pixels and translucent UI over video belongs on the UI plane.
+- TCPMP's "Show video in background" (`PLAYER_SHOWINBACKGROUND`, default off on CE): TCPMP hides
+  the overlay itself when it thinks it is not the foreground app (`player.c` `UpdateVideoEx`); a
+  hidden paused video is TCPMP behaviour, not the driver.
 - **Future goal (user, 2026-11-23): VCHIQ.** The real video acceleration path: HVS YUV planes
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would

@@ -64,7 +64,16 @@ extern "C" {
 //#define VID_HEIGHT                          1024
 
 	
+// Desktop depth. BSP_VID32 (catalog item "32 bpp desktop", BSP_VID32=1; the
+// oallib and VidConDebugOut sources files turn it into a define) selects a
+// 32 bpp ARGB framebuffer allocated through property tags (video.cpp); 16 bpp
+// RGB565 is the default. Only the OAL reads this; vc4disp takes the depth
+// from the OAL's mode info. Changing it needs src\oal and src\Common rebuilt.
+#ifdef BSP_VID32
+#define VID_BITSPP                          32
+#else
 #define VID_BITSPP                          16
+#endif
 //#define VID_BITSPP                          24
 
 //------------------------------------------------------------------------------

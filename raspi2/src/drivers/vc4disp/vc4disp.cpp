@@ -138,13 +138,19 @@ BOOL DisplayInit(LPCTSTR pszInstance, DWORD monitors)
     settings.fDmaCopy = ReadRegDword(hKey, VC4DISP_REG_DMACOPY, 0) != 0;
     settings.fRawFb = ReadRegDword(hKey, VC4DISP_REG_RAWFB, 1) != 0;
     settings.fRawFbWriteCombine = ReadRegDword(hKey, VC4DISP_REG_RAWFBWC, 1) != 0;
-    settings.fOverlayProbe = ReadRegDword(hKey, VC4DISP_REG_OVERLAYPROBE, 0) != 0;
+    settings.dwOverlayProbe = ReadRegDword(hKey, VC4DISP_REG_OVERLAYPROBE, 0);
     settings.fOverlay = ReadRegDword(hKey, VC4DISP_REG_OVERLAY, 1) != 0;
     settings.dwDmaMinPixels = ReadRegDword(hKey, VC4DISP_REG_DMAMINPIXELS, 16384);
     // Burst 8 lost the HDMI signal (bus offset 0x40000000) or hung the
     // system (0xC0000000) on a Pi 1 B; single transfers (0) work
     settings.dwDmaBurst = ReadRegDword(hKey, VC4DISP_REG_DMABURST, 0) & 0xF;
     settings.dwDmaBusOffset = ReadRegDword(hKey, VC4DISP_REG_DMABUSOFFSET, 0x40000000);
+    settings.dwVideoMemoryMB = ReadRegDword(hKey, VC4DISP_REG_VIDEOMEMORYMB, 32);
+    if (settings.dwVideoMemoryMB > 256) settings.dwVideoMemoryMB = 256;
+    // Off by default until tested on hardware (gdibench AlphaC/AlphaP)
+    settings.fDriverAlpha = ReadRegDword(hKey, VC4DISP_REG_DRIVERALPHA, 0) != 0;
+    settings.dwBltProfileSec = ReadRegDword(hKey, VC4DISP_REG_BLTPROFILE, 0);
+    settings.fCutout = ReadRegDword(hKey, VC4DISP_REG_CUTOUT, 1) != 0;
     if (hKey != NULL) RegCloseKey(hKey);
 
     // Must be set before the first blit
@@ -153,9 +159,10 @@ BOOL DisplayInit(LPCTSTR pszInstance, DWORD monitors)
     // The GPE constructor runs GenBltInitialize
     g_pGPE = new Vc4GPE(&settings);
 
-    RETAILMSG(1, (L"vc4disp: FastBlt %s, DriverBlt %s, HwCursor %s, GenBlt code generator %s\r\n",
+    RETAILMSG(1, (L"vc4disp: FastBlt %s, DriverBlt %s, DriverAlpha %s, HwCursor %s, GenBlt code generator %s\r\n",
         g_fUseFastBlt ? L"on" : L"off",
         settings.fDriverBlt ? L"on" : L"off",
+        settings.fDriverAlpha ? L"on" : L"off",
         settings.fHwCursor ? L"on" : L"off",
         (g_CpuFuncs.pfnPCodeToCpuCode != NULL) ? L"on" : L"off"
     ));
@@ -206,6 +213,8 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     memset(&m_gpeMode, 0, sizeof(m_gpeMode));
     m_fCachedFb = pSettings->fCachedFb;
     m_fDriverBlt = pSettings->fDriverBlt;
+    m_fDriverAlpha = pSettings->fDriverAlpha;
+    ProfInit(pSettings->dwBltProfileSec);
     m_cursorVisible = FALSE;
     m_cursorDisabled = TRUE;
     m_cursorForcedOff = FALSE;
@@ -277,6 +286,49 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_nOvlCalls = 0;
     m_dwOvlUsTotal = 0;
     m_dwOvlUsMax = 0;
+    m_fUiCreated = FALSE;
+    m_dwUiWidth = 0;
+    m_dwUiHeight = 0;
+    m_dwUiBuffers = 0;
+    m_dwUiPitch = 0;
+    m_dwUiFrameBytes = 0;
+    m_pUiMem = NULL;
+    m_dwUiBus = 0;
+    m_cbUiMem = 0;
+    m_dwUiOwner = 0;
+    m_pUiOwnerVa = NULL;
+    m_fUiShow = FALSE;
+    memset(&m_rcUiSrc, 0, sizeof(m_rcUiSrc));
+    memset(&m_rcUiDst, 0, sizeof(m_rcUiDst));
+    m_dwUiAlpha = 255;
+    m_dwUiShown = 0;
+    m_fUiPending = FALSE;
+    m_fCutEnabled = pSettings->fCutout;
+    m_fCutAllocFailed = FALSE;
+    m_pCutMem = NULL;
+    m_dwCutBus = 0;
+    m_cbCutMem = 0;
+    m_dwCutPitch = 0;
+    m_dwCutWidth = 0;
+    m_dwCutHeight = 0;
+    m_fOvlKeyed = FALSE;
+    m_fOvlKeyPrimary = FALSE;
+    m_dwOvlKey = 0;
+    m_fDdDestKeySet = FALSE;
+    m_dwDdDestKey = 0;
+    InitializeCriticalSection(&m_csCut);
+    m_fCutOn = FALSE;
+    memset(&m_rcCut, 0, sizeof(m_rcCut));
+    m_dwCutKey = 0;
+    m_nCutStatUpdates = 0;
+    m_dwCutStatPixels = 0;
+    m_dwCutStatUs = 0;
+    m_fCutWant = FALSE;
+    memset(&m_rcCutWant, 0, sizeof(m_rcCutWant));
+    m_fCutPlaneOn = FALSE;
+    memset(&m_rcCutPlane, 0, sizeof(m_rcCutPlane));
+    m_fCutPending = FALSE;
+    m_dwCutOffSeq = 0;
     m_fDmaEnabled = pSettings->fDmaBlt;
     m_fDmaReady = FALSE;
     m_fDmaCopy = pSettings->fDmaCopy;
@@ -299,7 +351,14 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_fRawFbGiven = FALSE;
     m_pDdFbView = NULL;
     m_cbDdFbView = 0;
-    m_fOverlayProbe = pSettings->fOverlayProbe;
+    InitializeCriticalSection(&m_csVidMem);
+    m_cbVidMemCfg = pSettings->dwVideoMemoryMB * 1024 * 1024;
+    m_pVidMem = NULL;
+    m_pVidHeap = NULL;
+    m_nVidSurfs = 0;
+    m_fVidMemFailed = FALSE;
+    m_fVidMemFullLogged = FALSE;
+    m_dwOverlayProbe = pSettings->dwOverlayProbe;
     m_fOverlayProbeStarted = FALSE;
 }
 
@@ -315,7 +374,14 @@ Vc4GPE::~Vc4GPE()
     delete [] m_cursorXor; m_cursorXor = NULL;
     delete [] m_cursorAnd; m_cursorAnd = NULL;
     OverlayDestroy();
+    UiDestroy();
     MboxDeinit();
+    // Cutout image: only if the plane never showed it or was taken off
+    // (otherwise left allocated, like an unconfirmed overlay hide)
+    if (m_pCutMem != NULL && !m_fCutPlaneOn) {
+        FreePhysMem(m_pCutMem);
+        m_pCutMem = NULL;
+    }
     if (m_pHwCursorBuf != NULL) {
         FreePhysMem(m_pHwCursorBuf);
         m_pHwCursorBuf = NULL;
@@ -328,6 +394,10 @@ Vc4GPE::~Vc4GPE()
         VirtualFree(m_pDdFbView, 0, MEM_RELEASE);
         m_pDdFbView = NULL;
     }
+    VidMemDeinit();
+    ProfDeinit();
+    DeleteCriticalSection(&m_csVidMem);
+    DeleteCriticalSection(&m_csCut);
     DeleteCriticalSection(&m_csMbox);
     DeleteCriticalSection(&m_csOvl);
 }
@@ -542,6 +612,19 @@ SCODE Vc4GPE::SetMode(int modeNumber, HPALETTE *pPalette)
         pInfo->frameStride, ulFrame, m_fCachedFb ? L"cached" : L"uncached"
     ));
 
+    // 32 bpp (BSP_VID32): what the firmware made of the OAL's pixel order
+    // (0 requested: 0x00RRGGBB in memory) and alpha mode (2 = ignored
+    // requested) tags
+    if (m_gpeMode.Bpp == 32) {
+        DWORD dwOrder = (DWORD)-1, dwAlpha = (DWORD)-1;
+        MailboxGetValue(VC4_TAG_GET_PIXEL_ORDER, 0, &dwOrder);
+        MailboxGetValue(VC4_TAG_GET_ALPHA_MODE, 0, &dwAlpha);
+        RETAILMSG(1, (L"vc4disp: 32 bpp masks %06x/%06x/%06x, firmware pixel "
+            L"order %d, alpha mode %d\r\n", pColors[0], pColors[1], pColors[2],
+            (int)dwOrder, (int)dwAlpha
+        ));
+    }
+
     // DirectDraw's own view of the framebuffer (vc4hal.cpp); the static
     // views map physical 0x00000000-0x1FFFFFFF at 0x80000000 / 0xA0000000
     DdFbViewInit(ulFrame & 0x1FFFFFFF, pInfo->frameStride * m_gpeMode.height);
@@ -596,8 +679,9 @@ SCODE Vc4GPE::AllocSurface(
 //
 //  DirectDraw surfaces (DDGPECreateSurface). YV12 can only be an overlay
 //  here, so every YV12 surface is a Vc4OvlSurf (vc4ddovl.cpp), whatever
-//  memory was asked for. Otherwise there is no video memory: only
-//  system-memory surfaces. GDI keeps using the GPESurf version above.
+//  memory was asked for. Video memory requests go to the driver's heap
+//  (vc4vidmem.cpp), everything else to system memory. GDI keeps using the
+//  GPESurf version above.
 //
 SCODE Vc4GPE::AllocSurface(
     DDGPESurf **ppSurf, int width, int height, EGPEFormat format,
@@ -609,7 +693,11 @@ SCODE Vc4GPE::AllocSurface(
     if (pixelFormat == ddgpePixelFormat_YV12) {
         return Vc4OvlSurf::Create(width, height, pixelFormat, ppSurf);
     }
-    if ((flags & GPE_REQUIRE_VIDEO_MEMORY) != 0) return DDERR_OUTOFVIDEOMEMORY;
+    if ((flags & GPE_REQUIRE_VIDEO_MEMORY) != 0) {
+        // Off-screen video memory heap (vc4vidmem.cpp): one surface per
+        // window when the window compositor runs
+        return VidMemAllocSurface(ppSurf, width, height, format, pixelFormat);
+    }
 
     stride = ((EGPEFormatToBpp[format] * width + 31) >> 5) << 2;
     *ppSurf = new DDGPESurf(width, height, stride, format, pixelFormat);
@@ -641,6 +729,10 @@ VOID Vc4GPE::FlushRect(const RECTL *pRect)
     LONG left, top, right, bottom, stride, bytesPerPixel;
     UCHAR *pStart, *pEnd;
     DWORD dwFlush;
+
+    // Every write to the primary surface ends here, so this is also where
+    // the cutout plane (vc4cutout.cpp) picks up desktop changes over video
+    CutoutDirty(pRect);
 
     if (!m_fCachedFb || m_pPrimarySurface == NULL) return;
 
@@ -877,6 +969,9 @@ SCODE Vc4GPE::BltPrepare(GPEBltParms *pBltParms)
     // Our own routines for blits gpe.lib only has a slow path for
     SelectDriverBlt(pBltParms);
 
+    // Blit profiler (vc4prof.cpp; no-op unless registry BltProfile is set)
+    ProfBegin(pBltParms);
+
     return S_OK;
 }
 
@@ -891,6 +986,9 @@ SCODE Vc4GPE::BltComplete(GPEBltParms *pBltParms)
     if (pBltParms->pDst == m_pPrimarySurface) {
         FlushRect(pBltParms->prclDst);
     }
+
+    // Blit profiler: the time includes the cache write-back above
+    ProfEnd(pBltParms);
 
     // If cursor was forced off turn it back on
     if (m_cursorForcedOff) {

@@ -133,13 +133,14 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
     const VC4OVL_REQUEST *pReq = (const VC4OVL_REQUEST*)pvIn;
     VC4OVL_INFO *pInfo = NULL;
     DWORD dwCaller, dwSeq = 0, dwError = ERROR_SUCCESS;
-    BOOL fWait = FALSE;
+    BOOL fWait = FALSE, fKey;
     BYTE *frames[VC4OVL_MAX_BUFFERS];
 
     if (!m_fOverlayEnabled) return 0;
 
-    if (pReq == NULL || cjIn < sizeof(VC4OVL_REQUEST) ||
-        pReq->dwSize < sizeof(VC4OVL_REQUEST)
+    // Requests from before dwAlpha was added are still accepted
+    if (pReq == NULL || cjIn < VC4OVL_REQUEST_V1_SIZE ||
+        pReq->dwSize < VC4OVL_REQUEST_V1_SIZE
     ) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return (ULONG)-1;
@@ -149,7 +150,20 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
     }
     dwCaller = (DWORD)GetCallerVMProcessId();
 
+    // The UI plane (vc4uiplane.cpp): CREATE with ARGB, or the UI flag
+    if ((pReq->dwFlags & VC4OVL_FLAG_UI) != 0 ||
+        (pReq->dwCommand == VC4OVL_CMD_CREATE &&
+         pReq->dwFourCC == VC4OVL_FOURCC_ARGB)
+    ) {
+        return UiEscape(pReq,
+            cjIn >= VC4OVL_REQUEST_V2_SIZE && pReq->dwSize >= VC4OVL_REQUEST_V2_SIZE,
+            pInfo, dwCaller);
+    }
+
     EnterCriticalSection(&m_csOvl);
+
+    // A cutout left from an earlier hide: free it once that was answered
+    CutoutReleaseIdle();
 
     // Everything but CREATE and QUERY needs the caller's own overlay
     if (pReq->dwCommand != VC4OVL_CMD_CREATE &&
@@ -189,6 +203,25 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
             dwError = ERROR_INVALID_PARAMETER;
             break;
         }
+
+        // Destination colour key (vc4cutout.cpp): the cutout's pixels for
+        // the new rectangle are converted before the plane update is queued
+        fKey = (pReq->dwFlags & VC4OVL_FLAG_KEYDEST) != 0;
+        if (fKey && (cjIn < sizeof(VC4OVL_REQUEST) ||
+            pReq->dwSize < sizeof(VC4OVL_REQUEST))
+        ) {
+            dwError = ERROR_INVALID_PARAMETER;
+            break;
+        }
+        if (fKey && (!CutoutEnabled() ||
+            (m_gpeMode.Bpp != 16 && m_gpeMode.Bpp != 32))
+        ) {
+            dwError = ERROR_NOT_SUPPORTED;
+            break;
+        }
+        CutoutPrepare(fKey && pReq->fShow, FALSE, fKey ? pReq->dwColorKey : 0,
+            pReq->fShow ? &pReq->rcDst : NULL);
+
         EnterCriticalSection(&m_csMbox);
         m_fOvlShow = (pReq->fShow != 0);
         if (m_fOvlShow) {
@@ -196,6 +229,7 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
             m_rcOvlDst = pReq->rcDst;
         }
         dwSeq = OverlayQueueLocked();
+        CutoutQueueLocked(dwSeq);
         LeaveCriticalSection(&m_csMbox);
         MboxWake();
         fWait = (pReq->dwFlags & VC4OVL_FLAG_WAIT) != 0;
@@ -398,12 +432,15 @@ VOID Vc4GPE::OverlayDestroy()
 
     if (!m_fOvlCreated) return;
 
+    CutoutPrepare(FALSE, FALSE, 0, NULL);
     EnterCriticalSection(&m_csMbox);
     m_fOvlShow = FALSE;
     dwSeq = OverlayQueueLocked();
+    CutoutQueueLocked(dwSeq);
     LeaveCriticalSection(&m_csMbox);
     MboxWake();
     fHidden = OverlayWait(dwSeq, OVL_DESTROY_WAIT_MS);
+    CutoutReleaseIdle();
 
     EnterCriticalSection(&m_csMbox);
     m_fOvlCreated = FALSE;
@@ -848,13 +885,414 @@ VOID Vc4GPE::OverlayProbe()
     RETAILMSG(1, (L"vc4disp: overlay probe done\r\n"));
 }
 
+//==============================================================================
+//
+//  ARGB probe (registry OverlayProbe=2). All stages verified 2026-11-29 (Pi
+//  1 Model B, 720p): plane alpha works on ARGB and YUV planes, ARGB scales
+//  smoothly. Type 43 shows, pixels are 0xAARRGGBB, plane 2 at layer
+//  fb + 2 sits above the YUV plane, and the HVS blends PREMULTIPLIED alpha
+//  (result = src + dst * (1 - a)): band 2 fades evenly from clear to white,
+//  band 1 is white all the way, band 3 adds red to what is below (magenta
+//  over the blue bar), band 4 darkens it. Does the HVS blend a
+//  32 bpp plane with per-pixel alpha over the YUV video plane and over the
+//  desktop, on this firmware and with the legacy framebuffer? Answers that
+//  before any 32 bpp desktop work. 10 s after the first SetMode, then 10 s
+//  per stage:
+//    stage 1: YUV colour bars (plane 1, framebuffer layer + 1) at the left of
+//             the screen, half size; ARGB test image (plane 2, layer + 2)
+//             1:1, straddling the right edge of the video, so its left part
+//             is over the video and its right part over the desktop
+//    stage 2: as 1, ARGB plane alpha 128 (constant alpha on top of the
+//             per-pixel alpha)
+//    stage 3: as 1, ARGB image scaled 2x
+//    stage 4: ARGB plane off, YUV plane alpha 128 over the desktop
+//    stage 5: both off
+//  The ARGB image is 512x256, four 64-row bands, alpha rising 0 -> 255 left
+//  to right in each:
+//    band 1 (top): white, straight (RGB 255 whatever the alpha)
+//    band 2: white, premultiplied (RGB = alpha)
+//    band 3: red, straight
+//    band 4 (bottom): black
+//  Straight alpha: band 1 fades smoothly from clear to white, band 2 looks
+//  darker in the middle. Premultiplied: band 2 fades smoothly, band 1 is
+//  white (or brightened) almost all the way. Do not use the video overlay
+//  during the probe (plane 1 is shared).
+//
+//  vc_image_type ARGB8888 = 43 (Linux vc_image_types.h; counted from the
+//  enum, consistent with YUV420 3 and YUV422YUYV 45 used above): one DWORD
+//  per pixel, alpha in the top byte, blue in the low byte.
+//
+#define VC_IMAGE_ARGB8888       43
+
+#define ARGB_W                  512
+#define ARGB_H                  256
+#define ARGB_PITCH              (ARGB_W * 4)
+#define ARGB_BYTES              (ARGB_PITCH * ARGB_H)
+#define ARGB_PLANE_ID           2
+
+//------------------------------------------------------------------------------
+//
+//  Function:  ProbeSendPlane
+//
+//  One "Set plane" call for any image type; fShow FALSE disables the plane.
+//  bus[] holds the plane addresses (numPlanes of them). Logs the result.
+//
+static VOID ProbeSendPlane(LPCWSTR pszStage, BOOL fShow, DWORD dwDisplay,
+    DWORD dwPlaneId, DWORD dwType, int layer, DWORD dwImgW, DWORD dwImgH,
+    DWORD dwPitch, DWORD dwAlpha, DWORD dwNumPlanes, DWORD dwEncoding,
+    const DWORD *pBus, int x, int y, int w, int h)
+{
+    DWORD msg[3 + SET_PLANE_WORDS], cbOut = 0, i;
+    BOOL fOk;
+
+    memset(msg, 0, sizeof(msg));
+    msg[0] = TAG_SET_PLANE;
+    msg[1] = SET_PLANE_WORDS * sizeof(DWORD);
+    msg[2] = 0;
+    msg[3] = (dwDisplay & 0xFF) | ((dwPlaneId & 0xFF) << 8);
+    if (fShow) {
+        msg[3] |= ((dwType & 0xFF) << 16) | (((DWORD)layer & 0xFF) << 24);
+        msg[4] = dwImgW | (dwImgH << 16);
+        msg[5] = dwPitch;                       // vpitch 0
+        msg[6] = 0;                             // src_x
+        msg[7] = 0;                             // src_y
+        msg[8] = dwImgW << 16;                  // src_w
+        msg[9] = dwImgH << 16;                  // src_h
+        msg[10] = ((DWORD)x & 0xFFFF) | (((DWORD)y & 0xFFFF) << 16);
+        msg[11] = ((DWORD)w & 0xFFFF) | (((DWORD)h & 0xFFFF) << 16);
+        msg[12] = (dwAlpha & 0xFF) | ((dwNumPlanes & 0xFF) << 8) |
+            ((dwEncoding & 0xFF) << 24);
+        for (i = 0; i < dwNumPlanes && i < 4; i++) msg[13 + i] = pBus[i];
+        msg[17] = 0;                            // transform
+    }
+
+    fOk = KernelIoControl(
+        IOCTL_HAL_MY_MAILBOX_PROPERTY, msg, sizeof(msg), msg, sizeof(msg), &cbOut
+    );
+    if (fShow) {
+        RETAILMSG(1, (L"vc4disp: ARGB probe %s: plane %u type %u layer %d "
+            L"alpha %u at %d,%d %dx%d: ioctl %s, tag resp 0x%08x\r\n",
+            pszStage, dwPlaneId, dwType, layer, dwAlpha, x, y, w, h,
+            fOk ? L"ok" : L"FAILED", msg[2]
+        ));
+    } else {
+        RETAILMSG(1, (L"vc4disp: ARGB probe %s: plane %u off: ioctl %s, "
+            L"tag resp 0x%08x\r\n",
+            pszStage, dwPlaneId, fOk ? L"ok" : L"FAILED", msg[2]
+        ));
+    }
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  ProbeFillArgb
+//
+//  The four bands described above (0xAARRGGBB per pixel).
+//
+static VOID ProbeFillArgb(DWORD *pImage)
+{
+    DWORD x, y, a, band;
+
+    for (y = 0; y < ARGB_H; y++) {
+        band = y / (ARGB_H / 4);
+        for (x = 0; x < ARGB_W; x++) {
+            a = (x * 255) / (ARGB_W - 1);
+            switch (band) {
+            case 0:  pImage[x] = (a << 24) | 0x00FFFFFF; break;
+            case 1:  pImage[x] = (a << 24) | (a << 16) | (a << 8) | a; break;
+            case 2:  pImage[x] = (a << 24) | 0x00FF0000; break;
+            default: pImage[x] = (a << 24); break;
+            }
+        }
+        pImage += ARGB_W;
+    }
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  OverlayArgbProbe
+//
+VOID Vc4GPE::OverlayArgbProbe()
+{
+    DWORD dwDisplay = 0, dwValue, pa = 0, paYuv = 0, busArgb, busYuv[3];
+    int fbLayer = -127, vx, vy, vw, vh, ax, ay, ax2, ay2;
+    BYTE *pYuv;
+    DWORD *pArgb;
+
+    // Let the desktop come up first
+    Sleep(PROBE_STAGE_MS);
+
+    if (MailboxGetValue(TAG_GET_DISPLAY_ID, 0, &dwValue)) dwDisplay = dwValue;
+    if (MailboxGetValue(TAG_GET_LAYER, 0, &dwValue)) fbLayer = (int)dwValue;
+    if (fbLayer > 125) fbLayer = 125;
+
+    pYuv = (BYTE*)AllocPhysMem(PROBE_BYTES, PAGE_READWRITE | PAGE_NOCACHE,
+        0, 0, &paYuv);
+    pArgb = (DWORD*)AllocPhysMem(ARGB_BYTES, PAGE_READWRITE | PAGE_NOCACHE,
+        0, 0, &pa);
+    if (pYuv == NULL || pArgb == NULL) {
+        RETAILMSG(1, (L"vc4disp: ARGB probe: image allocation failed\r\n"));
+        return;
+    }
+    ProbeFillImage(pYuv);
+    ProbeFillArgb(pArgb);
+    busYuv[0] = BUS_UNCACHED_ALIAS | paYuv;
+    busYuv[1] = busYuv[0] + PROBE_Y_BYTES;
+    busYuv[2] = busYuv[1] + PROBE_C_BYTES;
+    busArgb = BUS_UNCACHED_ALIAS | pa;
+
+    // Video: left part of the screen, half size. ARGB image 1:1 over the
+    // video's right edge, half on the video and half on the desktop.
+    vw = m_nScreenWidth / 2;
+    vh = m_nScreenHeight / 2;
+    vx = m_nScreenWidth / 16;
+    vy = m_nScreenHeight / 8;
+    ax = vx + vw - ARGB_W / 2;
+    ay = vy + vh / 4;
+
+    RETAILMSG(1, (L"vc4disp: ARGB probe: display %u, fb layer %d, screen "
+        L"%dx%d, video %d,%d %dx%d, ARGB %ux%u at %d,%d, bus 0x%08x\r\n",
+        dwDisplay, fbLayer, m_nScreenWidth, m_nScreenHeight, vx, vy, vw, vh,
+        ARGB_W, ARGB_H, ax, ay, busArgb));
+
+    // Stage 1: video, then the ARGB plane above it
+    ProbeSendPlane(L"stage 1 video", TRUE, dwDisplay, PROBE_PLANE_ID,
+        VC_IMAGE_YUV420, fbLayer + 1, PROBE_W, PROBE_H, PROBE_W, 255, 3,
+        VC_CSC_BT601, busYuv, vx, vy, vw, vh);
+    ProbeSendPlane(L"stage 1 argb", TRUE, dwDisplay, ARGB_PLANE_ID,
+        VC_IMAGE_ARGB8888, fbLayer + 2, ARGB_W, ARGB_H, ARGB_PITCH, 255, 1,
+        0, &busArgb, ax, ay, ARGB_W, ARGB_H);
+    Sleep(PROBE_STAGE_MS);
+
+    // Stage 2: plane alpha 128 on the ARGB plane
+    ProbeSendPlane(L"stage 2 argb", TRUE, dwDisplay, ARGB_PLANE_ID,
+        VC_IMAGE_ARGB8888, fbLayer + 2, ARGB_W, ARGB_H, ARGB_PITCH, 128, 1,
+        0, &busArgb, ax, ay, ARGB_W, ARGB_H);
+    Sleep(PROBE_STAGE_MS);
+
+    // Stage 3: ARGB scaled 2x, kept on screen (the firmware's handling of a
+    // destination past the screen edge is unknown)
+    ax2 = ax;
+    ay2 = ay;
+    if (ax2 + ARGB_W * 2 > m_nScreenWidth) ax2 = m_nScreenWidth - ARGB_W * 2;
+    if (ay2 + ARGB_H * 2 > m_nScreenHeight) ay2 = m_nScreenHeight - ARGB_H * 2;
+    if (ax2 < 0) ax2 = 0;
+    if (ay2 < 0) ay2 = 0;
+    ProbeSendPlane(L"stage 3 argb", TRUE, dwDisplay, ARGB_PLANE_ID,
+        VC_IMAGE_ARGB8888, fbLayer + 2, ARGB_W, ARGB_H, ARGB_PITCH, 255, 1,
+        0, &busArgb, ax2, ay2, ARGB_W * 2, ARGB_H * 2);
+    Sleep(PROBE_STAGE_MS);
+
+    // Stage 4: ARGB off, video at plane alpha 128 over the desktop
+    ProbeSendPlane(L"stage 4 argb", FALSE, dwDisplay, ARGB_PLANE_ID,
+        0, 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0, 0, 0);
+    ProbeSendPlane(L"stage 4 video", TRUE, dwDisplay, PROBE_PLANE_ID,
+        VC_IMAGE_YUV420, fbLayer + 1, PROBE_W, PROBE_H, PROBE_W, 128, 3,
+        VC_CSC_BT601, busYuv, vx, vy, vw, vh);
+    Sleep(PROBE_STAGE_MS);
+
+    // Stage 5: all off
+    ProbeSendPlane(L"stage 5 video", FALSE, dwDisplay, PROBE_PLANE_ID,
+        0, 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0, 0, 0);
+
+    // Not freed: the HVS may still scan them if a disable did not take
+    // (probe builds only)
+    RETAILMSG(1, (L"vc4disp: ARGB probe done\r\n"));
+}
+
+//==============================================================================
+//
+//  Framebuffer alpha probe (registry OverlayProbe=3, 32 bpp desktop only).
+//  Was meant to decide how the desktop can show a video plane below it:
+//    - does a plane at layer fb-1 (below the framebuffer) show through
+//      framebuffer pixels that are transparent?
+//    - does "Set alpha mode" (0x00048007) change the live framebuffer?
+//    - which mode makes top byte 0 opaque (what GDI writes)?
+//    - is the framebuffer blended premultiplied, like the ARGB plane?
+//  10 s after the first SetMode: YUV colour bars on plane 1, layer fb-1,
+//  under the left half of the screen; the area above them is saved, then
+//  painted with test patches (FbProbePatches). Stages of 10 s: the alpha mode
+//  the OAL allocated with, then 2, then 0, then the allocated one again.
+//  Results (2026-11-29, Pi 1 Model B, 720p): with the framebuffer allocated
+//  with alpha mode 2 and with mode 0, and with run-time modes 2, 0 and 1,
+//  the plane at fb-1 never showed through any pixel (ramps solid, squares
+//  unchanged). Run-time modes 0 and 2 are stored and read back, 1 is
+//  refused (answer 0). Conclusion: the legacy framebuffer cannot reveal a
+//  plane below it. Finally the plane
+//  goes off and the saved desktop pixels come back. Each mode change logs
+//  what the firmware answered and what "Get alpha mode" reads back.
+//  If the framebuffer moves or the screen goes wrong, reboot: the probe
+//  does not try to recover.
+//
+//------------------------------------------------------------------------------
+//
+//  Method:  FbProbePatches
+//
+//  In the framebuffer over (x0, y0, w, h), on a mid-grey background with
+//  top byte 0: a row of six squares, then two ramps.
+//    squares (top byte, colour): 1 = 00 white, 2 = 80 white (straight),
+//      3 = 80 grey 0x808080 (white premultiplied at 50%), 4 = FF white,
+//      5 = FF black, 6 = 00 black
+//    ramp A: black, top byte 0 -> 255 left to right
+//    ramp B: white, top byte 0 -> 255 left to right
+//
+VOID Vc4GPE::FbProbePatches(int x0, int y0, int w, int h)
+{
+    static const DWORD s_squares[6] = {
+        0x00FFFFFF, 0x80FFFFFF, 0x80808080, 0xFFFFFFFF, 0xFF000000, 0x00000000
+    };
+    BYTE *pFb = (BYTE*)m_pPrimarySurface->Buffer();
+    int stride = m_pPrimarySurface->Stride();
+    int s = w / 8, gap = s / 3, x, y, i, rampX, rampW, rampH;
+    RECTL rc;
+
+    for (y = y0; y < y0 + h; y++) {
+        DWORD *p = (DWORD*)(pFb + y * stride) + x0;
+        for (x = 0; x < w; x++) p[x] = 0x00808080;
+    }
+
+    // Squares
+    for (i = 0; i < 6; i++) {
+        int sx = x0 + gap + i * (s + gap), sy = y0 + h / 8;
+        for (y = sy; y < sy + s; y++) {
+            DWORD *p = (DWORD*)(pFb + y * stride) + sx;
+            for (x = 0; x < s; x++) p[x] = s_squares[i];
+        }
+    }
+
+    // Ramps
+    rampX = x0 + w / 8;
+    rampW = (w * 3) / 4;
+    rampH = s / 2;
+    for (y = 0; y < rampH; y++) {
+        DWORD *pA = (DWORD*)(pFb + (y0 + h / 2 + y) * stride) + rampX;
+        DWORD *pB = (DWORD*)(pFb + (y0 + h / 2 + rampH + gap + y) * stride) + rampX;
+        for (x = 0; x < rampW; x++) {
+            DWORD a = ((DWORD)x * 255) / (rampW - 1);
+            pA[x] = a << 24;
+            pB[x] = (a << 24) | 0x00FFFFFF;
+        }
+    }
+
+    rc.left = x0;
+    rc.top = y0;
+    rc.right = x0 + w;
+    rc.bottom = y0 + h;
+    FlushRect(&rc);
+}
+
+//------------------------------------------------------------------------------
+//
+//  Method:  OverlayFbAlphaProbe
+//
+VOID Vc4GPE::OverlayFbAlphaProbe()
+{
+    // (DWORD)-1 = leave the mode as allocated; the last stage restores it
+    static const DWORD s_modes[4] = { (DWORD)-1, 2, 0, (DWORD)-1 };
+    DWORD dwAllocMode = (DWORD)-1;
+    DWORD dwDisplay = 0, dwValue, paYuv = 0, busYuv[3], dwAnswer, dwRead, i;
+    int fbLayer = -127, vx, vy, vw, vh, y, stride;
+    BYTE *pYuv, *pSave, *pFb;
+    RECTL rc;
+
+    Sleep(PROBE_STAGE_MS);
+
+    if (m_pPrimarySurface == NULL || m_gpeMode.Bpp != 32) {
+        RETAILMSG(1, (L"vc4disp: fb alpha probe: needs the 32 bpp desktop "
+            L"(BSP_VID32), screen is %d bpp\r\n", m_gpeMode.Bpp));
+        return;
+    }
+    if (MailboxGetValue(TAG_GET_DISPLAY_ID, 0, &dwValue)) dwDisplay = dwValue;
+    if (MailboxGetValue(TAG_GET_LAYER, 0, &dwValue)) fbLayer = (int)dwValue;
+    if (fbLayer < -127) fbLayer = -127;
+
+    vw = m_nScreenWidth / 2;
+    vh = m_nScreenHeight / 2;
+    vx = m_nScreenWidth / 16;
+    vy = m_nScreenHeight / 8;
+    pFb = (BYTE*)m_pPrimarySurface->Buffer();
+    stride = m_pPrimarySurface->Stride();
+
+    pYuv = (BYTE*)AllocPhysMem(PROBE_BYTES, PAGE_READWRITE | PAGE_NOCACHE,
+        0, 0, &paYuv);
+    pSave = (BYTE*)LocalAlloc(LMEM_FIXED, vw * 4 * vh);
+    if (pYuv == NULL || pSave == NULL) {
+        RETAILMSG(1, (L"vc4disp: fb alpha probe: allocation failed\r\n"));
+        return;
+    }
+    ProbeFillImage(pYuv);
+    busYuv[0] = BUS_UNCACHED_ALIAS | paYuv;
+    busYuv[1] = busYuv[0] + PROBE_Y_BYTES;
+    busYuv[2] = busYuv[1] + PROBE_C_BYTES;
+
+    RETAILMSG(1, (L"vc4disp: fb alpha probe: display %u, fb layer %d, video "
+        L"plane layer %d at %d,%d %dx%d\r\n", dwDisplay, fbLayer, fbLayer - 1,
+        vx, vy, vw, vh));
+
+    // Save the desktop under the test area, then paint the patches
+    for (y = 0; y < vh; y++) {
+        memcpy(pSave + y * vw * 4, pFb + (vy + y) * stride + vx * 4, vw * 4);
+    }
+    FbProbePatches(vx, vy, vw, vh);
+
+    // Video below the framebuffer
+    ProbeSendPlane(L"video", TRUE, dwDisplay, PROBE_PLANE_ID,
+        VC_IMAGE_YUV420, fbLayer - 1, PROBE_W, PROBE_H, PROBE_W, 255, 3,
+        VC_CSC_BT601, busYuv, vx, vy, vw, vh);
+
+    MailboxGetValue(VC4_TAG_GET_ALPHA_MODE, 0, &dwAllocMode);
+    for (i = 0; i < 4; i++) {
+        DWORD dwMode = s_modes[i];
+
+        dwAnswer = dwRead = (DWORD)-1;
+        if (dwMode == (DWORD)-1 && i > 0) dwMode = dwAllocMode;
+        if (dwMode != (DWORD)-1 &&
+            !MailboxGetValue(VC4_TAG_SET_ALPHA_MODE, dwMode, &dwAnswer)) {
+            RETAILMSG(1, (L"vc4disp: fb alpha probe: set alpha mode %u: "
+                L"call or response FAILED\r\n", dwMode));
+        }
+        MailboxGetValue(VC4_TAG_GET_ALPHA_MODE, 0, &dwRead);
+        RETAILMSG(1, (L"vc4disp: fb alpha probe stage %u: alpha mode %d "
+            L"requested (-1 = as allocated, %d), answer %d, reads back %d\r\n",
+            i + 1, (int)dwMode, (int)dwAllocMode, (int)dwAnswer, (int)dwRead));
+        // GDI may have drawn over the patches meanwhile
+        FbProbePatches(vx, vy, vw, vh);
+        Sleep(PROBE_STAGE_MS);
+    }
+
+    // Plane off, desktop pixels back
+    ProbeSendPlane(L"video", FALSE, dwDisplay, PROBE_PLANE_ID,
+        0, 0, 0, 0, 0, 0, 0, 0, NULL, 0, 0, 0, 0);
+    for (y = 0; y < vh; y++) {
+        memcpy(pFb + (vy + y) * stride + vx * 4, pSave + y * vw * 4, vw * 4);
+    }
+    rc.left = vx;
+    rc.top = vy;
+    rc.right = vx + vw;
+    rc.bottom = vy + vh;
+    FlushRect(&rc);
+    LocalFree(pSave);
+
+    // pYuv is not freed: the HVS may still scan it if the disable did not
+    // take (probe builds only)
+    RETAILMSG(1, (L"vc4disp: fb alpha probe done\r\n"));
+}
+
 //------------------------------------------------------------------------------
 //
 //  Method:  OverlayProbeThreadProc
 //
 DWORD WINAPI Vc4GPE::OverlayProbeThreadProc(LPVOID pContext)
 {
-    ((Vc4GPE*)pContext)->OverlayProbe();
+    Vc4GPE *pGpe = (Vc4GPE*)pContext;
+
+    if (pGpe->m_dwOverlayProbe == 3) {
+        pGpe->OverlayFbAlphaProbe();
+    } else if (pGpe->m_dwOverlayProbe == 2) {
+        pGpe->OverlayArgbProbe();
+    } else {
+        pGpe->OverlayProbe();
+    }
     return 0;
 }
 
@@ -868,7 +1306,7 @@ VOID Vc4GPE::OverlayProbeStart()
 {
     HANDLE hThread;
 
-    if (!m_fOverlayProbe || m_fOverlayProbeStarted) return;
+    if (m_dwOverlayProbe == 0 || m_fOverlayProbeStarted) return;
     m_fOverlayProbeStarted = TRUE;
 
     hThread = CreateThread(NULL, 0, OverlayProbeThreadProc, this, 0, NULL);
@@ -877,6 +1315,7 @@ VOID Vc4GPE::OverlayProbeStart()
         return;
     }
     CloseHandle(hThread);
-    RETAILMSG(1, (L"vc4disp: overlay probe starts in %u s\r\n",
-        PROBE_STAGE_MS / 1000));
+    RETAILMSG(1, (L"vc4disp: overlay %s probe starts in %u s\r\n",
+        (m_dwOverlayProbe == 3) ? L"framebuffer alpha" :
+        (m_dwOverlayProbe == 2) ? L"ARGB" : L"YUV", PROBE_STAGE_MS / 1000));
 }
