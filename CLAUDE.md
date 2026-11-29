@@ -523,6 +523,17 @@ ARM1176.
   modes 2/0 set at run time (both stored and read back; mode 1 is refused, answer 0). So anything
   that must appear over video goes on HVS planes **above** the video plane (plan: an app-owned
   ARGB UI plane, then a driver "cutout" plane for colour-keyed windows). The OAL keeps alpha mode 2.
+- **ARGB UI plane verified (2026-11-29, Pi 1 Model B, 720p, 16 and 32 bpp desktops):**
+  `vc4uiplane.cpp`. Same escape as the video overlay (`vc4ovl.h`): CREATE with
+  `VC4OVL_FOURCC_ARGB` makes an app-owned plane (plane id 2, layer fb+3; fb+2 reserved for a cutout
+  plane), other commands reach it with `VC4OVL_FLAG_UI`; SHOW takes a plane alpha
+  (`VC4OVL_FLAG_ALPHA` + `dwAlpha`, request V1 size still accepted). Pixels `0xAARRGGBB`
+  premultiplied. Buffers are **cached** in the driver and the app and read by the HVS through the
+  `0xC0000000` alias; the mailbox thread's whole-cache clean before each message is enough (no
+  stale pixels seen). Video and UI updates go out in one mailbox message and share the sequence
+  numbers. Tests: `ovltest` phase 7 (video + UI plane, pulsing plane alpha) and `osdtest.exe`
+  (`BSP_OSDTEST`, fake media OSD over the desktop until its control window closes): both correct;
+  with TCPMP playing through the DirectDraw overlay the OSD stays above the video and the desktop.
 - **Future goal (user, 2026-11-23): VCHIQ.** The real video acceleration path: HVS YUV planes
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would

@@ -285,6 +285,23 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_nOvlCalls = 0;
     m_dwOvlUsTotal = 0;
     m_dwOvlUsMax = 0;
+    m_fUiCreated = FALSE;
+    m_dwUiWidth = 0;
+    m_dwUiHeight = 0;
+    m_dwUiBuffers = 0;
+    m_dwUiPitch = 0;
+    m_dwUiFrameBytes = 0;
+    m_pUiMem = NULL;
+    m_dwUiBus = 0;
+    m_cbUiMem = 0;
+    m_dwUiOwner = 0;
+    m_pUiOwnerVa = NULL;
+    m_fUiShow = FALSE;
+    memset(&m_rcUiSrc, 0, sizeof(m_rcUiSrc));
+    memset(&m_rcUiDst, 0, sizeof(m_rcUiDst));
+    m_dwUiAlpha = 255;
+    m_dwUiShown = 0;
+    m_fUiPending = FALSE;
     m_fDmaEnabled = pSettings->fDmaBlt;
     m_fDmaReady = FALSE;
     m_fDmaCopy = pSettings->fDmaCopy;
@@ -330,6 +347,7 @@ Vc4GPE::~Vc4GPE()
     delete [] m_cursorXor; m_cursorXor = NULL;
     delete [] m_cursorAnd; m_cursorAnd = NULL;
     OverlayDestroy();
+    UiDestroy();
     MboxDeinit();
     if (m_pHwCursorBuf != NULL) {
         FreePhysMem(m_pHwCursorBuf);

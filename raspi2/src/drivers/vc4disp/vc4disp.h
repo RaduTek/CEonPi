@@ -349,6 +349,28 @@ private:
     DWORD  m_dwOvlUsTotal;
     DWORD  m_dwOvlUsMax;
 
+    // UI plane (vc4uiplane.cpp): an application's ARGB plane above the
+    // video overlay. Guarded like the overlay: m_csOvl for the escape,
+    // m_csMbox for the state the mailbox thread reads. Shares the overlay's
+    // sequence numbers and done event.
+    BOOL   m_fUiCreated;
+    DWORD  m_dwUiWidth;
+    DWORD  m_dwUiHeight;
+    DWORD  m_dwUiBuffers;
+    DWORD  m_dwUiPitch;
+    DWORD  m_dwUiFrameBytes;        // per buffer, page aligned
+    BYTE*  m_pUiMem;                // all buffers, cached
+    DWORD  m_dwUiBus;
+    DWORD  m_cbUiMem;
+    DWORD  m_dwUiOwner;             // process id of the creator
+    BYTE*  m_pUiOwnerVa;            // mapping in that process
+    BOOL   m_fUiShow;
+    RECT   m_rcUiSrc;
+    RECT   m_rcUiDst;
+    DWORD  m_dwUiAlpha;
+    DWORD  m_dwUiShown;             // buffer on screen (last queued)
+    BOOL   m_fUiPending;            // UI plane state waits for the thread
+
     // DMA blits (vc4dma.cpp): ready once DmaInit has set up the channel
     BOOL   m_fDmaEnabled;
     BOOL   m_fDmaReady;
@@ -455,6 +477,15 @@ private:
     VOID OverlayFillInfo(VC4OVL_INFO *pInfo);
     VOID OverlayDisplayInit();
     VOID OverlayEscapeBufferLocked(DWORD dwBuffer);
+
+    // vc4uiplane.cpp
+    ULONG UiEscape(const VC4OVL_REQUEST *pReq, BOOL fHasAlpha,
+        VC4OVL_INFO *pInfo, DWORD dwCaller);
+    BOOL UiCreate(DWORD dwWidth, DWORD dwHeight, DWORD dwBuffers);
+    VOID UiDestroy();
+    DWORD UiQueueLocked();
+    DWORD UiBuildTag(DWORD *pTag);
+    VOID UiFillInfo(VC4OVL_INFO *pInfo, DWORD dwCaller);
     VOID OverlayProbeStart();
     VOID OverlayProbe();
     VOID OverlayArgbProbe();

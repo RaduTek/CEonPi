@@ -1,0 +1,17 @@
+# OSD test (src\apps\osdtest, osdtest.exe).
+#
+# Shows a fake media-player OSD on vc4disp's UI plane (escape interface in
+# src\INC\vc4ovl.h) over the desktop and any video overlay, until its control
+# window is closed. Included in the image only when BSP_OSDTEST=1 (catalog
+# item "OSD test (osdtest.exe)"). Needs GWES and the vc4disp display driver.
+
+TARGETNAME=osdtest
+TARGETTYPE=PROGRAM
+EXEENTRY=WinMainCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    osdtest.cpp

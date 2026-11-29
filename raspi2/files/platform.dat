@@ -34,6 +34,11 @@ IF BSP_OVLTEST
 Directory("\Windows\Desktop"):-File("Overlay Test.lnk","\Windows\ovltest.lnk")
 ENDIF BSP_OVLTEST
 
+; OSD test: desktop shortcut (optional, BSP_OSDTEST=1)
+IF BSP_OSDTEST
+Directory("\Windows\Desktop"):-File("OSD Test.lnk","\Windows\osdtest.lnk")
+ENDIF BSP_OSDTEST
+
 ; Audio test: desktop shortcut (optional, BSP_AUDIOTEST=1)
 IF BSP_NOAUDIO !
 IF BSP_AUDIOTEST

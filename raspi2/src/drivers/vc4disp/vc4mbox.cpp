@@ -305,6 +305,15 @@ VOID Vc4GPE::MboxThread()
             dwSeq = m_dwOvlSeqQueued;
             nWords += OverlayBuildTag(&pMsg[nWords]);
         }
+        if (m_fUiPending) {
+            // UI plane (vc4uiplane.cpp); same sequence numbers. Its buffers
+            // are cached: the whole-cache clean below writes them back
+            // before the firmware sees the message.
+            fPlane = TRUE;
+            m_fUiPending = FALSE;
+            dwSeq = m_dwOvlSeqQueued;
+            nWords += UiBuildTag(&pMsg[nWords]);
+        }
         LeaveCriticalSection(&m_csMbox);
 
         if (!fCursor && !fPlane) {

@@ -12,6 +12,10 @@
 //   4  YV12, 3 buffers, 30 fps, 960x540 window moving around
 //   5  YV12, 3 buffers, 30 fps, clipped (top-left, then bottom-right)
 //   6  I420, 3 buffers, 30 fps, full screen
+//   7  YV12, 3 buffers, 30 fps, full screen, plus the UI plane (ARGB,
+//      2 buffers) across the bottom quarter: a translucent dark band, an
+//      opaque white block and a translucent blue block moving along it,
+//      the whole plane's alpha pulsing between 96 and 255
 //
 // (The overlay takes planar 4:2:0 only: packed YUY2/UYVY planes were
 // accepted by the firmware but never shown.)
@@ -51,10 +55,11 @@
 #define BAR_W           16
 #define BAND_H          32
 #define MARK_SIZE       16
-#define NUM_PHASES      6
+#define NUM_PHASES      7
 #define RESULT_LEN      160
+#define UI_BLOCK_W      96
 
-enum { MODE_MAX, MODE_FULL, MODE_MOVE, MODE_CLIP };
+enum { MODE_MAX, MODE_FULL, MODE_MOVE, MODE_CLIP, MODE_UI };
 
 typedef struct {
     LPCTSTR pszName;
@@ -70,6 +75,7 @@ static const PHASE g_phases[NUM_PHASES] = {
     { TEXT("YV12 x3, 30 fps, moving window"),   VC4OVL_FOURCC_YV12, 3, MODE_MOVE },
     { TEXT("YV12 x3, 30 fps, clipped"),         VC4OVL_FOURCC_YV12, 3, MODE_CLIP },
     { TEXT("I420 x3, 30 fps, full screen"),     VC4OVL_FOURCC_I420, 3, MODE_FULL },
+    { TEXT("YV12 x3 + UI plane, 30 fps"),       VC4OVL_FOURCC_YV12, 3, MODE_UI   },
 };
 
 // Band colours (BT.601 limited range Y, U, V)
@@ -192,6 +198,35 @@ static void RenderFrame(const VC4OVL_INFO *pi, BYTE *pFrame, DWORD frame,
 
 //------------------------------------------------------------------------------
 //
+//  Function:  RenderUi
+//
+//  UI plane frame (premultiplied ARGB): a dark band at 60% alpha, an opaque
+//  white block and a 50% blue block (premultiplied) moving with the frame.
+//
+static void RenderUi(const VC4OVL_INFO *pi, BYTE *pFrame, DWORD frame)
+{
+    DWORD w = pi->dwWidth, h = pi->dwHeight, x, y;
+    DWORD range = (w > 2 * UI_BLOCK_W) ? w - 2 * UI_BLOCK_W : 1;
+    DWORD bx = (frame * 8) % range;
+
+    for (y = 0; y < h; y++) {
+        DWORD *p = (DWORD*)(pFrame + y * pi->dwPitch);
+        BOOL fBlockRow = (y >= h / 4 && y < (h * 3) / 4);
+
+        for (x = 0; x < w; x++) {
+            DWORD px = 0x99000000;                          // black, alpha 153
+            if (fBlockRow && x >= bx && x < bx + UI_BLOCK_W) {
+                px = 0xFFFFFFFF;                            // opaque white
+            } else if (fBlockRow && x >= bx + UI_BLOCK_W && x < bx + 2 * UI_BLOCK_W) {
+                px = 0x80000080;                            // blue, alpha 128
+            }
+            p[x] = px;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+//
 //  Function:  DestRect
 //
 //  Where the overlay goes in this phase at this time.
@@ -245,9 +280,13 @@ static BOOL RunPhase(DWORD phase)
     DWORD frame = 0, dwStart, dwNow, dwIdle0, dwElapsed, dwT;
     DWORD dwRenderMs = 0, dwFlipMs = 0, dwFlipMax = 0, nFlipFail = 0;
     DWORD shown, next, i, dwIdle;
-    RECT rcDst, rcLast;
+    RECT rcDst, rcLast, rcUi;
     LONG scrW, scrH;
     BOOL fOk = TRUE;
+    VC4OVL_INFO uiInfo;
+    BYTE *uiFrames[2];
+    BOOL fUi = FALSE;
+    DWORD uiShown = 0, nUiFail = 0, dwAlpha;
 
     memset(&req, 0, sizeof(req));
     req.dwFourCC = pp->dwFourCC;
@@ -281,6 +320,35 @@ static BOOL RunPhase(DWORD phase)
         Log(TEXT("ovltest: SHOW failed (error %u)"), GetLastError());
     }
     rcLast = rcDst;
+
+    // UI plane across the bottom quarter, above the video
+    if (pp->mode == MODE_UI) {
+        memset(&req, 0, sizeof(req));
+        req.dwFourCC = VC4OVL_FOURCC_ARGB;
+        req.dwWidth = (DWORD)scrW;
+        req.dwHeight = (DWORD)(scrH / 4);
+        req.dwBuffers = 2;
+        if (!Ovl(VC4OVL_CMD_CREATE, &req, &uiInfo)) {
+            Log(TEXT("ovltest: UI plane CREATE failed (error %u)"), GetLastError());
+        } else {
+            fUi = TRUE;
+            uiFrames[0] = uiInfo.pFrame[0];
+            uiFrames[1] = uiInfo.pFrame[1];
+            Log(TEXT("ovltest: UI plane %ux%u x%u, pitch %u"),
+                uiInfo.dwWidth, uiInfo.dwHeight, uiInfo.dwBuffers, uiInfo.dwPitch);
+            RenderUi(&uiInfo, uiFrames[0], 0);
+            RenderUi(&uiInfo, uiFrames[1], 0);
+            SetRect(&rcUi, 0, scrH - (LONG)uiInfo.dwHeight, scrW, scrH);
+            memset(&req, 0, sizeof(req));
+            SetRect(&req.rcSrc, 0, 0, (LONG)uiInfo.dwWidth, (LONG)uiInfo.dwHeight);
+            req.rcDst = rcUi;
+            req.fShow = TRUE;
+            req.dwFlags = VC4OVL_FLAG_UI | VC4OVL_FLAG_WAIT;
+            if (!Ovl(VC4OVL_CMD_SHOW, &req, &uiInfo)) {
+                Log(TEXT("ovltest: UI plane SHOW failed (error %u)"), GetLastError());
+            }
+        }
+    }
 
     dwStart = GetTickCount();
     dwIdle0 = GetIdleTime();
@@ -326,10 +394,39 @@ static BOOL RunPhase(DWORD phase)
         dwFlipMs += dwT;
         if (dwT > dwFlipMax) dwFlipMax = dwT;
         shown = next;
+
+        // UI plane: next frame and a pulsing plane alpha (96..255, 2 s);
+        // no waits, the video flip above paces the loop
+        if (fUi) {
+            DWORD uiNext = uiShown ^ 1;
+
+            RenderUi(&uiInfo, uiFrames[uiNext], frame);
+            memset(&req, 0, sizeof(req));
+            req.dwFlags = VC4OVL_FLAG_UI;
+            req.dwBuffer = uiNext;
+            if (!Ovl(VC4OVL_CMD_FLIP, &req, &uiInfo)) nUiFail++;
+            uiShown = uiNext;
+
+            dwAlpha = frame % 60;
+            dwAlpha = (dwAlpha < 30) ? dwAlpha : 60 - dwAlpha;    // 0..30..0
+            dwAlpha = 96 + (dwAlpha * 159) / 30;
+            memset(&req, 0, sizeof(req));
+            SetRect(&req.rcSrc, 0, 0, (LONG)uiInfo.dwWidth, (LONG)uiInfo.dwHeight);
+            req.rcDst = rcUi;
+            req.fShow = TRUE;
+            req.dwFlags = VC4OVL_FLAG_UI | VC4OVL_FLAG_ALPHA;
+            req.dwAlpha = dwAlpha;
+            if (!Ovl(VC4OVL_CMD_SHOW, &req, &uiInfo)) nUiFail++;
+        }
     }
     dwElapsed = GetTickCount() - dwStart;
     dwIdle = GetIdleTime() - dwIdle0;
 
+    if (fUi) {
+        memset(&req, 0, sizeof(req));
+        req.dwFlags = VC4OVL_FLAG_UI;
+        Ovl(VC4OVL_CMD_DESTROY, &req, &uiInfo);
+    }
     memset(&req, 0, sizeof(req));
     Ovl(VC4OVL_CMD_DESTROY, &req, &info);
 
@@ -339,7 +436,7 @@ static BOOL RunPhase(DWORD phase)
         TEXT("%u %s: %u.%u fps, render %u ms, flip avg %u ms max %u ms, %u failed, idle %u%%"),
         phase + 1, pp->pszName,
         (frame * 1000) / dwElapsed, ((frame * 10000) / dwElapsed) % 10,
-        dwRenderMs / frame, dwFlipMs / frame, dwFlipMax, nFlipFail,
+        dwRenderMs / frame, dwFlipMs / frame, dwFlipMax, nFlipFail + nUiFail,
         (dwIdle * 100) / dwElapsed);
     Log(TEXT("ovltest: %s"), g_results[g_nResults]);
     g_nResults++;

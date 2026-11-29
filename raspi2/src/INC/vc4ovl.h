@@ -28,6 +28,24 @@
 // chroma planes. Planar 4:2:0 only: packed YUY2/UYVY planes were accepted
 // by the firmware but never shown (Pi 1 Model B, 2026-11-25).
 //
+// UI plane (2026-11-29): a second plane for an application's own user
+// interface over the video, e.g. an OSD or a full-screen 10-foot UI. CREATE
+// with dwFourCC VC4OVL_FOURCC_ARGB makes it (independent of the video
+// overlay; both can exist at once, one UI plane at a time). The other
+// commands address it when dwFlags has VC4OVL_FLAG_UI; without that flag
+// they address the video overlay as before. Its stacking order: desktop,
+// video overlay, (driver cutout plane), UI plane, hardware cursor.
+//   Pixels are 32-bit 0xAARRGGBB (bytes B, G, R, A), PREMULTIPLIED alpha:
+//   the hardware shows src + below * (1 - a / 255), so a pixel with alpha 0
+//   must also have colour 0 to be fully transparent. Buffers start cleared
+//   to 0 (transparent). dwPitch is the row pitch in bytes (multiple of 32).
+//   The buffers are mapped CACHED (drawing that reads them back stays
+//   fast); the driver cleans the data cache before every SHOW and FLIP of
+//   the UI plane reaches the hardware, so write a buffer completely before
+//   flipping to it. SHOW takes a plane alpha in dwAlpha (0..255) when
+//   dwFlags has VC4OVL_FLAG_ALPHA (255 otherwise); it multiplies every
+//   pixel. SHOW scales rcSrc to rcDst like the video overlay.
+//
 // Every SHOW and FLIP takes a sequence number (dwSeqQueued); dwSeqDone is
 // the newest one the firmware has answered. The answer does not mean the
 // HVS has stopped reading the previous buffer (flipping far faster than the
@@ -46,6 +64,8 @@
 #define VC4OVL_CMD_QUERY            5
 
 #define VC4OVL_FLAG_WAIT            0x00000001
+#define VC4OVL_FLAG_UI              0x00000002  // command is for the UI plane
+#define VC4OVL_FLAG_ALPHA           0x00000004  // SHOW: dwAlpha is valid
 
 #define VC4OVL_MAX_BUFFERS          3
 #define VC4OVL_MAX_WIDTH            2048
@@ -57,6 +77,7 @@
 
 #define VC4OVL_FOURCC_YV12          VC4OVL_FOURCC('Y', 'V', '1', '2')
 #define VC4OVL_FOURCC_I420          VC4OVL_FOURCC('I', '4', '2', '0')
+#define VC4OVL_FOURCC_ARGB          VC4OVL_FOURCC('A', 'R', 'G', 'B')  // UI plane
 
 typedef struct {
     DWORD dwSize;           // sizeof(VC4OVL_REQUEST)
@@ -70,7 +91,11 @@ typedef struct {
     RECT  rcDst;            // SHOW
     DWORD fShow;            // SHOW
     DWORD dwBuffer;         // FLIP
+    DWORD dwAlpha;          // SHOW with VC4OVL_FLAG_ALPHA: plane alpha 0..255
 } VC4OVL_REQUEST;
+
+// Size of the request before dwAlpha was added; the driver accepts both
+#define VC4OVL_REQUEST_V1_SIZE      (sizeof(VC4OVL_REQUEST) - sizeof(DWORD))
 
 typedef struct {
     DWORD dwSize;           // sizeof(VC4OVL_INFO)

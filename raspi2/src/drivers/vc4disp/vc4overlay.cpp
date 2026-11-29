@@ -138,8 +138,9 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
 
     if (!m_fOverlayEnabled) return 0;
 
-    if (pReq == NULL || cjIn < sizeof(VC4OVL_REQUEST) ||
-        pReq->dwSize < sizeof(VC4OVL_REQUEST)
+    // Requests from before dwAlpha was added are still accepted
+    if (pReq == NULL || cjIn < VC4OVL_REQUEST_V1_SIZE ||
+        pReq->dwSize < VC4OVL_REQUEST_V1_SIZE
     ) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return (ULONG)-1;
@@ -148,6 +149,16 @@ ULONG Vc4GPE::OverlayEscape(ULONG cjIn, PVOID pvIn, ULONG cjOut, PVOID pvOut)
         pInfo = (VC4OVL_INFO*)pvOut;
     }
     dwCaller = (DWORD)GetCallerVMProcessId();
+
+    // The UI plane (vc4uiplane.cpp): CREATE with ARGB, or the UI flag
+    if ((pReq->dwFlags & VC4OVL_FLAG_UI) != 0 ||
+        (pReq->dwCommand == VC4OVL_CMD_CREATE &&
+         pReq->dwFourCC == VC4OVL_FOURCC_ARGB)
+    ) {
+        return UiEscape(pReq,
+            cjIn >= sizeof(VC4OVL_REQUEST) && pReq->dwSize >= sizeof(VC4OVL_REQUEST),
+            pInfo, dwCaller);
+    }
 
     EnterCriticalSection(&m_csOvl);
 

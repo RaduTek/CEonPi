@@ -31,7 +31,8 @@ SOURCES=\
     vc4hal.cpp \
     vc4ddovl.cpp \
     vc4vidmem.cpp \
-    vc4prof.cpp
+    vc4prof.cpp \
+    vc4uiplane.cpp
 
 TARGETLIBS= \
     $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \
