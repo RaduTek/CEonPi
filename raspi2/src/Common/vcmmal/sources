@@ -1,0 +1,13 @@
+# Small user-mode MMAL client over vchiq.dll (src\Common\vcmmal, vcmmal.lib).
+#
+# Talks to the VideoCore firmware's MMAL worker through VCQ1: (see
+# src\INC\vcmmal.h and src\INC\mmalwire.h). Linked by the hardware decode
+# test (src\apps\vdectest) and later by the DirectShow decoder filter.
+# Applications link $(_PLATLIB)\$(_CPUDEPPATH)\vcmmal.lib and coredll.lib.
+
+TARGETNAME=vcmmal
+TARGETTYPE=LIBRARY
+RELEASETYPE=PLATFORM
+
+SOURCES= \
+    vcmmal.c

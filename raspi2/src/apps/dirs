@@ -9,4 +9,5 @@ DIRS= \
     gdibench \
     ovltest \
     osdtest \
+    vdectest \
 

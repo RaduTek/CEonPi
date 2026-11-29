@@ -11,8 +11,9 @@
 // Each step logs one line. Milestone H2: after the connect the driver opens
 // the gencmd and shared memory services (vcgencmd.c, vcsm.c) and, with
 // Probe=1, asks the firmware a few questions (version, memory split, codecs)
-// and imports/frees a test block. The user-mode interface (IOCTLs on VCQ1:)
-// comes with milestone H3.
+// and imports/frees a test block. Milestone H3: the user-mode interface,
+// IOCTLs on VCQ1: (src\INC\vchiqapi.h, vchiquser.c), usable once the
+// services are up (VCQ_Open waits up to 10 s for that).
 //
 // Registry (Drivers\BuiltIn\VCHIQ):
 //   SysIntr            SYSINTR_VCHIQ (21): ARM doorbell 0, wired in the OAL
@@ -56,8 +57,12 @@
 #define PROBE_KERNEL_ID         1
 #define PROBE_RELEASE_WAIT_MS   1000
 
+#define OPEN_READY_WAIT_MS      10000
+
 static DWORD g_dwSmemVersion = DEFAULT_SMEM_VERSION;
 static BOOL g_fProbe = TRUE;
+static HANDLE g_hReadyEvent;            // user-mode interface usable
+static volatile LONG g_fReady;
 
 typedef struct {
     DWORD dwSig;
@@ -149,7 +154,7 @@ static void ProbeSmem(void)
     }
 }
 
-static void OpenServices(void)
+static BOOL OpenServices(void)
 {
     static const char *const s_probeCmds[] = {
         "version",
@@ -169,13 +174,14 @@ static void OpenServices(void)
     fSmem = VcsmOpen(instance, g_dwSmemVersion);
     vchiq_ce_log("services: gencmd %s, smem %s", fGencmd ? "open" : "FAILED",
         fSmem ? "open" : "FAILED");
-    if (!g_fProbe) return;
+    if (!g_fProbe) return fSmem;
 
     if (fGencmd) {
         for (i = 0; i < (int)(sizeof(s_probeCmds) / sizeof(s_probeCmds[0])); i++)
             ProbeGencmd(s_probeCmds[i]);
     }
     if (fSmem) ProbeSmem();
+    return fSmem;
 }
 
 static DWORD WINAPI ConnectThread(LPVOID pv)
@@ -189,9 +195,14 @@ static DWORD WINAPI ConnectThread(LPVOID pv)
         RETAILMSG(1, (L"vchiq: connected to the VideoCore in %u ms (VCHIQ version "
             L"%d), %u doorbells\r\n", GetTickCount() - dwStart,
             VchiqCeRemoteVersion(), VchiqCeDoorbellCount()));
-        OpenServices();
-        RETAILMSG(1, (L"vchiq: %u doorbells after the service setup\r\n",
-            VchiqCeDoorbellCount()));
+
+        // The user-mode interface needs the shared memory service
+        if (OpenServices() && VcqUserInit()) {
+            InterlockedExchange((LONG *)&g_fReady, 1);
+            SetEvent(g_hReadyEvent);
+        }
+        RETAILMSG(1, (L"vchiq: %u doorbells after the service setup, VCQ1: %s\r\n",
+            VchiqCeDoorbellCount(), g_fReady ? L"ready" : L"NOT available"));
     } else {
         RETAILMSG(1, (L"vchiq: connect failed\r\n"));
     }
@@ -253,6 +264,7 @@ DWORD VCQ_Init(LPCTSTR pContext, LPCVOID lpvBusContext)
         cfg.nThreadPriority, cfg.nLogLevel));
 
     g_hConnectedEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+    g_hReadyEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
 
     g_dev.dwSig = VCQ_SIG;
     g_dev.fPlatformOk = VchiqCePlatformInit(&cfg, &fThreads);
@@ -288,27 +300,25 @@ DWORD VCQ_Open(DWORD hDeviceContext, DWORD AccessCode, DWORD ShareMode)
         SetLastError(ERROR_NOT_READY);
         return 0;
     }
-    return hDeviceContext;
+    // An application started at boot may come before the services are up
+    if (WaitForSingleObject(g_hReadyEvent, OPEN_READY_WAIT_MS) != WAIT_OBJECT_0 ||
+        !g_fReady) {
+        SetLastError(ERROR_NOT_READY);
+        return 0;
+    }
+    return VcqUserOpen();
 }
 
 BOOL VCQ_Close(DWORD hOpenContext)
 {
-    (void)hOpenContext;
-    return TRUE;
+    return VcqUserClose(hOpenContext);
 }
 
 BOOL VCQ_IOControl(DWORD hOpenContext, DWORD dwCode, PBYTE pBufIn, DWORD dwLenIn,
     PBYTE pBufOut, DWORD dwLenOut, PDWORD pdwActualOut)
 {
-    (void)hOpenContext;
-    (void)dwCode;
-    (void)pBufIn;
-    (void)dwLenIn;
-    (void)pBufOut;
-    (void)dwLenOut;
-    (void)pdwActualOut;
-    SetLastError(ERROR_NOT_SUPPORTED);
-    return FALSE;
+    return VcqUserIoControl(hOpenContext, dwCode, pBufIn, dwLenIn, pBufOut,
+        dwLenOut, pdwActualOut);
 }
 
 BOOL WINAPI DllMain(HANDLE hInstDll, DWORD dwReason, LPVOID lpvReserved)

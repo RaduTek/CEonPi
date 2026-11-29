@@ -39,6 +39,11 @@ IF BSP_OSDTEST
 Directory("\Windows\Desktop"):-File("OSD Test.lnk","\Windows\osdtest.lnk")
 ENDIF BSP_OSDTEST
 
+; Hardware video decode test: desktop shortcut (optional, BSP_VDECTEST=1)
+IF BSP_VDECTEST
+Directory("\Windows\Desktop"):-File("Video Decode Test.lnk","\Windows\vdectest.lnk")
+ENDIF BSP_VDECTEST
+
 ; Audio test: desktop shortcut (optional, BSP_AUDIOTEST=1)
 IF BSP_NOAUDIO !
 IF BSP_AUDIOTEST

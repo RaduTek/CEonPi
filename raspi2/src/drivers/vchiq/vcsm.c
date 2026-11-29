@@ -118,6 +118,8 @@ static HANDLE g_hReleasedEvent;
 static DWORD g_released[SM_MAX_RELEASED];  // kernel ids, ring
 static DWORD g_nReleased;
 
+static VCSM_RELEASED_FN g_pfnReleased;
+
 static HANDLE g_hWorkEvent;
 static SM_MEM_REQUEST_EVENT g_memRequests[SM_MAX_MEM_REQUESTS];
 static DWORD g_nMemRequests;
@@ -153,6 +155,7 @@ static void HandleEvent(const DWORD *p, DWORD cb)
             g_nReleased++;
             LeaveCriticalSection(&g_csState);
             SetEvent(g_hReleasedEvent);
+            if (g_pfnReleased != NULL) g_pfnReleased(ev->kernel_id);
         }
         break;
 
@@ -366,6 +369,11 @@ BOOL VcsmFree(DWORD dwVcHandle)
     status = Send(&msg, sizeof(msg));
     LeaveCriticalSection(&g_csSend);
     return status == VCHIQ_SUCCESS;
+}
+
+void VcsmSetReleasedCallback(VCSM_RELEASED_FN pfn)
+{
+    g_pfnReleased = pfn;
 }
 
 BOOL VcsmWaitReleased(DWORD dwKernelId, DWORD dwTimeoutMs)

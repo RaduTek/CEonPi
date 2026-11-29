@@ -57,6 +57,19 @@ BOOL VcsmImport(DWORD dwBusAddr, DWORD cbSize, DWORD dwKernelId,
 BOOL VcsmFree(DWORD dwVcHandle);
 BOOL VcsmWaitReleased(DWORD dwKernelId, DWORD dwTimeoutMs);
 
+// Called (on the VCHIQ slot handler thread) for every RELEASED event
+typedef void (*VCSM_RELEASED_FN)(DWORD dwKernelId);
+void VcsmSetReleasedCallback(VCSM_RELEASED_FN pfn);
+
+//------------------------------------------------------------------------------
+// User-mode interface (vchiquser.c): VCQ_Open/Close/IOControl
+//
+BOOL  VcqUserInit(void);
+DWORD VcqUserOpen(void);
+BOOL  VcqUserClose(DWORD hOpen);
+BOOL  VcqUserIoControl(DWORD hOpen, DWORD dwCode, PBYTE pBufIn, DWORD dwLenIn,
+    PBYTE pBufOut, DWORD dwLenOut, PDWORD pdwActualOut);
+
 #ifdef __cplusplus
 }
 #endif

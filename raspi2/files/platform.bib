@@ -182,6 +182,14 @@ IF BSP_OSDTEST
     osdtest.exe        $(_FLATRELEASEDIR)\osdtest.exe                  NK
 ENDIF BSP_OSDTEST
 
+; Hardware video decode test (src\apps\vdectest): the VideoCore's MMAL video
+; decoder through vchiq.dll. Optional: set BSP_VDECTEST=1 (catalog item
+; "Hardware video decode test (vdectest.exe)"); needs BSP_VCHIQ=1.
+; platform.dat puts a shortcut on the desktop.
+IF BSP_VDECTEST
+    vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
+ENDIF BSP_VDECTEST
+
 ; Audio test (src\apps\audiotest): waveOut tones and PlaySound. Optional:
 ; set BSP_AUDIOTEST=1 (catalog item "Audio test (audiotest.exe)").
 ; platform.dat puts a shortcut on the desktop.
@@ -276,6 +284,9 @@ ENDIF BSP_OVLTEST
 IF BSP_OSDTEST
     osdtest.lnk $(_FLATRELEASEDIR)\osdtest.lnk		  NK	SH
 ENDIF BSP_OSDTEST
+IF BSP_VDECTEST
+    vdectest.lnk $(_FLATRELEASEDIR)\vdectest.lnk		  NK	SH
+ENDIF BSP_VDECTEST
 ; @CESYSGEN IF CE_MODULES_WAVEAPI
 IF BSP_NOAUDIO !
 IF BSP_AUDIOTEST

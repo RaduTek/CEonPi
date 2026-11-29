@@ -23,4 +23,5 @@ SOURCES= \
     vchiq_ce.c \
     vcgencmd.c \
     vcsm.c \
+    vchiquser.c \
     vchiqdrv.c

@@ -29,6 +29,7 @@
     <BspItemId>Item:CEonPi:GdiBench:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:OvlTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:OsdTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:IdleMon:raspi2">
@@ -84,6 +85,17 @@
     <SourceCode>
       <Title>OSD TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\OSDTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:VdecTest:raspi2">
+    <Title>Hardware video decode test (vdectest.exe)</Title>
+    <Description>Test app with a desktop shortcut for the VideoCore hardware video decoder (MMAL over VCHIQ): probes the decoder and logs its ports and accepted formats to the debug output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sets BSP_VDECTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VDECTEST</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>HARDWARE VIDEO DECODE TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\VDECTEST</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:SdRoot:raspi2">

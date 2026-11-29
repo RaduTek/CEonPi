@@ -1,0 +1,628 @@
+//
+// vchiquser.c - user-mode interface of vchiq.dll (src\INC\vchiqapi.h), CEonPi
+//
+// Each CreateFile("VCQ1:") gets a VCQ_OPEN: up to VCQ_MAX_SERVICES services
+// and a list of memory blocks.
+//
+// Services: opened on the driver's VCHIQ instance with our callback, which
+// copies every message into the service's queue and releases the slot at
+// once (so a slow application never holds VCHIQ slots); MSG_RECV takes them
+// from the queue.
+//
+// Memory: AllocPhysMem (uncached, contiguous), mapped into the caller with
+// VirtualAllocCopyEx (takes a page reference, so the caller's exit and our
+// FreePhysMem are balanced; see vc4disp's overlay), imported into the
+// VideoCore through the SMEM service with our kernel id. MEM_FREE (or the
+// handle's close) unmaps it and sends FREE; the physical memory is only
+// freed when the firmware reports RELEASED for that kernel id, because the
+// VideoCore (e.g. a decoder writing a frame) may still be using it. Without
+// release callbacks (SmemClientVersion 0) such blocks are never freed.
+//
+#include <windows.h>
+#include <nkintr.h>
+#include <ceddk.h>
+#include <pkfuncs.h>
+#include <kernsdk.h>
+#include <vchiqapi.h>
+
+#include "vchiq_ce.h"
+#include "vcsvc.h"
+
+#define VCQ_OPEN_SIG            0x4E504F56      // 'VOPN'
+#define VCQ_MAX_SERVICES        8
+#define VCQ_RECV_SLICE_MS       50
+#define VCQ_QUEUE_WARN          256
+
+typedef struct VCQ_MSG {
+    struct VCQ_MSG *next;
+    DWORD cb;
+    BYTE data[1];
+} VCQ_MSG;
+
+typedef struct VCQ_SERVICE {
+    VCHIQ_SERVICE_HANDLE_T h;
+    DWORD dwFourCC;
+    CRITICAL_SECTION cs;
+    HANDLE hEvent;              // auto-reset: a message arrived / closed
+    VCQ_MSG *head, *tail;
+    DWORD nMsgs;
+    BOOL fWarned;
+    volatile BOOL fRemoteClosed;
+    volatile BOOL fClosing;
+    volatile LONG nReceivers;
+} VCQ_SERVICE;
+
+typedef struct VCQ_MEM {
+    struct VCQ_MEM *next;
+    DWORD dwId;                 // = kernel id given to the VideoCore
+    BYTE *pKernel;
+    DWORD pa;
+    DWORD cb;
+    DWORD dwVcHandle;
+    BYTE *pUser;
+    DWORD dwOwner;              // process the block is mapped into
+} VCQ_MEM;
+
+typedef struct {
+    DWORD dwSig;
+    DWORD dwOwner;              // GetCallerVMProcessId at open
+    CRITICAL_SECTION cs;
+    VCQ_SERVICE *services[VCQ_MAX_SERVICES];
+    VCQ_MEM *mem;
+} VCQ_OPEN;
+
+// Blocks waiting for the VideoCore's RELEASED
+static CRITICAL_SECTION g_csFreeing;
+static VCQ_MEM *g_freeing;
+static volatile LONG g_nextMemId = 0x100;   // below: the driver's own probes
+
+
+//------------------------------------------------------------------------------
+// Services
+//
+
+// VCHIQ slot handler thread
+static VCHIQ_STATUS_T UserServiceCallback(VCHIQ_REASON_T reason,
+    VCHIQ_HEADER_T *header, VCHIQ_SERVICE_HANDLE_T handle, void *bulk_user)
+{
+    VCQ_SERVICE *s = (VCQ_SERVICE *)vchiq_get_service_userdata(handle);
+    VCQ_MSG *m;
+
+    (void)bulk_user;
+    if (s == NULL) {
+        if (reason == VCHIQ_MESSAGE_AVAILABLE) vchiq_release_message(handle, header);
+        return VCHIQ_SUCCESS;
+    }
+
+    switch (reason) {
+    case VCHIQ_MESSAGE_AVAILABLE:
+        m = (VCQ_MSG *)LocalAlloc(LMEM_FIXED, sizeof(VCQ_MSG) + header->size);
+        if (m != NULL) {
+            m->next = NULL;
+            m->cb = header->size;
+            memcpy(m->data, header->data, header->size);
+        }
+        vchiq_release_message(handle, header);
+        if (m == NULL) {
+            vchiq_ce_log("user: out of memory, message of %u bytes dropped",
+                header->size);
+            break;
+        }
+        EnterCriticalSection(&s->cs);
+        if (s->tail != NULL) s->tail->next = m; else s->head = m;
+        s->tail = m;
+        s->nMsgs++;
+        if (s->nMsgs >= VCQ_QUEUE_WARN && !s->fWarned) {
+            s->fWarned = TRUE;
+            vchiq_ce_log("user: %u messages queued for service '%c%c%c%c' (application "
+                "not reading?)", s->nMsgs, (s->dwFourCC >> 24) & 0xFF,
+                (s->dwFourCC >> 16) & 0xFF, (s->dwFourCC >> 8) & 0xFF, s->dwFourCC & 0xFF);
+        }
+        LeaveCriticalSection(&s->cs);
+        SetEvent(s->hEvent);
+        break;
+
+    case VCHIQ_SERVICE_CLOSED:
+        s->fRemoteClosed = TRUE;
+        SetEvent(s->hEvent);
+        break;
+
+    default:
+        break;
+    }
+    return VCHIQ_SUCCESS;
+}
+
+static void FreeService(VCQ_SERVICE *s)
+{
+    VCQ_MSG *m, *next;
+
+    // Wake receivers and wait until they have left
+    s->fClosing = TRUE;
+    while (s->nReceivers > 0) {
+        SetEvent(s->hEvent);
+        Sleep(1);
+    }
+
+    // No callbacks after this returns
+    if (vchiq_close_service(s->h) != VCHIQ_SUCCESS && !s->fRemoteClosed)
+        vchiq_ce_log("user: closing service '%c%c%c%c' failed",
+            (s->dwFourCC >> 24) & 0xFF, (s->dwFourCC >> 16) & 0xFF,
+            (s->dwFourCC >> 8) & 0xFF, s->dwFourCC & 0xFF);
+
+    for (m = s->head; m != NULL; m = next) {
+        next = m->next;
+        LocalFree(m);
+    }
+    CloseHandle(s->hEvent);
+    DeleteCriticalSection(&s->cs);
+    LocalFree(s);
+}
+
+static BOOL ServiceOpen(VCQ_OPEN *o, const VCHIQ_SERVICE_OPEN_IN *pIn, DWORD *phService)
+{
+    VCHIQ_SERVICE_PARAMS_T params;
+    VCQ_SERVICE *s;
+    int i, slot = -1;
+
+    EnterCriticalSection(&o->cs);
+    for (i = 0; i < VCQ_MAX_SERVICES; i++) {
+        if (o->services[i] == NULL) {
+            slot = i;
+            o->services[i] = (VCQ_SERVICE *)1;  // reserved
+            break;
+        }
+    }
+    LeaveCriticalSection(&o->cs);
+    if (slot < 0) {
+        SetLastError(ERROR_TOO_MANY_OPEN_FILES);
+        return FALSE;
+    }
+
+    s = (VCQ_SERVICE *)LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, sizeof(*s));
+    if (s == NULL) goto fail;
+    s->dwFourCC = pIn->dwFourCC;
+    InitializeCriticalSection(&s->cs);
+    s->hEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (s->hEvent == NULL) {
+        DeleteCriticalSection(&s->cs);
+        LocalFree(s);
+        s = NULL;
+        goto fail;
+    }
+
+    memset(&params, 0, sizeof(params));
+    params.fourcc = (int)pIn->dwFourCC;
+    params.callback = UserServiceCallback;
+    params.userdata = s;
+    params.version = (short)pIn->wVersion;
+    params.version_min = (short)pIn->wVersionMin;
+    if (vchiq_open_service(VchiqCeInstance(), &params, &s->h) != VCHIQ_SUCCESS) {
+        vchiq_ce_log("user: the VideoCore refused service '%c%c%c%c' (version %u, min %u)",
+            (pIn->dwFourCC >> 24) & 0xFF, (pIn->dwFourCC >> 16) & 0xFF,
+            (pIn->dwFourCC >> 8) & 0xFF, pIn->dwFourCC & 0xFF,
+            pIn->wVersion, pIn->wVersionMin);
+        CloseHandle(s->hEvent);
+        DeleteCriticalSection(&s->cs);
+        LocalFree(s);
+        EnterCriticalSection(&o->cs);
+        o->services[slot] = NULL;
+        LeaveCriticalSection(&o->cs);
+        SetLastError(ERROR_NOT_FOUND);
+        return FALSE;
+    }
+
+    EnterCriticalSection(&o->cs);
+    o->services[slot] = s;
+    LeaveCriticalSection(&o->cs);
+    *phService = (DWORD)slot + 1;
+    return TRUE;
+
+fail:
+    EnterCriticalSection(&o->cs);
+    o->services[slot] = NULL;
+    LeaveCriticalSection(&o->cs);
+    SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+    return FALSE;
+}
+
+// Looks up a service and counts the caller as a receiver/sender
+static VCQ_SERVICE *ServiceGet(VCQ_OPEN *o, DWORD hService)
+{
+    VCQ_SERVICE *s = NULL;
+
+    if (hService < 1 || hService > VCQ_MAX_SERVICES) return NULL;
+    EnterCriticalSection(&o->cs);
+    s = o->services[hService - 1];
+    if (s == (VCQ_SERVICE *)1 || (s != NULL && s->fClosing)) s = NULL;
+    if (s != NULL) InterlockedIncrement((LONG *)&s->nReceivers);
+    LeaveCriticalSection(&o->cs);
+    return s;
+}
+
+static void ServicePut(VCQ_SERVICE *s)
+{
+    InterlockedDecrement((LONG *)&s->nReceivers);
+}
+
+static BOOL ServiceClose(VCQ_OPEN *o, DWORD hService)
+{
+    VCQ_SERVICE *s;
+
+    if (hService < 1 || hService > VCQ_MAX_SERVICES) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+    EnterCriticalSection(&o->cs);
+    s = o->services[hService - 1];
+    if (s == (VCQ_SERVICE *)1) s = NULL;
+    if (s != NULL) o->services[hService - 1] = NULL;
+    LeaveCriticalSection(&o->cs);
+    if (s == NULL) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+    FreeService(s);
+    return TRUE;
+}
+
+static BOOL MsgSend(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn)
+{
+    const VCHIQ_MSG_SEND_HDR *pHdr = (const VCHIQ_MSG_SEND_HDR *)pBufIn;
+    VCQ_SERVICE *s;
+    VCHIQ_STATUS_T status;
+
+    if (pBufIn == NULL || dwLenIn < sizeof(*pHdr) || pHdr->cbData == 0 ||
+        pHdr->cbData > VCHIQ_MAX_MSG_BYTES || pHdr->cbData > dwLenIn - sizeof(*pHdr)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    s = ServiceGet(o, pHdr->hService);
+    if (s == NULL) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+    status = vchiq_queue_message(s->h, VcCopyFromContext,
+        (void *)(pBufIn + sizeof(*pHdr)), pHdr->cbData);
+    ServicePut(s);
+    if (status != VCHIQ_SUCCESS) {
+        SetLastError(s->fRemoteClosed ? ERROR_HANDLE_EOF : ERROR_GEN_FAILURE);
+        return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL MsgRecv(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn, PBYTE pBufOut,
+    DWORD dwLenOut, PDWORD pdwActualOut)
+{
+    const VCHIQ_MSG_RECV_IN *pIn = (const VCHIQ_MSG_RECV_IN *)pBufIn;
+    VCQ_SERVICE *s;
+    VCQ_MSG *m;
+    DWORD dwStart, dwElapsed, dwSlice;
+    BOOL fOk = FALSE;
+
+    if (pBufIn == NULL || dwLenIn < sizeof(*pIn)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    s = ServiceGet(o, pIn->hService);
+    if (s == NULL) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+
+    dwStart = GetTickCount();
+    for (;;) {
+        EnterCriticalSection(&s->cs);
+        m = s->head;
+        if (m != NULL) {
+            if (pdwActualOut != NULL) *pdwActualOut = m->cb;
+            if (pBufOut == NULL || dwLenOut < m->cb) {
+                LeaveCriticalSection(&s->cs);
+                SetLastError(ERROR_INSUFFICIENT_BUFFER);
+                break;
+            }
+            s->head = m->next;
+            if (s->head == NULL) s->tail = NULL;
+            s->nMsgs--;
+            if (s->nMsgs < VCQ_QUEUE_WARN / 2) s->fWarned = FALSE;
+            LeaveCriticalSection(&s->cs);
+            memcpy(pBufOut, m->data, m->cb);
+            LocalFree(m);
+            fOk = TRUE;
+            break;
+        }
+        LeaveCriticalSection(&s->cs);
+
+        if (s->fRemoteClosed || s->fClosing) {
+            SetLastError(ERROR_HANDLE_EOF);
+            break;
+        }
+        dwElapsed = GetTickCount() - dwStart;
+        if (pIn->dwTimeoutMs != INFINITE && dwElapsed >= pIn->dwTimeoutMs) {
+            SetLastError(ERROR_TIMEOUT);
+            break;
+        }
+        // Short slices so a close is noticed
+        dwSlice = VCQ_RECV_SLICE_MS;
+        if (pIn->dwTimeoutMs != INFINITE && pIn->dwTimeoutMs - dwElapsed < dwSlice)
+            dwSlice = pIn->dwTimeoutMs - dwElapsed;
+        WaitForSingleObject(s->hEvent, dwSlice);
+    }
+
+    ServicePut(s);
+    return fOk;
+}
+
+//------------------------------------------------------------------------------
+// Memory
+//
+
+static void FreeMemNow(VCQ_MEM *b)
+{
+    FreePhysMem(b->pKernel);
+    LocalFree(b);
+}
+
+// VCHIQ slot handler thread (vcsm.c)
+static void OnReleased(DWORD dwKernelId)
+{
+    VCQ_MEM **pp, *b = NULL;
+
+    EnterCriticalSection(&g_csFreeing);
+    for (pp = &g_freeing; *pp != NULL; pp = &(*pp)->next) {
+        if ((*pp)->dwId == dwKernelId) {
+            b = *pp;
+            *pp = b->next;
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_csFreeing);
+    if (b != NULL) FreeMemNow(b);
+}
+
+static void UnmapUser(VCQ_MEM *b)
+{
+    BYTE *pBase;
+
+    if (b->pUser == NULL) return;
+    // The caller's mapping is gone already if the owner has exited and the
+    // caller is someone else (device manager cleaning up)
+    if (b->dwOwner == GetCallerVMProcessId()) {
+        // VirtualAllocCopyEx registered the reservation at the 64 KB block base
+        pBase = b->pUser - ((DWORD)b->pKernel & 0xFFFF);
+        if (!VirtualFreeEx((HANDLE)b->dwOwner, pBase, 0, MEM_RELEASE)) {
+            vchiq_ce_log("user: VirtualFreeEx(0x%08x) failed (%d)", (DWORD)pBase,
+                GetLastError());
+        }
+    }
+    b->pUser = NULL;
+}
+
+// Unmaps the block and hands it to the VideoCore for release
+static void ReleaseMem(VCQ_MEM *b)
+{
+    UnmapUser(b);
+
+    if (!VcsmFree(b->dwVcHandle)) {
+        vchiq_ce_log("user: FREE of vc handle 0x%08x failed; %u bytes left allocated",
+            b->dwVcHandle, b->cb);
+        return;
+    }
+    if (!VcsmReleaseCallbacks(0)) {
+        vchiq_ce_log("user: no release callbacks; %u bytes at pa 0x%08x left allocated",
+            b->cb, b->pa);
+        return;
+    }
+    EnterCriticalSection(&g_csFreeing);
+    b->next = g_freeing;
+    g_freeing = b;
+    LeaveCriticalSection(&g_csFreeing);
+}
+
+static BOOL MemAlloc(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn, PBYTE pBufOut,
+    DWORD dwLenOut, PDWORD pdwActualOut)
+{
+    VCHIQ_MEM_INFO *pInfo = (VCHIQ_MEM_INFO *)pBufOut;
+    VCQ_MEM *b;
+    DWORD cb, dwCaller = GetCallerVMProcessId();
+
+    if (pBufIn == NULL || dwLenIn < sizeof(DWORD) || pInfo == NULL ||
+        dwLenOut < sizeof(*pInfo)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    cb = *(const DWORD *)pBufIn;
+    if (cb == 0 || cb > 64 * 1024 * 1024) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    cb = (cb + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+
+    b = (VCQ_MEM *)LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, sizeof(*b));
+    if (b == NULL) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    b->cb = cb;
+    b->dwId = (DWORD)InterlockedIncrement((LONG *)&g_nextMemId);
+    b->dwOwner = dwCaller;
+
+    b->pKernel = (BYTE *)AllocPhysMem(cb, PAGE_READWRITE | PAGE_NOCACHE, 0, 0, &b->pa);
+    if (b->pKernel == NULL) {
+        vchiq_ce_log("user: cannot allocate %u contiguous bytes", cb);
+        LocalFree(b);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+    memset(b->pKernel, 0, cb);
+
+    b->pUser = (BYTE *)VirtualAllocCopyEx(GetCurrentProcess(), (HANDLE)dwCaller,
+        b->pKernel, cb, PAGE_READWRITE | PAGE_NOCACHE);
+    if (b->pUser == NULL) {
+        vchiq_ce_log("user: VirtualAllocCopyEx of %u bytes failed (%d)", cb,
+            GetLastError());
+        FreeMemNow(b);
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return FALSE;
+    }
+
+    if (!VcsmImport(VCSM_IMPORT_ALIAS | b->pa, cb, b->dwId, "ceonpi-user",
+        &b->dwVcHandle)) {
+        UnmapUser(b);
+        FreeMemNow(b);      // the VideoCore never had it
+        SetLastError(ERROR_GEN_FAILURE);
+        return FALSE;
+    }
+
+    EnterCriticalSection(&o->cs);
+    b->next = o->mem;
+    o->mem = b;
+    LeaveCriticalSection(&o->cs);
+
+    pInfo->dwId = b->dwId;
+    pInfo->pvUser = b->pUser;
+    pInfo->dwBusAddr = VCSM_IMPORT_ALIAS | b->pa;
+    pInfo->dwVcHandle = b->dwVcHandle;
+    pInfo->cbSize = cb;
+    if (pdwActualOut != NULL) *pdwActualOut = sizeof(*pInfo);
+    return TRUE;
+}
+
+static BOOL MemFree(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn)
+{
+    VCQ_MEM **pp, *b = NULL;
+    DWORD dwId;
+
+    if (pBufIn == NULL || dwLenIn < sizeof(DWORD)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    dwId = *(const DWORD *)pBufIn;
+
+    EnterCriticalSection(&o->cs);
+    for (pp = &o->mem; *pp != NULL; pp = &(*pp)->next) {
+        if ((*pp)->dwId == dwId) {
+            b = *pp;
+            *pp = b->next;
+            break;
+        }
+    }
+    LeaveCriticalSection(&o->cs);
+    if (b == NULL) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+    ReleaseMem(b);
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// Stream interface
+//
+
+BOOL VcqUserInit(void)
+{
+    InitializeCriticalSection(&g_csFreeing);
+
+    VcsmSetReleasedCallback(OnReleased);
+    return TRUE;
+}
+
+DWORD VcqUserOpen(void)
+{
+    VCQ_OPEN *o = (VCQ_OPEN *)LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, sizeof(*o));
+
+    if (o == NULL) {
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return 0;
+    }
+    o->dwSig = VCQ_OPEN_SIG;
+    o->dwOwner = GetCallerVMProcessId();
+    InitializeCriticalSection(&o->cs);
+    return (DWORD)o;
+}
+
+BOOL VcqUserClose(DWORD hOpen)
+{
+    VCQ_OPEN *o = (VCQ_OPEN *)hOpen;
+    VCQ_SERVICE *s;
+    VCQ_MEM *b, *next;
+    int i, nServices = 0, nMem = 0;
+
+    if (o == NULL || o->dwSig != VCQ_OPEN_SIG) return FALSE;
+    o->dwSig = 0;
+
+    // Services first: closing the MMAL service makes the firmware destroy
+    // the components, which drop their references on our blocks
+    for (i = 0; i < VCQ_MAX_SERVICES; i++) {
+        EnterCriticalSection(&o->cs);
+        s = o->services[i];
+        o->services[i] = NULL;
+        LeaveCriticalSection(&o->cs);
+        if (s != NULL && s != (VCQ_SERVICE *)1) {
+            FreeService(s);
+            nServices++;
+        }
+    }
+    for (b = o->mem; b != NULL; b = next) {
+        next = b->next;
+        ReleaseMem(b);
+        nMem++;
+    }
+    if (nServices > 0 || nMem > 0) {
+        vchiq_ce_log("user: handle closed, %d services closed, %d memory blocks "
+            "released", nServices, nMem);
+    }
+    DeleteCriticalSection(&o->cs);
+    LocalFree(o);
+    return TRUE;
+}
+
+BOOL VcqUserIoControl(DWORD hOpen, DWORD dwCode, PBYTE pBufIn, DWORD dwLenIn,
+    PBYTE pBufOut, DWORD dwLenOut, PDWORD pdwActualOut)
+{
+    VCQ_OPEN *o = (VCQ_OPEN *)hOpen;
+    DWORD hService;
+
+    if (o == NULL || o->dwSig != VCQ_OPEN_SIG) {
+        SetLastError(ERROR_INVALID_HANDLE);
+        return FALSE;
+    }
+
+    switch (dwCode) {
+    case IOCTL_VCHIQ_SERVICE_OPEN:
+        if (pBufIn == NULL || dwLenIn < sizeof(VCHIQ_SERVICE_OPEN_IN) ||
+            pBufOut == NULL || dwLenOut < sizeof(DWORD)) {
+            break;
+        }
+        if (!ServiceOpen(o, (const VCHIQ_SERVICE_OPEN_IN *)pBufIn, &hService))
+            return FALSE;
+        *(DWORD *)pBufOut = hService;
+        if (pdwActualOut != NULL) *pdwActualOut = sizeof(DWORD);
+        return TRUE;
+
+    case IOCTL_VCHIQ_SERVICE_CLOSE:
+        if (pBufIn == NULL || dwLenIn < sizeof(DWORD)) break;
+        return ServiceClose(o, *(const DWORD *)pBufIn);
+
+    case IOCTL_VCHIQ_MSG_SEND:
+        return MsgSend(o, pBufIn, dwLenIn);
+
+    case IOCTL_VCHIQ_MSG_RECV:
+        return MsgRecv(o, pBufIn, dwLenIn, pBufOut, dwLenOut, pdwActualOut);
+
+    case IOCTL_VCHIQ_MEM_ALLOC:
+        return MemAlloc(o, pBufIn, dwLenIn, pBufOut, dwLenOut, pdwActualOut);
+
+    case IOCTL_VCHIQ_MEM_FREE:
+        return MemFree(o, pBufIn, dwLenIn);
+
+    default:
+        SetLastError(ERROR_NOT_SUPPORTED);
+        return FALSE;
+    }
+
+    SetLastError(ERROR_INVALID_PARAMETER);
+    return FALSE;
+}

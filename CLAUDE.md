@@ -585,6 +585,18 @@ ARM1176.
   modification; the repo keeps the stock file). SMEM client version 2 acknowledged (release
   callbacks), import of `0xC0000000|pa` accepted (vc handle `0xc0000002`), RELEASED 1 ms after FREE.
   `VC_MEM_REQUEST` (the VideoCore asking us for memory) is logged and refused (address 0) so far.
+  **H3 verified 2026-11-29:** user-mode interface `VCQ1:` (`src\INC\vchiqapi.h`, `vchiquser.c`: service
+  open/close, message send/receive via per-service queues, MEM_ALLOC/FREE = contiguous uncached block
+  mapped into the caller with `VirtualAllocCopyEx` and imported via SMEM, freed only after RELEASED;
+  handle close = services first, then memory). MMAL client `src\Common\vcmmal` (`vcmmal.lib`,
+  `src\INC\vcmmal.h`; wire structs `src\INC\mmalwire.h` from userland, struct typedefs end in `_MSG`
+  because the message-id macros have the bare names). Traps: the port-info reply's `found` field is
+  never set by the firmware (Linux: "unused"), check `status` only. `vdectest.exe` (`BSP_VDECTEST`)
+  probe: `ril.video_decode` = 1 input, 1 output, 1 clock port; input recommends 20 x 80 KB buffers;
+  input encodings MP4V H264 MVC MJPG WVC1 H263 MP2V VP6 VP7 VP8 SPRK THEO (plus 3 zero entries); H.264,
+  MPEG-4, H.263, MPEG-2, WVC1 and WMV3 formats all accepted at commit (WMV3 is not in the list:
+  real decoding decides); 1920x1080 output = I420 1920x1088, one buffer of 3133440 bytes min/rec,
+  the same layout as vc4disp's overlay (pitch 1920, U at pitch*1088).
   Code: `src\drivers\vchiq` (catalog item `BSP_VCHIQ`; FreeBSD core +
   `vchiq_cecompat.h` OS layer + `vchiq_ce.c` platform + `vchiqdrv.c`), OAL `SYSINTR_VCHIQ` = 21 (ARM
   doorbell 0, basic IRQ bit 2, `intr.c`). `VCHIQ_ENABLE_DEBUG` must stay 1: it sizes `debug[]` inside the
