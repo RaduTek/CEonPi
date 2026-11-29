@@ -84,7 +84,7 @@ static DDHAL_DDSURFACECALLBACKS g_ddSurfaceCallbacks = {
     HalFlip,                    // Flip (vc4ddovl.cpp)
     HalLock,                    // Lock
     DDGPEUnlock,                // Unlock
-    DDGPESetColorKey,           // SetColorKey
+    HalSetColorKey,             // SetColorKey (vc4ddovl.cpp)
     HalGetBltStatus,            // GetBltStatus
     HalGetFlipStatus,           // GetFlipStatus (vc4ddovl.cpp)
     HalUpdateOverlay,           // UpdateOverlay (vc4ddovl.cpp)
@@ -323,12 +323,17 @@ EXTERN_C void buildDDHALInfo(LPDDHALINFO lpddhi, DWORD modeidx)
     lpddhi->ddCaps.dwAlphaCaps = 0;
 
     // Overlay (vc4ddovl.cpp): one HVS plane, YV12, flippable, hardware
-    // scaled; no colour key, no alignment rules
+    // scaled, no alignment rules; destination colour key through the cutout
+    // plane (vc4cutout.cpp) unless registry Cutout=0. CE 7's ddraw.h has no
+    // DDCKEYCAPS_DESTOVERLAY, so dwCKeyCaps stays 0.
     lpddhi->ddCaps.dwOverlayCaps =
         DDOVERLAYCAPS_OVERLAYSUPPORT |
         DDOVERLAYCAPS_FLIP |
         DDOVERLAYCAPS_FOURCC |
         0;
+    if (pGpe->CutoutEnabled()) {
+        lpddhi->ddCaps.dwOverlayCaps |= DDOVERLAYCAPS_CKEYDEST;
+    }
     lpddhi->ddCaps.dwMaxVisibleOverlays = 1;
     lpddhi->ddCaps.dwCurrVisibleOverlays = 0;
     lpddhi->ddCaps.dwAlignBoundarySrc = 0;
@@ -339,6 +344,7 @@ EXTERN_C void buildDDHALInfo(LPDDHALINFO lpddhi, DWORD modeidx)
     lpddhi->ddCaps.dwMaxOverlayStretch = VC4HAL_MAX_OVERLAY_STRETCH;
 
     RETAILMSG(1, (L"vc4disp: DirectDraw HAL: primary = framebuffer, video "
-        L"memory view 0x%08x (%u bytes), YV12 overlay\r\n", base, size
+        L"memory view 0x%08x (%u bytes), YV12 overlay%s\r\n", base, size,
+        pGpe->CutoutEnabled() ? L", destination colour key" : L""
     ));
 }

@@ -150,6 +150,7 @@ BOOL DisplayInit(LPCTSTR pszInstance, DWORD monitors)
     // Off by default until tested on hardware (gdibench AlphaC/AlphaP)
     settings.fDriverAlpha = ReadRegDword(hKey, VC4DISP_REG_DRIVERALPHA, 0) != 0;
     settings.dwBltProfileSec = ReadRegDword(hKey, VC4DISP_REG_BLTPROFILE, 0);
+    settings.fCutout = ReadRegDword(hKey, VC4DISP_REG_CUTOUT, 1) != 0;
     if (hKey != NULL) RegCloseKey(hKey);
 
     // Must be set before the first blit
@@ -302,6 +303,32 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_dwUiAlpha = 255;
     m_dwUiShown = 0;
     m_fUiPending = FALSE;
+    m_fCutEnabled = pSettings->fCutout;
+    m_fCutAllocFailed = FALSE;
+    m_pCutMem = NULL;
+    m_dwCutBus = 0;
+    m_cbCutMem = 0;
+    m_dwCutPitch = 0;
+    m_dwCutWidth = 0;
+    m_dwCutHeight = 0;
+    m_fOvlKeyed = FALSE;
+    m_fOvlKeyPrimary = FALSE;
+    m_dwOvlKey = 0;
+    m_fDdDestKeySet = FALSE;
+    m_dwDdDestKey = 0;
+    InitializeCriticalSection(&m_csCut);
+    m_fCutOn = FALSE;
+    memset(&m_rcCut, 0, sizeof(m_rcCut));
+    m_dwCutKey = 0;
+    m_nCutStatUpdates = 0;
+    m_dwCutStatPixels = 0;
+    m_dwCutStatUs = 0;
+    m_fCutWant = FALSE;
+    memset(&m_rcCutWant, 0, sizeof(m_rcCutWant));
+    m_fCutPlaneOn = FALSE;
+    memset(&m_rcCutPlane, 0, sizeof(m_rcCutPlane));
+    m_fCutPending = FALSE;
+    m_dwCutOffSeq = 0;
     m_fDmaEnabled = pSettings->fDmaBlt;
     m_fDmaReady = FALSE;
     m_fDmaCopy = pSettings->fDmaCopy;
@@ -349,6 +376,12 @@ Vc4GPE::~Vc4GPE()
     OverlayDestroy();
     UiDestroy();
     MboxDeinit();
+    // Cutout image: only if the plane never showed it or was taken off
+    // (otherwise left allocated, like an unconfirmed overlay hide)
+    if (m_pCutMem != NULL && !m_fCutPlaneOn) {
+        FreePhysMem(m_pCutMem);
+        m_pCutMem = NULL;
+    }
     if (m_pHwCursorBuf != NULL) {
         FreePhysMem(m_pHwCursorBuf);
         m_pHwCursorBuf = NULL;
@@ -364,6 +397,7 @@ Vc4GPE::~Vc4GPE()
     VidMemDeinit();
     ProfDeinit();
     DeleteCriticalSection(&m_csVidMem);
+    DeleteCriticalSection(&m_csCut);
     DeleteCriticalSection(&m_csMbox);
     DeleteCriticalSection(&m_csOvl);
 }
@@ -695,6 +729,10 @@ VOID Vc4GPE::FlushRect(const RECTL *pRect)
     LONG left, top, right, bottom, stride, bytesPerPixel;
     UCHAR *pStart, *pEnd;
     DWORD dwFlush;
+
+    // Every write to the primary surface ends here, so this is also where
+    // the cutout plane (vc4cutout.cpp) picks up desktop changes over video
+    CutoutDirty(pRect);
 
     if (!m_fCachedFb || m_pPrimarySurface == NULL) return;
 

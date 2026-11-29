@@ -534,6 +534,21 @@ ARM1176.
   numbers. Tests: `ovltest` phase 7 (video + UI plane, pulsing plane alpha) and `osdtest.exe`
   (`BSP_OSDTEST`, fake media OSD over the desktop until its control window closes): both correct;
   with TCPMP playing through the DirectDraw overlay the OSD stays above the video and the desktop.
+- **Cutout plane / DirectDraw destination colour key verified (2026-11-29, Pi 1 Model B, 720p,
+  16 bpp, TCPMP windowed): menus and windows over the video show correctly.** `vc4cutout.cpp`:
+  plane 3 at fb+2, ARGB, a **screen-sized** image (pixel = screen pixel; the plane crops the
+  video's clipped dst rect 1:1), desktop pixels converted 565/x888 -> `key ? 0 : 0xFF000000|RGB`,
+  kept current from `FlushRect` (every primary write). `HalSetColorKey` takes
+  `DDCKEY_DESTOVERLAY` (`DDGPESetColorKey` rejects it); caps `DDOVERLAYCAPS_CKEYDEST` (CE 7 has no
+  `DDCKEYCAPS_DESTOVERLAY`). The CE 7 runtime **does** fill the primary's `ddckCKDestOverlay`
+  (log: key 0x2004 from both). Registry `Cutout` (default 1). **Firmware trap (verified): only
+  one "Set plane" tag per mailbox message works** - a cutout tag after the video tag in the same
+  message never showed; Linux fkms also sends one per call. The mailbox thread now sends
+  video, cutout and UI updates as separate messages. Conversion cost: 75-185 ns/pixel with an
+  uncached cutout buffer, still ~100-240 ns/pixel with it cached + row clean (statistics line
+  `cutout: 256 desktop updates, ...`, Debug image), so caching did not measurably help; a slight
+  lag the user felt was gone in the same test (per-tag logging was removed at the same time).
+  Unexplored: the Debug build's unoptimized loop, two pixels per read.
 - **Future goal (user, 2026-11-23): VCHIQ.** The real video acceleration path: HVS YUV planes
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would

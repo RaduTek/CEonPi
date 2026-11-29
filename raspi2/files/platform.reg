@@ -97,6 +97,12 @@ IF BSP_VC4DISP
 ; one YUV image on a hardware plane above the desktop, scaled and colour-
 ; converted by the VideoCore (ovltest.exe); 0 = off.
     "Overlay"=dword:1
+; Cutout: 1 = destination colour key for the DirectDraw video overlay
+; (DDOVERLAYCAPS_CKEYDEST, vc4cutout.cpp): an ARGB plane above the video holds
+; the desktop over the video area, transparent where the key colour is, so
+; menus and windows over the video stay visible (TCPMP in a window). Costs a
+; screen-sized buffer (8 MB at 1080p) while keyed video plays; 0 = off.
+    "Cutout"=dword:1
 ; VideoMemoryMB: off-screen video memory heap for DirectDraw surfaces in MB
 ; (vc4vidmem.cpp). The CE 7 window compositor (pulled in by the Video Player
 ; and Photo Viewer catalog items) asks for one such surface per window and

@@ -92,6 +92,10 @@
 // (default) = off
 #define VC4DISP_REG_BLTPROFILE      L"BltProfile"
 
+// DWORD: 1 (default) destination colour key for the video overlay through
+// the cutout plane (vc4cutout.cpp; DirectDraw DDOVERLAYCAPS_CKEYDEST), 0 off
+#define VC4DISP_REG_CUTOUT          L"Cutout"
+
 // Driver settings, read from the registry by DisplayInit
 typedef struct {
     BOOL  fCachedFb;
@@ -110,6 +114,7 @@ typedef struct {
     DWORD dwVideoMemoryMB;
     BOOL  fDriverAlpha;
     DWORD dwBltProfileSec;
+    BOOL  fCutout;
 } VC4DISP_SETTINGS;
 
 // Blit profiler (vc4prof.cpp): one table entry per kind of blit
@@ -205,15 +210,21 @@ public:
     VOID VidMemFree(SurfaceHeap *pNode);
     DWORD VidMemConfiguredBytes() { return m_cbVidMemCfg; }
 
-    // vc4ddovl.cpp: DirectDraw overlay on the HVS plane (the escape's engine)
+    // vc4ddovl.cpp: DirectDraw overlay on the HVS plane (the escape's engine).
+    // fKey: destination colour key dwKey (screen pixel format) through the
+    // cutout plane; fKeyPrimary: the key is the primary's (DDOVER_KEYDEST),
+    // so a later SetColorKey on the primary changes it (DdSetDestKey)
     HRESULT DdOverlayShow(Vc4OvlSurf *pSurf, const RECT *prcSrc,
-        const RECT *prcDst);
+        const RECT *prcDst, BOOL fKey, BOOL fKeyPrimary, DWORD dwKey);
     HRESULT DdOverlayUpdate(Vc4OvlSurf *pSurf, const RECT *prcSrc,
-        const RECT *prcDst);
+        const RECT *prcDst, BOOL fKey, BOOL fKeyPrimary, DWORD dwKey);
     HRESULT DdOverlayHide();
     HRESULT DdOverlayFlip(Vc4OvlSurf *pTarget);
     HRESULT DdOverlayMove(LONG x, LONG y);
     BOOL DdOverlaySurfaceGone(Vc4OvlSurf *pSurf);
+    VOID DdSetDestKey(DWORD dwKey);
+    BOOL DdGetDestKey(DWORD *pdwKey);
+    BOOL CutoutEnabled() { return m_fCutEnabled; }
     virtual SCODE Line(GPELineParms*, EGPEPhase);
     virtual SCODE BltPrepare(GPEBltParms*);
     virtual SCODE BltComplete(GPEBltParms*);
@@ -371,6 +382,40 @@ private:
     DWORD  m_dwUiShown;             // buffer on screen (last queued)
     BOOL   m_fUiPending;            // UI plane state waits for the thread
 
+    // Cutout plane (vc4cutout.cpp): an ARGB copy of the desktop over the
+    // video overlay's destination, transparent where the desktop has the
+    // colour key. Three lock domains: m_csOvl (overlay callers: the wanted
+    // key state), m_csCut (conversion passes: the buffer contents and the
+    // rectangle kept converted, also taken by FlushRect), m_csMbox (the
+    // plane state the mailbox thread sends). Order m_csOvl, m_csCut,
+    // m_csMbox; the mailbox thread never takes m_csCut.
+    BOOL   m_fCutEnabled;           // registry Cutout
+    BOOL   m_fCutAllocFailed;       // logged once
+    DWORD* m_pCutMem;               // screen-sized ARGB image, uncached
+    DWORD  m_dwCutBus;
+    DWORD  m_cbCutMem;
+    DWORD  m_dwCutPitch;            // bytes
+    DWORD  m_dwCutWidth;            // image size (the screen's)
+    DWORD  m_dwCutHeight;
+    BOOL   m_fOvlKeyed;             // m_csOvl: the overlay wants the key
+    BOOL   m_fOvlKeyPrimary;        // ... and it is the primary's key
+    DWORD  m_dwOvlKey;
+    BOOL   m_fDdDestKeySet;         // m_csOvl: SetColorKey(DESTOVERLAY) seen
+    DWORD  m_dwDdDestKey;
+    CRITICAL_SECTION m_csCut;
+    volatile BOOL m_fCutOn;         // m_csCut: m_rcCut is kept converted
+    RECT   m_rcCut;
+    DWORD  m_dwCutKey;
+    DWORD  m_nCutStatUpdates;       // m_csCut: CutoutDirty statistics
+    DWORD  m_dwCutStatPixels;
+    DWORD  m_dwCutStatUs;
+    BOOL   m_fCutWant;              // m_csOvl: plane wanted at m_rcCutWant
+    RECT   m_rcCutWant;
+    BOOL   m_fCutPlaneOn;           // m_csMbox: queued plane state
+    RECT   m_rcCutPlane;
+    BOOL   m_fCutPending;           // cutout plane state waits for the thread
+    DWORD  m_dwCutOffSeq;           // message that took the plane off
+
     // DMA blits (vc4dma.cpp): ready once DmaInit has set up the channel
     BOOL   m_fDmaEnabled;
     BOOL   m_fDmaReady;
@@ -486,6 +531,17 @@ private:
     DWORD UiQueueLocked();
     DWORD UiBuildTag(DWORD *pTag);
     VOID UiFillInfo(VC4OVL_INFO *pInfo, DWORD dwCaller);
+
+    // vc4cutout.cpp
+    VOID CutoutPrepare(BOOL fKey, BOOL fKeyPrimary, DWORD dwKey,
+        const RECT *prcDst);
+    VOID CutoutQueueLocked(DWORD dwSeq);
+    DWORD CutoutBuildTag(DWORD *pTag);
+    VOID CutoutReleaseIdle();
+    VOID CutoutDirty(const RECTL *pRect);
+    BOOL CutoutAlloc();
+    VOID CutoutConvert(const RECT *prc);
+    VOID CutoutConvertNew(const RECT *prcNew, const RECT *prcOld);
     VOID OverlayProbeStart();
     VOID OverlayProbe();
     VOID OverlayArgbProbe();

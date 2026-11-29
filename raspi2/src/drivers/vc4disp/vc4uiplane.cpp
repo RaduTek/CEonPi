@@ -13,7 +13,7 @@
 // and smooth scaling. The firmware framebuffer cannot show anything below
 // it (fb alpha probe), so this plane sits above the video:
 //
-//   framebuffer (-127) < video overlay (fb+1) < cutout (fb+2, reserved)
+//   framebuffer (-127) < video overlay (fb+1) < cutout (fb+2, vc4cutout.cpp)
 //   < UI plane (fb+3) < hardware cursor
 //
 // Buffers: one physically contiguous block, CACHED in the driver and in

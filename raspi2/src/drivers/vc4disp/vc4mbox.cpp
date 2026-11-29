@@ -8,7 +8,7 @@
 // callers: the newest hardware cursor state (vc4cursor.cpp) and the newest
 // overlay plane state (vc4overlay.cpp). Callers store the state under
 // m_csMbox and wake the thread, which builds one property message holding
-// a "Set cursor state" tag, a "Set plane" tag or both, posts it through the
+// a "Set cursor state" tag, at most one "Set plane" tag, posts it through the
 // OAL's asynchronous mailbox IOCTL from its own uncached buffer and polls
 // for the reply with Sleep(1) in between, leaving the CPU to other threads.
 // The OAL can track only one pending asynchronous message, hence one thread
@@ -265,8 +265,7 @@ DWORD WINAPI Vc4GPE::MboxThreadProc(LPVOID pContext)
 VOID Vc4GPE::MboxThread()
 {
     DWORD *pMsg = m_pMboxMsg;
-    DWORD dwWait, dwNow, dwSince, nWords, iCursor, dwSeq, dwStart, dwUs, nMoves;
-    BOOL fCursor, fPlane, fVisible, fOk;
+    DWORD dwWait, dwNow, dwSince, nWords, iCursor, dwSeq, dwStart, dwUs, nMoves;    BOOL fCursor, fPlane, fVisible, fOk;
     int x, y;
 
     while (!m_fMboxExit) {
@@ -299,20 +298,32 @@ VOID Vc4GPE::MboxThread()
             iCursor = nWords;
             nWords += HwBuildCursorTag(&pMsg[nWords], fVisible, x, y);
         }
+        // At most ONE "Set plane" tag per message: Linux fkms always sends
+        // one per call. Verified 2026-11-29 (Pi 1 B): a cutout tag after the
+        // video tag in the same message never showed; in its own message it
+        // does. Others stay pending for the next turn of the loop, in this
+        // order: video overlay,
+        // cutout plane (vc4cutout.cpp), UI plane (vc4uiplane.cpp; its
+        // buffers are cached, the whole-cache clean below writes them back
+        // before the firmware sees the message).
         if (m_fOvlPending) {
             fPlane = TRUE;
             m_fOvlPending = FALSE;
-            dwSeq = m_dwOvlSeqQueued;
             nWords += OverlayBuildTag(&pMsg[nWords]);
-        }
-        if (m_fUiPending) {
-            // UI plane (vc4uiplane.cpp); same sequence numbers. Its buffers
-            // are cached: the whole-cache clean below writes them back
-            // before the firmware sees the message.
+        } else if (m_fCutPending) {
+            fPlane = TRUE;
+            m_fCutPending = FALSE;
+            nWords += CutoutBuildTag(&pMsg[nWords]);
+        } else if (m_fUiPending) {
             fPlane = TRUE;
             m_fUiPending = FALSE;
-            dwSeq = m_dwOvlSeqQueued;
             nWords += UiBuildTag(&pMsg[nWords]);
+        }
+        // The sequence number is done only once every plane update queued
+        // up to it has been sent (a hide frees memory once it is done)
+        if (fPlane) {
+            dwSeq = (m_fOvlPending || m_fCutPending || m_fUiPending) ?
+                m_dwOvlSeqDone : m_dwOvlSeqQueued;
         }
         LeaveCriticalSection(&m_csMbox);
 
