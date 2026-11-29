@@ -517,6 +517,12 @@ ARM1176.
   (8-bit exact). gdibench kpix/s generic -> driver: Invert 2007 -> 15564, Up565 1505 -> 12204, Up24
   2051 -> 17072, Transp 1629 -> 14246, AlphaC 955 -> 6694, AlphaP 843 -> 4230; Fill 45711, Scroll
   43398, Upload 29705, Readback 27576, Up32 29803; Stretch still generic (1578).
+- **The firmware framebuffer never shows a plane below it (2026-11-29, verified, fb alpha probe
+  `OverlayProbe`=3 on the 32 bpp desktop):** a YUV plane at layer fb-1 (-128) stayed hidden under
+  every pixel, whatever the top byte, with the framebuffer allocated in alpha mode 2 or 0 and with
+  modes 2/0 set at run time (both stored and read back; mode 1 is refused, answer 0). So anything
+  that must appear over video goes on HVS planes **above** the video plane (plan: an app-owned
+  ARGB UI plane, then a driver "cutout" plane for colour-keyed windows). The OAL keeps alpha mode 2.
 - **Future goal (user, 2026-11-23): VCHIQ.** The real video acceleration path: HVS YUV planes
   (hardware scaling and colour conversion through dispmanx) and hardware decode (MMAL/OpenMAX) are
   only reachable through the firmware's VCHIQ interface, not the mailbox. A DirectDraw overlay would

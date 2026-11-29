@@ -334,6 +334,12 @@ void GetBootDisplaySize(BOOL fVirtualMem, int *pnWidth, int *pnHeight)
 #define VIDPROP_TAG_ALLOCATE		0x00040001
 #define VIDPROP_TAG_GET_PITCH		0x00040008
 #define VIDPROP_PIXEL_ORDER_RGB		0		// "BGR" in the firmware docs, see above
+// Alpha mode: 0 = alpha enabled with 0 = opaque (docs), 1 = reversed
+// (refused when set at run time), 2 = ignored. vc4disp's fb alpha probe
+// (2026-11-29, Pi 1 Model B) found no visible difference between 0 and 2,
+// whether allocated with them or switched at run time: a plane below the
+// framebuffer never showed through any pixel. So the legacy framebuffer
+// cannot reveal a video plane under it; 2 is kept.
 #define VIDPROP_ALPHA_IGNORED		2
 #define VIDPROP_ALLOC_WORDS			34
 

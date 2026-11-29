@@ -69,9 +69,11 @@
 // Firmware framebuffer property tags read back at a 32 bpp SetMode
 #define VC4_TAG_GET_PIXEL_ORDER     0x00040006
 #define VC4_TAG_GET_ALPHA_MODE      0x00040007
+#define VC4_TAG_SET_ALPHA_MODE      0x00048007
 
 // DWORD: HVS plane probe (vc4overlay.cpp) after the first SetMode:
-// 1 = YUV plane probe (V0), 2 = ARGB plane alpha probe, 0 (default) none
+// 1 = YUV plane probe (V0), 2 = ARGB plane alpha probe, 3 = framebuffer
+// alpha probe (32 bpp desktop), 0 (default) none
 #define VC4DISP_REG_OVERLAYPROBE    L"OverlayProbe"
 
 // DWORD: 1 (default) answer the video overlay escape (vc4ovl.h), 0 do not
@@ -456,6 +458,8 @@ private:
     VOID OverlayProbeStart();
     VOID OverlayProbe();
     VOID OverlayArgbProbe();
+    VOID OverlayFbAlphaProbe();
+    VOID FbProbePatches(int x0, int y0, int w, int h);
     static DWORD WINAPI OverlayProbeThreadProc(LPVOID pContext);
 };
 
