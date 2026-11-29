@@ -410,6 +410,12 @@ IF BSP_VCHIQ
    ; VCHIQ core log level: 3 error, 4 warning, 6 info, 7 trace. KITL costs
    ; about 30 ms per line, so keep it at 4 unless debugging.
    "LogLevel"=dword:4
+   ; Shared memory protocol announced to the firmware: 2 = it reports when it
+   ; has stopped using imported memory (and may ask us for memory); 0 = none.
+   "SmemClientVersion"=dword:2
+   ; 1 = at load, log firmware answers (version, memory split, enabled
+   ; codecs) and import/free a 64 KB test block (hardware decode bring-up).
+   "Probe"=dword:1
 ENDIF BSP_VCHIQ
 
 ; USB Ethernet - SMSC LAN9512/LAN9514 (src\drivers\smsc95xx), the on-board

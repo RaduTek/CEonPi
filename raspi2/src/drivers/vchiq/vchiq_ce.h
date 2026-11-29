@@ -51,6 +51,9 @@ BOOL VchiqCeConnect(void);
 DWORD VchiqCeDoorbellCount(void);
 int   VchiqCeRemoteVersion(void);
 
+// The driver's own VCHIQ instance (after VchiqCeConnect succeeded)
+struct vchiq_instance_struct *VchiqCeInstance(void);
+
 #ifdef __cplusplus
 }
 #endif

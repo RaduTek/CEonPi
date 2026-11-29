@@ -150,8 +150,8 @@ int vchiq_ce_snprintf(char *buf, size_t size, const char *fmt, ...)
 
 void vchiq_ce_log(const char *fmt, ...)
 {
-    char buf[256];
-    WCHAR wbuf[256];
+    char buf[512];
+    WCHAR wbuf[512];
     va_list args;
     int n, i;
 
@@ -761,6 +761,11 @@ BOOL VchiqCeConnect(void)
 DWORD VchiqCeDoorbellCount(void)
 {
     return (DWORD)g_nDoorbells;
+}
+
+VCHIQ_INSTANCE_T VchiqCeInstance(void)
+{
+    return g_driverInstance;
 }
 
 int VchiqCeRemoteVersion(void)

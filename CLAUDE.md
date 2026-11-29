@@ -577,6 +577,14 @@ ARM1176.
   `raspberrypi\{linux,userland}`, `ffmpeg`, `fdk-aac`).
   **H1 verified 2026-11-29 (Pi 1 Model B):** slots at bus `0x4xxxxxxx` (BusOffset `0x40000000` works),
   `VCHIQ_INIT` answer 0, VideoCore side initialised at once, CONNECT done with 1 doorbell (VCHIQ v8).
+  **H2 verified 2026-11-29 (Pi 1 Model B, firmware Nov 2 2026 `13c4219f`):** `vcgencmd.c` ('GCMD' v1:
+  command text + NUL in, int32 error + text out) and `vcsm.c` ('SMEM' v1, our own code from the vc-sm-cma
+  protocol) open at load; registry `Probe`=1 logs: `arm=192M`, `gpu=64M`, H264/MPG4/H263 enabled.
+  MPG2/WVC1 are disabled in the stock firmware; the user enables them with a local 1-byte `start.elf`
+  patch that must never be committed (`LICENCE.broadcom` allows redistribution only without
+  modification; the repo keeps the stock file). SMEM client version 2 acknowledged (release
+  callbacks), import of `0xC0000000|pa` accepted (vc handle `0xc0000002`), RELEASED 1 ms after FREE.
+  `VC_MEM_REQUEST` (the VideoCore asking us for memory) is logged and refused (address 0) so far.
   Code: `src\drivers\vchiq` (catalog item `BSP_VCHIQ`; FreeBSD core +
   `vchiq_cecompat.h` OS layer + `vchiq_ce.c` platform + `vchiqdrv.c`), OAL `SYSINTR_VCHIQ` = 21 (ARM
   doorbell 0, basic IRQ bit 2, `intr.c`). `VCHIQ_ENABLE_DEBUG` must stay 1: it sizes `debug[]` inside the
