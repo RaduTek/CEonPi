@@ -631,6 +631,11 @@ ARM1176.
   else the stream header (H.264 SPS VUI, MPEG-2 sequence header DAR, MPEG-4 VOL, VC-1 sequence
   header; `vidinfo.cpp`), else MP4 `tkhd`; verified on DVD 16:9 (64:45, 32:27) and a `pasp`
   4995:4264 H.264 file. 1080i MPEG-2 reports interlace mode 3 and is shown without deinterlacing.
+  **WMV3 (VC-1 Simple/Main, `.wmv`) does not decode (2026-11-30):** fed from RCV files (encoding
+  `WMV3`, 4-byte STRUCT_C as input extradata, as userland `rcv_reader.c` + `mmalplay`), the input
+  port refused its buffer commit with `EINVAL` on three files; WMV3 is not in the decoder's
+  input-encoding list either (the probe's format-only commit is accepted, but that proves nothing).
+  The RCV reader was removed again; hardware VC-1 means WVC1 (Advanced profile) only.
   Other observed traps (2026-11-29, zero copy, 64 MB GPU memory): FFmpeg's
   `MMAL_PARAMETER_EXTRA_BUFFERS`=10 on the output port made a 1080p decode fail at once with a flood of
   `ENOSPC` error events, after which the MMAL worker stopped answering (reboot); FFmpeg's input
