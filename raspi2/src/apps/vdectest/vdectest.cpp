@@ -31,6 +31,19 @@
 //                decoder's number + 10, as FFmpeg)
 // Esc stops. Statistics every 5 s in the debug output.
 //
+// Milestone H6 (robustness) options:
+//   -loop N      play N times in all, flushing the decoder and starting
+//                again at the end (0 = until Esc)
+//   -seek S      seek test (MP4): every S seconds jump to another key frame
+//                (spread over the file, forwards and backwards)
+//   -flushdisable  restart by disabling/enabling the ports instead of
+//                PORT_ACTION_FLUSH
+//   -hold        keep the last frame on screen until Esc
+//   -runs N      the whole playback N times (decoder, memory and VCQ1:
+//                handle set up and torn down each time). Esc ends the series.
+// A memory report (vcmem.cpp) is logged before the first and after every
+// run: a leak shows as numbers that keep moving.
+//
 // Optional image component: set BSP_VDECTEST=1 (catalog item "Hardware
 // video decode test (vdectest.exe)"). Needs vchiq.dll (BSP_VCHIQ=1).
 //
@@ -45,6 +58,7 @@
 #define PROBE_MEM_BYTES     (1024 * 1024)
 #define PROBE_WIDTH         1920
 #define PROBE_HEIGHT        1080
+#define RUN_SETTLE_MS       1000    // after a run: the VideoCore's RELEASED arrive
 
 static int g_nErrors;
 
@@ -269,7 +283,7 @@ static void Usage(void)
 {
     Log("vdectest: usage: vdectest [-probe]");
     Log("vdectest:        vdectest [-nodisplay] [-avc] [-fps N] [-t SECONDS] "
-        "[-inbufs N] [-outbufs N] FILE");
+        "[-inbufs N] [-outbufs N] [-loop N] [-seek S] [-flushdisable] [-hold] [-runs N] FILE");
     Log("vdectest: FILE: .mp4/.mov/.m4v-in-MP4 (H.264, MPEG-4, H.263), or an elementary "
         "stream: .h264 .264 .m4v .263 .m2v .mpv .vc1");
 }
@@ -282,7 +296,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
     int argc, i;
     PLAY_OPTIONS opt;
     char szError[160];
-    BOOL fProbe = FALSE;
+    BOOL fProbe = FALSE, fOk;
+    DWORD nRuns = 1, r;
+    char szWhen[32];
 
     (void)hInstance;
     (void)hPrevInstance;
@@ -311,6 +327,18 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
             opt.nInBufs = (DWORD)_wtoi(argv[++i]);
         } else if (!_wcsicmp(argv[i], L"-outbufs") && i + 1 < argc) {
             opt.nOutBufs = (DWORD)_wtoi(argv[++i]);
+        } else if (!_wcsicmp(argv[i], L"-loop") && i + 1 < argc) {
+            opt.fLoop = TRUE;
+            opt.nLoops = (DWORD)_wtoi(argv[++i]);
+        } else if (!_wcsicmp(argv[i], L"-seek") && i + 1 < argc) {
+            opt.dwSeekSec = (DWORD)_wtoi(argv[++i]);
+        } else if (!_wcsicmp(argv[i], L"-flushdisable")) {
+            opt.fFlushDisable = TRUE;
+        } else if (!_wcsicmp(argv[i], L"-hold")) {
+            opt.fHold = TRUE;
+        } else if (!_wcsicmp(argv[i], L"-runs") && i + 1 < argc) {
+            nRuns = (DWORD)_wtoi(argv[++i]);
+            if (nRuns < 1) nRuns = 1;
         } else if (argv[i][0] == L'-') {
             Usage();
             return 2;
@@ -322,12 +350,26 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
     if (opt.nInBufs < 2) opt.nInBufs = 2;
 
     if (opt.pszFile != NULL && !fProbe) {
-        Log("vdectest: playing %S", opt.pszFile);
-        if (!PlayFile(&opt, szError, sizeof(szError))) {
-            Log("vdectest: FAILED: %s", szError);
+        MemReport("before");
+        fOk = TRUE;
+        for (r = 1; r <= nRuns && fOk; r++) {
+            if (nRuns > 1) {
+                Log("vdectest: run %u of %u: playing %S", r, nRuns, opt.pszFile);
+            } else {
+                Log("vdectest: playing %S", opt.pszFile);
+            }
+            fOk = PlayFile(&opt, szError, sizeof(szError));
+            if (!fOk) Log("vdectest: FAILED: %s", szError);
+            Sleep(RUN_SETTLE_MS);
+            _snprintf(szWhen, sizeof(szWhen) - 1, "after run %u", r);
+            szWhen[sizeof(szWhen) - 1] = '\0';
+            MemReport(szWhen);
+            if (PlayStoppedByUser()) break;
+        }
+        if (!fOk) {
             for (i = 0; szError[i] != '\0' && i < 159; i++) wszError[i] = (WCHAR)(BYTE)szError[i];
             wszError[i] = L'\0';
-            wsprintf(msg, L"Playback failed:\r\n%s", wszError);
+            wsprintf(msg, L"Playback failed (run %u):\r\n%s", r - 1, wszError);
             MessageBox(NULL, msg, L"vdectest", MB_OK | MB_ICONWARNING);
             return 1;
         }

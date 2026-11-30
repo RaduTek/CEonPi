@@ -76,6 +76,9 @@ static CRITICAL_SECTION g_csFreeing;
 static VCQ_MEM *g_freeing;
 static volatile LONG g_nextMemId = 0x100;   // below: the driver's own probes
 
+// MEM_STATS: user blocks from a successful MEM_ALLOC until RELEASED
+static volatile LONG g_nBlocks, g_cbBlocks, g_nAllocs, g_nReleased;
+
 
 //------------------------------------------------------------------------------
 // Services
@@ -383,7 +386,14 @@ static void OnReleased(DWORD dwKernelId)
         }
     }
     LeaveCriticalSection(&g_csFreeing);
-    if (b != NULL) FreeMemNow(b);
+    if (b == NULL) {
+        vchiq_ce_log("user: RELEASED for unknown kernel id 0x%x", dwKernelId);
+    } else {
+        InterlockedDecrement(&g_nBlocks);
+        InterlockedExchangeAdd(&g_cbBlocks, -(LONG)b->cb);
+        InterlockedIncrement(&g_nReleased);
+        FreeMemNow(b);
+    }
 }
 
 static void UnmapUser(VCQ_MEM *b)
@@ -404,17 +414,21 @@ static void UnmapUser(VCQ_MEM *b)
     b->pUser = NULL;
 }
 
-// Unmaps the block and hands it to the VideoCore for release
+// Unmaps the block and hands it to the VideoCore for release.
+//
+// The block goes on the RELEASED list BEFORE the FREE is sent: the RELEASED
+// can arrive on the slot handler thread within a millisecond, before
+// VcsmFree returns, and then found nothing, so the block was never freed
+// (2026-11-30: 1-4 blocks of 768 KB / 3 MB lost per vdectest run).
 static void ReleaseMem(VCQ_MEM *b)
 {
+    VCQ_MEM **pp;
+    DWORD dwVcHandle, cb;
+
     UnmapUser(b);
 
-    if (!VcsmFree(b->dwVcHandle)) {
-        vchiq_ce_log("user: FREE of vc handle 0x%08x failed; %u bytes left allocated",
-            b->dwVcHandle, b->cb);
-        return;
-    }
     if (!VcsmReleaseCallbacks(0)) {
+        VcsmFree(b->dwVcHandle);
         vchiq_ce_log("user: no release callbacks; %u bytes at pa 0x%08x left allocated",
             b->cb, b->pa);
         return;
@@ -423,6 +437,23 @@ static void ReleaseMem(VCQ_MEM *b)
     b->next = g_freeing;
     g_freeing = b;
     LeaveCriticalSection(&g_csFreeing);
+
+    dwVcHandle = b->dwVcHandle;
+    cb = b->cb;
+    if (!VcsmFree(dwVcHandle)) {
+        // The FREE was not sent, so no RELEASED can have taken the block:
+        // off the list again, and it stays allocated
+        EnterCriticalSection(&g_csFreeing);
+        for (pp = &g_freeing; *pp != NULL; pp = &(*pp)->next) {
+            if (*pp == b) {
+                *pp = b->next;
+                break;
+            }
+        }
+        LeaveCriticalSection(&g_csFreeing);
+        vchiq_ce_log("user: FREE of vc handle 0x%08x failed; %u bytes left allocated",
+            dwVcHandle, cb);
+    }
 }
 
 static BOOL MemAlloc(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn, PBYTE pBufOut,
@@ -484,6 +515,9 @@ static BOOL MemAlloc(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn, PBYTE pBufOut,
     b->next = o->mem;
     o->mem = b;
     LeaveCriticalSection(&o->cs);
+    InterlockedIncrement(&g_nBlocks);
+    InterlockedExchangeAdd(&g_cbBlocks, (LONG)cb);
+    InterlockedIncrement(&g_nAllocs);
 
     pInfo->dwId = b->dwId;
     pInfo->pvUser = b->pUser;
@@ -519,6 +553,31 @@ static BOOL MemFree(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn)
         return FALSE;
     }
     ReleaseMem(b);
+    return TRUE;
+}
+
+static BOOL MemStats(PBYTE pBufOut, DWORD dwLenOut, PDWORD pdwActualOut)
+{
+    VCHIQ_MEM_STATS st;
+    VCQ_MEM *b;
+
+    if (pBufOut == NULL || dwLenOut < sizeof(st)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    memset(&st, 0, sizeof(st));
+    EnterCriticalSection(&g_csFreeing);
+    for (b = g_freeing; b != NULL; b = b->next) {
+        st.nReleasing++;
+        st.cbReleasing += b->cb;
+    }
+    LeaveCriticalSection(&g_csFreeing);
+    st.nBlocks = (DWORD)g_nBlocks;
+    st.cbBlocks = (DWORD)g_cbBlocks;
+    st.nAllocs = (DWORD)g_nAllocs;
+    st.nReleased = (DWORD)g_nReleased;
+    memcpy(pBufOut, &st, sizeof(st));
+    if (pdwActualOut != NULL) *pdwActualOut = sizeof(st);
     return TRUE;
 }
 
@@ -577,7 +636,8 @@ BOOL VcqUserClose(DWORD hOpen)
     }
     if (nServices > 0 || nMem > 0) {
         vchiq_ce_log("user: handle closed, %d services closed, %d memory blocks "
-            "released", nServices, nMem);
+            "released; all handles: %d blocks (%d KB) not yet released by the VideoCore",
+            nServices, nMem, g_nBlocks, g_cbBlocks / 1024);
     }
     DeleteCriticalSection(&o->cs);
     LocalFree(o);
@@ -622,6 +682,9 @@ BOOL VcqUserIoControl(DWORD hOpen, DWORD dwCode, PBYTE pBufIn, DWORD dwLenIn,
 
     case IOCTL_VCHIQ_MEM_FREE:
         return MemFree(o, pBufIn, dwLenIn);
+
+    case IOCTL_VCHIQ_MEM_STATS:
+        return MemStats(pBufOut, dwLenOut, pdwActualOut);
 
     default:
         SetLastError(ERROR_NOT_SUPPORTED);

@@ -636,6 +636,19 @@ ARM1176.
   port refused its buffer commit with `EINVAL` on three files; WMV3 is not in the decoder's
   input-encoding list either (the probe's format-only commit is accepted, but that proves nothing).
   The RCV reader was removed again; hardware VC-1 means WVC1 (Advanced profile) only.
+  **H6 robustness (2026-11-30, Pi 1 Model B, verified):** `vdectest` options `-seek S` (MP4, flush and
+  jump to a key frame), `-loop N`, `-hold`, `-runs N`, `-flushdisable`; a memory line before/after
+  every run (`vcmem.cpp`: CE free, vchiq `IOCTL_VCHIQ_MEM_STATS`, VC `get_mem reloc/malloc` through a
+  second user-mode `GCMD` connection, which the firmware accepts). Seek: `PORT_ACTION_FLUSH` on input
+  then output returns every buffer in 3-5 ms, decoding resumes cleanly (11 seeks on 1080p H.264).
+  **vchiq leak fixed:** `ReleaseMem` sent the SMEM FREE before putting the block on the RELEASED list;
+  the RELEASED often arrived first and matched nothing, losing 1-4 buffers (768 KB / 3 MB) per run.
+  The block now goes on the list first; 483 allocs / 483 released over 23 runs, CE free steady.
+  **Elementary streams are read 64 KB at a time:** 768 KB reads from a USB stick stalled the display
+  loop (~12 dropped frames per 15 s on MPEG-2/VC-1); now 0. **EOS:** the decoder answers the EOS for
+  H.264 but not for VC-1 (nor MPEG-4 Part 2, which kept its last 4 frames), even sent Linux-style
+  (no memory, pts 0) after the codec's end-of-sequence code; `vdectest` takes a 5 s silence as the
+  end. Containers other than MP4 (ASF, AVI, MKV, PS, TS) are refused with a message.
   Other observed traps (2026-11-29, zero copy, 64 MB GPU memory): FFmpeg's
   `MMAL_PARAMETER_EXTRA_BUFFERS`=10 on the output port made a 1080p decode fail at once with a flood of
   `ENOSPC` error events, after which the MMAL worker stopped answering (reboot); FFmpeg's input

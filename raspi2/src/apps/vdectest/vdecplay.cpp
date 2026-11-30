@@ -41,6 +41,15 @@
 // Every 5 s one statistics line goes to the debug output (KITL lines cost
 // ~30 ms each, so never per frame).
 //
+// Restart (H6): seeking (-seek, MP4 only) and looping (-loop) flush the
+// decoder with PORT_ACTION_FLUSH on the input, then the output port, as
+// userland's mmal_vc_port_flush does for zero-copy ports (-flushdisable:
+// disable and enable the ports instead, FFmpeg mmaldec's flush). Every
+// buffer comes back; decoded frames that come back while flushing are
+// dropped. Then the input starts again at a key frame (with the codec data
+// in front, as at the start) and the clock restarts at the next frame. The
+// frame on screen stays there until the next one replaces it.
+//
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
@@ -51,6 +60,9 @@
 
 #define MAX_IN_BUFS         20
 #define MAX_OUT_BUFS        16
+// Elementary streams are read in chunks of this size: reading a whole
+// 768 KB input buffer from a USB stick stalled the loop long enough to drop
+// ~12 frames per 15 s at 25 fps (MPEG-2, VC-1; 2026-11-30)
 #define ES_CHUNK_BYTES      (64 * 1024)
 #define RETIRE_MS           20          // one refresh at 50/60 Hz
 #define PREROLL_MS          100
@@ -85,6 +97,7 @@
 
 #define CTX_IN              0x49000000
 #define CTX_OUT             0x4F000000
+#define CTX_EOS             0x45000000
 #define CTX_KIND_MASK       0xFF000000
 #define CTX_INDEX_MASK      0x0000FFFF
 
@@ -120,6 +133,7 @@ typedef struct {
     DWORD cbScratch;
     DWORD nextSample;
     BOOL fConfigSent, fInputDone, fEosSent;
+    BOOL fEndCodeSent;          // end-of-sequence code before the EOS
     DWORD tEosSent;
 
     // Decoder
@@ -141,6 +155,7 @@ typedef struct {
     BYTE fmt[256];
     DWORD cbFmt;
     BOOL fEosReceived;
+    BOOL fFlushing;             // decoded frames coming back are dropped
     DWORD nDecoded, nCorrupt;
     DWORD tLastOutput;          // last decoded frame (or the start)
     DWORD nFramesFed;           // MP4 samples sent (not the config)
@@ -171,9 +186,17 @@ typedef struct {
     // Statistics
     DWORD nFed, nShown, nDropped, nLate, nFlipFail;
     DWORD tStart, tStats, idleStats, nDecodedStats, nShownStats, idleStart;
+
+    // Restarts (seek / loop)
+    DWORD nPasses;              // loop passes finished
+    DWORD nSeeks;
+    DWORD tNextSeek;
+    DWORD seekStep;
+    DWORD nRestartFail;         // buffers not returned by a flush
 } PLAYER;
 
 static PLAYER g_p;
+static BOOL g_fUserStop;
 
 //------------------------------------------------------------------------------
 // Overlay (vc4disp escape, vc4ovl.h)
@@ -308,6 +331,8 @@ static void OnBuffer(void *pv, const MMAL_WORKER_BUFFER_FROM_HOST_MSG *pMsg)
     EnterCriticalSection(&g_p.cs);
     if ((ctx & CTX_KIND_MASK) == CTX_IN && i < g_p.nIn) {
         g_p.inb[i].fBusy = FALSE;
+    } else if ((ctx & CTX_KIND_MASK) == CTX_EOS) {
+        // Our EOS header (no memory) is back
     } else if ((ctx & CTX_KIND_MASK) == CTX_OUT && i < g_p.nOut) {
         OUTBUF *b = &g_p.outb[i];
         b->state = OB_FREE;
@@ -318,6 +343,8 @@ static void OnBuffer(void *pv, const MMAL_WORKER_BUFFER_FROM_HOST_MSG *pMsg)
             memcpy(cmd, &h->cmd, 4);
             cmd[4] = '\0';
             Log("vdectest: event '%s' in an output buffer", cmd);
+        } else if (g_p.fFlushing) {
+            // Flushed (seek / loop): whatever it holds is dropped
         } else {
             if (h->flags & MMAL_BUFFER_HEADER_FLAG_EOS) g_p.fEosReceived = TRUE;
             if (h->length > 0) {
@@ -404,6 +431,21 @@ static BOOL SendInput(DWORD i, DWORD cbData, DWORD dwFlags, LONGLONG pts, LONGLO
         return FALSE;
     }
     return TRUE;
+}
+
+// End of the stream as Linux bcm2835-codec sends it: a header without
+// memory (data 0, size 0), flag EOS only, pts and dts 0. With one of our
+// input buffers attached and pts unknown, the decoder never answered the
+// EOS for MPEG-4 Part 2 and VC-1 (2026-11-30); H.264 did.
+static BOOL SendEos(void)
+{
+    MMAL_BUFFER_HEADER_T hdr;
+
+    memset(&hdr, 0, sizeof(hdr));
+    hdr.flags = MMAL_BUFFER_HEADER_FLAG_EOS;
+    hdr.pts = 0;
+    hdr.dts = 0;
+    return VcMmalBufferSend(g_p.pMmal, &g_p.in, &hdr, 0, CTX_EOS, TRUE) == MMAL_SUCCESS;
 }
 
 static BOOL SendOutput(DWORD i)
@@ -561,7 +603,8 @@ static void FeedInput(void)
         if (!g_p.fInputDone && !g_p.fMp4) {
             // Chunks are not frames: no FRAME_END
             cbRead = 0;
-            if (ReadFile(g_p.hEs, pDst, g_p.cbIn, &cbRead, NULL) && cbRead > 0) {
+            if (ReadFile(g_p.hEs, pDst, min(g_p.cbIn, ES_CHUNK_BYTES), &cbRead, NULL) &&
+                cbRead > 0) {
                 SendInput((DWORD)i, cbRead, 0, MMAL_TIME_UNKNOWN, MMAL_TIME_UNKNOWN);
                 g_p.nFed++;
                 continue;
@@ -569,9 +612,44 @@ static void FeedInput(void)
             g_p.fInputDone = TRUE;
         }
 
-        // End of the stream
-        SendInput((DWORD)i, 0, MMAL_BUFFER_HEADER_FLAG_EOS, MMAL_TIME_UNKNOWN,
-            MMAL_TIME_UNKNOWN);
+        // The codec's end-of-sequence code, so the decoder's parser knows
+        // the last frame is complete: MPEG-4 Part 2 and VC-1 kept their last
+        // frames and never answered the EOS without it (2026-11-30)
+        if (!g_p.fEndCodeSent) {
+            static const BYTE s_h264End[] = { 0, 0, 0, 1, 0x0B };    // end of stream NAL
+            static const BYTE s_mp4vEnd[] = { 0, 0, 1, 0xB1 };       // VOS end
+            static const BYTE s_mp2vEnd[] = { 0, 0, 1, 0xB7 };       // sequence end
+            static const BYTE s_vc1End[] = { 0, 0, 1, 0x0A };        // end of sequence
+            const BYTE *pEnd = NULL;
+            DWORD cbEnd = 0;
+
+            g_p.fEndCodeSent = TRUE;
+            if (g_p.dwEncoding == MMAL_ENCODING_H264 && (!g_p.fMp4 || g_p.fAnnexB)) {
+                pEnd = s_h264End;
+                cbEnd = sizeof(s_h264End);
+            } else if (g_p.dwEncoding == MMAL_ENCODING_MP4V) {
+                pEnd = s_mp4vEnd;
+                cbEnd = sizeof(s_mp4vEnd);
+            } else if (g_p.dwEncoding == MMAL_ENCODING_MP2V) {
+                pEnd = s_mp2vEnd;
+                cbEnd = sizeof(s_mp2vEnd);
+            } else if (g_p.dwEncoding == MMAL_ENCODING_WVC1) {
+                pEnd = s_vc1End;
+                cbEnd = sizeof(s_vc1End);
+            }
+            if (pEnd != NULL) {
+                memcpy(pDst, pEnd, cbEnd);
+                SendInput((DWORD)i, cbEnd, MMAL_BUFFER_HEADER_FLAG_FRAME_END,
+                    MMAL_TIME_UNKNOWN, MMAL_TIME_UNKNOWN);
+                continue;
+            }
+        }
+
+        // End of the stream (the input buffer taken above is not needed)
+        EnterCriticalSection(&g_p.cs);
+        g_p.inb[i].fBusy = FALSE;
+        LeaveCriticalSection(&g_p.cs);
+        if (!SendEos()) Log("vdectest: sending EOS failed");
         g_p.fEosSent = TRUE;
         g_p.tEosSent = GetTickCount();
         Log("vdectest: end of input after %u buffers", g_p.nFed);
@@ -605,8 +683,9 @@ static void FreeOutputBuffers(void)
     }
 }
 
-// Waits until the decoder has given back every output buffer
-static void WaitOutputReturned(void)
+// Waits until the decoder has given back every output buffer (and every
+// input buffer with fInput); returns how many it still holds
+static DWORD WaitReturned(BOOL fInput)
 {
     DWORD dwStart = GetTickCount(), i, nBusy;
 
@@ -616,14 +695,25 @@ static void WaitOutputReturned(void)
         for (i = 0; i < g_p.nOut; i++) {
             if (g_p.outb[i].state == OB_DECODER) nBusy++;
         }
+        if (fInput) {
+            for (i = 0; i < g_p.nIn; i++) {
+                if (g_p.inb[i].fBusy) nBusy++;
+            }
+        }
         LeaveCriticalSection(&g_p.cs);
-        if (nBusy == 0) return;
+        if (nBusy == 0) return 0;
         if (GetTickCount() - dwStart >= DRAIN_TIMEOUT_MS) {
-            Log("vdectest: %u output buffers not returned by the decoder", nBusy);
-            return;
+            Log("vdectest: %u %sbuffers not returned by the decoder", nBusy,
+                fInput ? "" : "output ");
+            return nBusy;
         }
         WaitForSingleObject(g_p.hEvent, 10);
     }
+}
+
+static void WaitOutputReturned(void)
+{
+    WaitReturned(FALSE);
 }
 
 //------------------------------------------------------------------------------
@@ -845,6 +935,121 @@ static BOOL HandleFormatChange(void)
 }
 
 //------------------------------------------------------------------------------
+// Restart: seek and loop (see the top)
+//
+
+// Flushes the decoder and starts the input again at MP4 sample s (a key
+// frame) or at the start of an elementary stream
+static BOOL Restart(DWORD s, const char *pszWhy)
+{
+    DWORD t = GetTickCount(), i, nLeft, nInBusy = 0, nOutBusy = 0, nQueued;
+    MMAL_STATUS_T stIn, stOut;
+    const char *pszHow = g_p.opt->fFlushDisable ? "disable" : "flush";
+
+    EnterCriticalSection(&g_p.cs);
+    g_p.fFlushing = TRUE;
+    for (i = 0; i < g_p.nIn; i++) {
+        if (g_p.inb[i].fBusy) nInBusy++;
+    }
+    for (i = 0; i < g_p.nOut; i++) {
+        if (g_p.outb[i].state == OB_DECODER) nOutBusy++;
+    }
+    // Decoded frames not shown yet are dropped
+    nQueued = g_p.qCount;
+    for (i = 0; i < g_p.qCount; i++)
+        g_p.outb[g_p.readyQ[(g_p.qHead + i) % MAX_OUT_BUFS]].state = OB_FREE;
+    g_p.qCount = 0;
+    LeaveCriticalSection(&g_p.cs);
+
+    if (g_p.opt->fFlushDisable) {
+        stIn = VcMmalPortAction(g_p.pMmal, &g_p.in, MMAL_WORKER_PORT_ACTION_DISABLE);
+        g_p.fInEnabled = FALSE;
+        stOut = VcMmalPortAction(g_p.pMmal, &g_p.out, MMAL_WORKER_PORT_ACTION_DISABLE);
+        g_p.fOutEnabled = FALSE;
+    } else {
+        stIn = VcMmalPortAction(g_p.pMmal, &g_p.in, MMAL_WORKER_PORT_ACTION_FLUSH);
+        stOut = VcMmalPortAction(g_p.pMmal, &g_p.out, MMAL_WORKER_PORT_ACTION_FLUSH);
+    }
+    if (stIn != MMAL_SUCCESS || stOut != MMAL_SUCCESS) {
+        Log("vdectest: %s: port %s failed: input %s, output %s", pszWhy, pszHow,
+            VcMmalStatusName(stIn), VcMmalStatusName(stOut));
+        return FALSE;
+    }
+    nLeft = WaitReturned(TRUE);
+    if (nLeft != 0) g_p.nRestartFail++;
+
+    EnterCriticalSection(&g_p.cs);
+    g_p.fFlushing = FALSE;
+    g_p.fEosReceived = FALSE;
+    g_p.fHaveOutPts = FALSE;
+    LeaveCriticalSection(&g_p.cs);
+
+    // The input from the new position, codec data first
+    if (g_p.fMp4) {
+        g_p.nextSample = s;
+    } else {
+        SetFilePointer(g_p.hEs, 0, NULL, FILE_BEGIN);
+    }
+    g_p.fConfigSent = FALSE;
+    g_p.fInputDone = FALSE;
+    g_p.fEosSent = FALSE;
+    g_p.fEndCodeSent = FALSE;
+    g_p.fClock = FALSE;         // the next frame starts the clock again
+    g_p.nUnknownPts = 0;
+
+    if (g_p.opt->fFlushDisable) {
+        // Disable may reread the port settings: the header pool again
+        g_p.in.port.buffer_num = BUFFER_NUM_HEADERS;
+        g_p.in.port.buffer_size = g_p.cbIn;
+        g_p.out.port.buffer_num = BUFFER_NUM_HEADERS;
+        g_p.out.port.buffer_size = g_p.cbOut;
+        if ((stIn = VcMmalPortSet(g_p.pMmal, &g_p.in)) != MMAL_SUCCESS ||
+            (stIn = VcMmalPortAction(g_p.pMmal, &g_p.in, MMAL_WORKER_PORT_ACTION_ENABLE)) !=
+            MMAL_SUCCESS) {
+            Log("vdectest: %s: input port enable failed: %s", pszWhy, VcMmalStatusName(stIn));
+            return FALSE;
+        }
+        g_p.fInEnabled = TRUE;
+        if ((stOut = VcMmalPortSet(g_p.pMmal, &g_p.out)) != MMAL_SUCCESS ||
+            (stOut = VcMmalPortAction(g_p.pMmal, &g_p.out, MMAL_WORKER_PORT_ACTION_ENABLE)) !=
+            MMAL_SUCCESS) {
+            Log("vdectest: %s: output port enable failed: %s", pszWhy,
+                VcMmalStatusName(stOut));
+            return FALSE;
+        }
+        g_p.fOutEnabled = TRUE;
+    }
+    for (i = 0; i < g_p.nOut; i++) {
+        if (g_p.outb[i].state == OB_FREE) SendOutput(i);
+    }
+
+    if (g_p.fMp4) {
+        Log("vdectest: %s: sample %u (%u ms), %s took %u ms; the decoder held %u input, "
+            "%u output buffers%s; %u decoded frames dropped", pszWhy, s,
+            (DWORD)(Mp4SamplePtsUs(&g_p.mp4, s) / 1000), pszHow, GetTickCount() - t, nInBusy,
+            nOutBusy, nLeft ? " (NOT all returned)" : "", nQueued);
+    } else {
+        Log("vdectest: %s: start of the stream, %s took %u ms; the decoder held %u input, "
+            "%u output buffers%s; %u decoded frames dropped", pszWhy, pszHow,
+            GetTickCount() - t, nInBusy, nOutBusy, nLeft ? " (NOT all returned)" : "", nQueued);
+    }
+    return TRUE;
+}
+
+// Seek test positions spread over the file, jumping forwards and backwards:
+// 1/16, 7/16, 13/16, 3/16, 9/16, 15/16, 5/16, 11/16, then again; each moved
+// back to the key frame at or before it
+static DWORD SeekTarget(void)
+{
+    DWORD k = g_p.seekStep++, s;
+
+    s = (DWORD)(((ULONGLONG)g_p.mp4.nSamples * (((k * 3) % 8) * 2 + 1)) / 16);
+    if (s >= g_p.mp4.nSamples) s = g_p.mp4.nSamples - 1;
+    while (s > 0 && !g_p.mp4.pSamples[s].fKey) s--;
+    return s;
+}
+
+//------------------------------------------------------------------------------
 // Display
 //
 
@@ -981,7 +1186,7 @@ static void Stats(BOOL fFinal)
 
     Log("vdectest: %s%u.%u s: decoded %u (%u.%u fps), shown %u (%u.%u fps), dropped %u, "
         "late %u, corrupt %u, skipped by decoder %u, pts backwards %u, fed %u; "
-        "output buffers dec/queue/shown/retired %u/%u/%u/%u; "
+        "output buffers dec/queue/shown/retired %u/%u/%u/%u; seeks %u, loops %u%s; "
         "idle %u%%", fFinal ? "total " : "", (now - g_p.tStart) / 1000,
         ((now - g_p.tStart) / 100) % 10, g_p.nDecoded,
         ((g_p.nDecoded - g_p.nDecodedStats) * 1000) / dt,
@@ -989,8 +1194,8 @@ static void Stats(BOOL fFinal)
         ((g_p.nShown - g_p.nShownStats) * 1000) / dt,
         (((g_p.nShown - g_p.nShownStats) * 10000) / dt) % 10, g_p.nDropped, g_p.nLate,
         g_p.nCorrupt, g_p.nSkipped, g_p.nBackwards, g_p.nFed,
-        n[OB_DECODER], n[OB_READY], n[OB_SHOWN], n[OB_RETIRED],
-        ((idle - g_p.idleStats) * 100) / dt);
+        n[OB_DECODER], n[OB_READY], n[OB_SHOWN], n[OB_RETIRED], g_p.nSeeks, g_p.nPasses,
+        g_p.nRestartFail ? " (FLUSH LEFT BUFFERS)" : "", ((idle - g_p.idleStats) * 100) / dt);
     g_p.tStats = now;
     g_p.idleStats = idle;
     g_p.nDecodedStats = g_p.nDecoded;
@@ -1033,25 +1238,48 @@ static const char *EsCodec(LPCWSTR pszFile, DWORD *pdwEncoding)
 // extension: iTunes .m4v files are MP4 containers, not MPEG-4 elementary
 // streams. Feeding a container to the decoder as a raw stream wedged the
 // firmware's MMAL worker until a reboot (2026-11-29).
-static BOOL IsMp4File(LPCWSTR pszFile)
+//
+// Other containers are recognised too (*ppszOther), so the user gets a
+// clear message instead of a decoder fed with container bytes.
+static BOOL IsMp4File(LPCWSTR pszFile, const char **ppszOther)
 {
     static const char *const s_boxes[] = {
         "ftyp", "moov", "mdat", "free", "skip", "wide", "uuid", "pnot", "pdin", "styp",
         "moof", "sidx", "junk"
     };
+    static const BYTE s_asf[8] = { 0x30, 0x26, 0xB2, 0x75, 0x8E, 0x66, 0xCF, 0x11 };
+    static const BYTE s_mkv[4] = { 0x1A, 0x45, 0xDF, 0xA3 };
+    static const BYTE s_ps[4] = { 0x00, 0x00, 0x01, 0xBA };
     HANDLE hFile;
-    BYTE hdr[8];
+    BYTE hdr[400];
     DWORD cb = 0, i;
     BOOL fMp4 = FALSE;
 
+    *ppszOther = NULL;
     hFile = CreateFile(pszFile, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING,
         FILE_ATTRIBUTE_NORMAL, NULL);
     if (hFile == INVALID_HANDLE_VALUE) return FALSE;
-    if (ReadFile(hFile, hdr, sizeof(hdr), &cb, NULL) && cb == sizeof(hdr)) {
+    if (ReadFile(hFile, hdr, sizeof(hdr), &cb, NULL) && cb >= 8) {
         for (i = 0; i < sizeof(s_boxes) / sizeof(s_boxes[0]); i++) {
             if (memcmp(hdr + 4, s_boxes[i], 4) == 0) fMp4 = TRUE;
         }
-        if (!fMp4) {
+        if (fMp4) {
+            // an MP4
+        } else if (memcmp(hdr, s_asf, sizeof(s_asf)) == 0) {
+            *ppszOther = "an ASF file (.wmv/.asf): not supported. VC-1 decodes only as WVC1 "
+                "from a .vc1 elementary stream";
+        } else if (cb >= 12 && memcmp(hdr, "RIFF", 4) == 0 && memcmp(hdr + 8, "AVI ", 4) == 0) {
+            *ppszOther = "an AVI file: not supported (remux it to MP4)";
+        } else if (memcmp(hdr, s_mkv, sizeof(s_mkv)) == 0) {
+            *ppszOther = "a Matroska/WebM file: not supported (remux it to MP4)";
+        } else if (memcmp(hdr, s_ps, sizeof(s_ps)) == 0) {
+            *ppszOther = "an MPEG program stream (.mpg/.vob): not supported (extract the "
+                "video to .m2v)";
+        } else if ((cb >= 377 && hdr[0] == 0x47 && hdr[188] == 0x47 && hdr[376] == 0x47) ||
+            (cb >= 389 && hdr[4] == 0x47 && hdr[196] == 0x47 && hdr[388] == 0x47)) {
+            *ppszOther = "an MPEG transport stream (.ts/.m2ts): not supported (extract "
+                "the video)";
+        } else {
             Log("vdectest: no MP4 box at the start: %02x %02x %02x %02x %02x %02x %02x %02x",
                 hdr[0], hdr[1], hdr[2], hdr[3], hdr[4], hdr[5], hdr[6], hdr[7]);
         }
@@ -1062,7 +1290,7 @@ static BOOL IsMp4File(LPCWSTR pszFile)
 
 static BOOL OpenSource(char *pszError, DWORD cchError)
 {
-    const char *pszEs = NULL;
+    const char *pszEs = NULL, *pszOther = NULL;
     DWORD cbAnnexB;
 
     if (GetFileAttributes(g_p.opt->pszFile) == 0xFFFFFFFF) {
@@ -1071,7 +1299,11 @@ static BOOL OpenSource(char *pszError, DWORD cchError)
             ": not found" : "");
         return FALSE;
     }
-    if (!IsMp4File(g_p.opt->pszFile)) {
+    if (!IsMp4File(g_p.opt->pszFile, &pszOther)) {
+        if (pszOther != NULL) {
+            _snprintf(pszError, cchError, "%s", pszOther);
+            return FALSE;
+        }
         pszEs = EsCodec(g_p.opt->pszFile, &g_p.dwEncoding);
         if (pszEs == NULL) {
             _snprintf(pszError, cchError, "not an MP4 file and not a known elementary "
@@ -1328,11 +1560,18 @@ static void Teardown(void)
 
 //------------------------------------------------------------------------------
 
+BOOL PlayStoppedByUser(void)
+{
+    return g_fUserStop;
+}
+
 BOOL PlayFile(const PLAY_OPTIONS *pOpt, char *pszError, DWORD cchError)
 {
     DWORD now, wait, tEnd = 0;
-    BOOL fOk = FALSE;
+    BOOL fOk = FALSE, fHolding = FALSE;
+    char szWhy[32];
 
+    g_fUserStop = FALSE;
     memset(&g_p, 0, sizeof(g_p));
     g_p.opt = pOpt;
     g_p.shown = -1;
@@ -1351,14 +1590,17 @@ BOOL PlayFile(const PLAY_OPTIONS *pOpt, char *pszError, DWORD cchError)
         Log("vdectest: %s, shown at %u/%u fps", g_p.pszCodec, pOpt->dwFpsNum, pOpt->dwFpsDen);
     }
     if (!SetupDecoder(pszError, cchError)) goto done;
+    if (pOpt->dwSeekSec != 0 && !g_p.fMp4) Log("vdectest: -seek needs an MP4 file; ignored");
 
     g_p.tStart = g_p.tStats = GetTickCount();
     g_p.tLastOutput = g_p.tStart;
+    g_p.tNextSeek = g_p.tStart + pOpt->dwSeekSec * 1000;
     g_p.idleStats = g_p.idleStart = GetIdleTime();
     for (;;) {
         now = GetTickCount();
         if (GetAsyncKeyState(VK_ESCAPE) & 0x8000) {
             Log("vdectest: stopped (Esc)");
+            g_fUserStop = TRUE;
             break;
         }
         if (pOpt->dwSeconds != 0 && now - g_p.tStart >= pOpt->dwSeconds * 1000) {
@@ -1375,23 +1617,58 @@ BOOL PlayFile(const PLAY_OPTIONS *pOpt, char *pszError, DWORD cchError)
             _snprintf(pszError, cchError, "output reconfiguration failed");
             goto done;
         }
+        if (pOpt->dwSeekSec != 0 && g_p.fMp4 && !fHolding &&
+            (LONG)(now - g_p.tNextSeek) >= 0) {
+            g_p.tNextSeek = now + pOpt->dwSeekSec * 1000;
+            g_p.nSeeks++;
+            _snprintf(szWhy, sizeof(szWhy) - 1, "seek %u", g_p.nSeeks);
+            szWhy[sizeof(szWhy) - 1] = '\0';
+            if (!Restart(SeekTarget(), szWhy)) {
+                _snprintf(pszError, cchError, "seek: decoder flush failed (see the log)");
+                Stats(TRUE);
+                goto done;
+            }
+        }
         FeedInput();
         wait = Display();
 
-        if ((LONG)(now - g_p.tStats) >= STATS_MS) Stats(FALSE);
+        if (!fHolding && (LONG)(now - g_p.tStats) >= STATS_MS) Stats(FALSE);
 
-        // The end: everything decoded and shown (the last frame stays a moment)
-        if (g_p.fEosReceived && g_p.qCount == 0) {
-            if (tEnd == 0) tEnd = now + (pOpt->fNoDisplay ? 0 : LAST_FRAME_MS);
-            if ((LONG)(now - tEnd) >= 0) break;
+        // The end: everything decoded and shown
+        if (g_p.fEosReceived && g_p.qCount == 0 && !fHolding) {
+            if (pOpt->fLoop && (pOpt->nLoops == 0 || g_p.nPasses + 1 < pOpt->nLoops)) {
+                g_p.nPasses++;
+                _snprintf(szWhy, sizeof(szWhy) - 1, "loop %u", g_p.nPasses);
+                szWhy[sizeof(szWhy) - 1] = '\0';
+                if (!Restart(0, szWhy)) {
+                    _snprintf(pszError, cchError, "loop: decoder flush failed (see the log)");
+                    Stats(TRUE);
+                    goto done;
+                }
+                continue;
+            }
+            if (pOpt->fHold && !pOpt->fNoDisplay) {
+                // The last frame stays up until Esc
+                Stats(TRUE);
+                Log("vdectest: end of the stream; last frame held until Esc");
+                fHolding = TRUE;
+            } else {
+                // The last frame stays a moment
+                if (tEnd == 0) tEnd = now + (pOpt->fNoDisplay ? 0 : LAST_FRAME_MS);
+                if ((LONG)(now - tEnd) >= 0) break;
+            }
         }
         if (g_p.fEosSent && !g_p.fEosReceived && now - g_p.tEosSent >= EOS_TIMEOUT_MS) {
-            Log("vdectest: the decoder did not finish the stream in %u ms", EOS_TIMEOUT_MS);
-            break;
+            // Taken as the end (the decoder may keep its last frames)
+            Log("vdectest: the decoder did not answer the EOS in %u ms; taken as the end",
+                EOS_TIMEOUT_MS);
+            EnterCriticalSection(&g_p.cs);
+            g_p.fEosReceived = TRUE;
+            LeaveCriticalSection(&g_p.cs);
         }
-        WaitForSingleObject(g_p.hEvent, wait > 10 ? 10 : wait);
+        WaitForSingleObject(g_p.hEvent, fHolding ? 50 : (wait > 10 ? 10 : wait));
     }
-    Stats(TRUE);
+    if (!fHolding) Stats(TRUE);
     fOk = TRUE;
 
 done:

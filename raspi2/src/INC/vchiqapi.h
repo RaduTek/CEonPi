@@ -28,6 +28,8 @@
 //                  for an HVS plane).
 //   MEM_FREE       DWORD dwId. Unmaps the block at once; the memory itself
 //                  is freed when the VideoCore reports it released.
+//   MEM_STATS      -> VCHIQ_MEM_STATS: every user block of the driver (all
+//                  handles and processes), for leak tests.
 //
 #ifndef __VCHIQAPI_H
 #define __VCHIQAPI_H
@@ -45,6 +47,7 @@
 #define IOCTL_VCHIQ_MSG_RECV        VCHIQ_IOCTL(4)
 #define IOCTL_VCHIQ_MEM_ALLOC       VCHIQ_IOCTL(5)
 #define IOCTL_VCHIQ_MEM_FREE        VCHIQ_IOCTL(6)
+#define IOCTL_VCHIQ_MEM_STATS       VCHIQ_IOCTL(7)
 
 // VCHIQ_SLOT_SIZE - sizeof(VCHIQ_HEADER_T)
 #define VCHIQ_MAX_MSG_BYTES         4088
@@ -76,5 +79,14 @@ typedef struct {
     DWORD dwVcHandle;       // VideoCore handle of the imported block
     DWORD cbSize;           // rounded up to whole pages
 } VCHIQ_MEM_INFO;
+
+typedef struct {
+    DWORD nBlocks;          // allocated and not yet freed (incl. releasing)
+    DWORD cbBlocks;
+    DWORD nReleasing;       // freed, waiting for the VideoCore's RELEASED
+    DWORD cbReleasing;
+    DWORD nAllocs;          // MEM_ALLOCs since the driver loaded
+    DWORD nReleased;        // blocks the VideoCore released since then
+} VCHIQ_MEM_STATS;
 
 #endif
