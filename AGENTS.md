@@ -1,0 +1,275 @@
+# CEonPi: Windows CE 7 BSP for Raspberry Pi
+
+## What this project is
+A Board Support Package (BSP) that runs Windows Embedded Compact 7 (Windows CE 7) on the
+Raspberry Pi 1 family (BCM2835, ARM1176JZF-S). It started as dboling's CodePlex project
+`ceonpi`. The original author never shipped a working USB host controller driver.
+
+**Goal:** get the Pi Zero (BCM2835, 512 MB, one micro-USB OTG port wired straight to the SoC)
+booting this BSP, then write a USB host controller driver for the Synopsys DesignWare OTG
+controller so keyboards, mice and USB Ethernet work.
+
+## How we work (important)
+- Coding agent runs on the host PC in a git clone of this repo. It can read and edit files but
+  **cannot build or run anything inside the build VM**.
+- The build happens in a Windows 7 VM (Platform Builder 7 + Visual Studio 2008 SP1) at
+  `C:\WINCE700`. This repo is the contents of `C:\WINCE700\platform\raspi2`.
+- The VM builds straight from this working tree (no commit or pull needed to test). The user
+  builds, copies `kernel.img` to the SD card, boots the Pi and reports results (serial/KITL logs,
+  photos of the screen, build logs, `bootlog.txt` in the repo root, which is gitignored).
+- After every change, say exactly what to build, what to expect, and which log lines or
+  behaviour confirm success. Prefer small, separately testable changes.
+- **Only tested code gets committed** (since 2026-11-23). Leave changes uncommitted until the user
+  reports a successful test, then commit when asked (feature work goes on a branch, e.g. `vc4-gpu`).
+- Never claim hardware behaviour you have not verified. State assumptions plainly and say how to
+  test them. If a register or bit is uncertain, say so.
+
+## File rules (the build tools are old and fragile)
+- Build-system and source files must use **CRLF** line endings and plain ASCII, with a trailing
+  newline: `dirs`, `sources`, `makefile`, `sources.cmn`, `*.c`, `*.cpp`, `*.h`, `*.s`, `*.inc`,
+  `*.def`, `*.bib`, `*.reg`, `*.dat`, `*.bat`. `.gitattributes` enforces this on checkout. Do not
+  use tools that rewrite line endings, and check diffs for LF-only files.
+- Never touch binary files (`*.bmp`, `*.suo`, `Thumbs.db`, the Pi firmware in `files/sdboot`).
+- `build.exe` is the original 2009 binary and has crashed with heap corruption, so avoid
+  exotic `sources` syntax, very long lines or non-ASCII characters.
+- **Editing from Git Bash:** heredocs passed to the Bash tool lose backslash escapes and
+  `sed -i` strips every CR from CRLF files. Write edit scripts with the Write tool and verify
+  LF-only and non-ASCII counts afterwards. (Exception to the ASCII rule: the fdk-aac licence
+  headers in `src\dshow\fdkaac`, kept verbatim; see `docs/dshow.md`.)
+- Do not change the memory map (`files/config.bib`, `INC/image_cfg.*`) without asking.
+
+## Repository layout (under `raspi2/`)
+- `raspi2.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
+  without a bootloader) and `BSP_NOTOUCH=1`.
+- `files/`: `config.bib` (memory map), `platform.bib`, `platform.reg`, `PostMakeimg.bat`
+  (runs `mksdcard.ps1`: builds `<release dir>\sdcard`, a complete card: everything in
+  `files/sdboot` (Pi firmware, `LICENCE.broadcom`, our `config.txt`), `kernel.img` (`nk.nb0`
+  trimmed) and the `initobj.dat` folders/shortcuts when `BSP_SDROOT=1`; copy its contents to a
+  blank FAT32 card). The firmware must stay in the `sdboot` subfolder: makeimg merges every
+  top-level `*.dat` in the release dir, and `fixup.dat` is binary (`.gitattributes` marks
+  `files/sdboot` firmware as binary; the `*.dat` CRLF rule would corrupt it).
+  `PostFmergeBib.bat` (runs `sdoffload.ps1`): with `BSP_SDOFFLOAD=1` drops the modules listed as
+  `; SDOFFLOAD` in `platform.bib` from `ce.bib` before romimage; `mksdcard.ps1` puts them in
+  `sdcard\Windows`. Helper scripts are Windows PowerShell 2.0 (the VM's version), run from
+  `%_TARGETPLATROOT%\files` (not release-dir copies) with `-ExecutionPolicy Bypass`; write text
+  files with `[IO.File]::WriteAllLines(..., [Text.Encoding]::Default)`, never `Out-File`/`>`
+  (UTF-16 in PS 2.0). With the Microsoft "ROM-only File System" item (no `fsysram`) and
+  `BSP_SDROOT=1`, the card is also the bootable volume: registry hives persist in the card's
+  `\Windows\Registry` (OAL answers `IOCTL_HAL_GET_HIVE_CLEAN_FLAG` "keep"), and `config.bib`
+  shrinks `FSRAMPERCENT` (both through `@CESYSGEN` conditions on `FILESYS_FSYSRAM`). See
+  `docs/sdroot.md`.
+- BSP drivers are opt-in catalog items (`raspi2/Catalog/raspi2.pbcxml`, 2026-11-23): `BSP_USBHOST`
+  (dwchci), `BSP_ETHERNET` (smsc95xx, nested inside `BSP_USBHOST`), `BSP_SDHOST` (sdhcbcm, replaced our
+  old opt-out `BSP_NOSD`), `BSP_AUDIO`, plus `BSP_USEVIDASDEBUGPORT` (OAL on-screen debug output for
+  no-KITL images). Display drivers are two mutually exclusive items (`<ChooseOneGroup>`, Location
+  `Device Drivers\Display`): `BSP_VC4DISP` (vc4disp) and `BSP_RASPIDISPLAY` (raspiBasic_ddi), replacing
+  the old opt-out `BSP_NORASPIDISPLAY`; `platform.bib`/`.reg` let vc4disp win if both are set; with
+  neither the image is headless (untested). `BSP_NODISPLAY` (standard, `common.bib`/`.reg`) stays the
+  outer gate. `BSP_NOUSB` is a **standard** variable read by the public `common.bib`/`common.reg`
+  (drops the whole USB stack), so keep it as an outer gate, never repurpose it. The sample design
+  `RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in all three configurations.
+  Video/media items: `BSP_VCHIQ`, `BSP_VDECTEST`, `BSP_VID32`, the DirectShow items
+  `BSP_DSPROBE`, `BSP_DSHOW_VCVDEC`, `BSP_DSHOW_AACDEC` (see the sections below and
+  `docs/catalog_items.md`).
+  Core OS dependencies live in `raspi2/cebasecesysgen.bat` (`if "%BSP_X%"=="1" set SYSGEN_Y=1`,
+  the stock IMX313DS pattern; cesysgen.bat calls it first in each pass). Tested 2026-11-23: a
+  `<SysgenVariable>` on a BSP item does NOT make PB show or select dependencies.
+- `src/INC/`: `BCM2835.h` (peripheral registers), `dwcRegs.h` (DesignWare OTG registers,
+  unverified against hardware), `image_cfg.h/.inc`, `bsp_cfg.h`.
+- `src/oal/oallib/`: `startup.s` (GPIO and UART setup), `init.c` (OEMInit, powers USB on through
+  the mailbox), interrupt and debug code. The OAL already maps a USB host SYSINTR to VideoCore
+  IRQ 9.
+- `src/kitl/` and `src/MyKitlCore/`: KITL over the PL011 UART (`kitlSerDrv.c`).
+- `src/drivers/raspiBasic_ddi/`: original display driver (framebuffer through the mailbox), kept as a
+  fallback. `src/drivers/vc4disp/`: its successor (see "Display driver" below).
+- `src/bootloader/sboot`, `sloader`: bootloaders (not used when `IMGFLASH=1`).
+
+## Boot and hardware facts learned so far
+- SD card root (FAT32): `bootcode.bin`, `start.elf`, `fixup.dat`, `kernel.img`, `config.txt`
+  (all generated into `<release dir>\sdcard` by the build; `config.txt` source is
+  `files/sdboot/config.txt`).
+- `config.txt` needs:
+  - `hdmi_force_hotplug=1` (display).
+  - `init_uart_clock=3000000`. The BSP hard-codes the UART divisors (integer 1, fractional 40,
+    in three `startup.s` files) for a 3 MHz UART clock. Current firmware defaults to 48 MHz. For
+    that clock the divisors would be 26 and 3.
+- KITL runs over **UART0 (PL011)**: GPIO14 TX, GPIO15 RX, GPIO17 RTS, 115200 8N1, hardware flow
+  control in Platform Builder. The README calls it "UART1" but the code uses UART0.
+  `UART_readData Error! 500` means a baud-rate mismatch.
+- KITL is on by default (`IMGNOKITL=1` disables it). The boot waits for Platform Builder.
+- The image links at `0x80008000` when `IMGFLASH=1`. The whole `kernel.img` is resident RAM
+  (about 25 MB for a Checked image). `NKLEN` is only a ceiling (`AUTOSIZE=ON` returns the unused
+  part to RAM): 64 MB Release (`IF WINCESHIP`), 80 MB Debug/Checked (2026-11-26, verified).
+  romimage pads `nk.nb0` to `ROMSIZE`; `mksdcard.ps1` writes `kernel.img` only up to
+  `ROMHDR.physlast` (CE-on-iPod method; `BSP_NOTRIM=1` copies it whole).
+- Main memory size (2026-11-22, verified): `OEMInit` (`init.c` `GetMainMemoryEnd`) sets
+  `dwMainMemoryEndAddress` from the firmware "get ARM memory" property tag (`0x00010005`, via
+  `OALMailboxPropertyTag` in `ioctl.c`), falling back to 128 MB if the query fails. The value must be
+  exact: the kernel only shrinks it during its RAM probe, and VideoCore memory is real RAM the probe
+  would accept. `config.bib` `RAM` ends at `0x88000000` as the baseline. Measured: Pi 1 Model B
+  (256 MB) with `gpu_mem=32` -> RAM ends at ~`0x8E000000`, ~199 MB for CE (was ~103 MB); Pi Zero
+  (512 MB) with default GPU memory -> ~422 MB. The `[OAL]` log line from `OEMInit` is not in the KITL
+  log (KITL is not connected yet); confirm from the kernel's `Total Memory Sections` line.
+  `gpu_mem=16` does not boot with only `start.elf`/`fixup.dat` on the card (LED 4 flashes; probably
+  needs the cut-down `start_cd.elf`/`fixup_cd.dat`, untested).
+- Status LED is GPIO16, which is not the Zero's activity LED.
+- Boot splash and display resolution (2026-11-23, verified): `OEMInitDebugSerial` asks the firmware
+  for the physical display size (property tag `0x00040003`, `GetBootDisplaySize` in
+  `src\Common\VidConDebugOut\video.cpp`) and allocates the framebuffer at that size. The query runs
+  before the cache globals exist, so it uses the uncached RAM view `0xA0002800` and bus alias
+  `0xC0002800` with no cache maintenance, and that works. `VID_WIDTH`/`VID_HEIGHT` are only the fallback. The
+  desktop (`raspiBasic_ddi`) takes its mode from `GetVideoSettings`, so it runs at native resolution
+  (verified on 1920x1080 and 1680x1050 monitors). `bootsplash.cpp` draws the splash: centred logo
+  `splash.bmp` + marquee bar (`ldbar.bmp`/`ldfill.bmp`, animated from the Timer 3 tick ISR, stopped
+  by `ddi.c` `SetMode`); in on-screen log mode (KITL / `BSP_USEVIDASDEBUGPORT=1`) only `splashsm.bmp`
+  top-left, with the full-width console scrolling below it. The BMPs are uncompressed (`U`) FILES
+  entries in `platform.bib`.
+
+## USB host driver (`dwchci`) - working
+- **Read `docs/usb.md` first** (architecture, verified facts, development log, remaining work).
+  Source `src\drivers\dwchci` (`dwchci.dll` over the CE `hcd2lib`, `Drivers\BuiltIn\DWCUsbHost`).
+  OS design needs `SYSGEN_USB`, `SYSGEN_USB_HID_CLIENTS`.
+- Core 2.80a at `0x20980000`, `SYSINTR_USBHOST` = 17 (VideoCore IRQ 9), `DmaBusOffset` 0x40000000,
+  60 MHz UTMI PHY. Control/bulk/interrupt pipes, hubs with split transactions; isochronous not done.
+- Traps (details in `docs/usb.md`): check `DISCONNINT`/`CONNDET` against `HPRT0.CONNSTS`; splits only
+  when the root port runs at HIGH speed (`m_fDoSplit` must not key off `ttContext`); **low speed
+  behind a full speed hub is impossible on this core** (fails that device cleanly); stuck
+  interrupt-IN channels must be halted turned to OUT; KITL costs ~30 ms per line, never log per
+  transfer.
+
+## SD card driver (`sdhcbcm`) - working, PIO only
+- **Read `docs/sdhost.md` first.** Arasan eMMC (SDHCI) at `0x20300000`, GPU IRQ 62, thin PDD over
+  the CE standard SD host MDD (`SDHCBase.lib`). SD card as the root file system: `docs/sdroot.md`.
+- The capabilities register reads 0: the PDD synthesizes caps; base clock 200 MHz from the OAL
+  (`IOCTL_HAL_MY_GET_EMMC_CLOCK`). `TimeoutClockFrequency` must be 25 MHz (the data timeout runs
+  off SDCLK; 200 MHz overflowed the TC field to the minimum window). **SDHCI DMA cannot work** (the
+  EMMC FIFO needs DREQ-paced external DMA): keep `DisableDMA=1`.
+- **Build trap:** makeimg takes `platform.reg` from the flat release dir; after editing it, Copy
+  Files to Release Directory before makeimg.
+
+## Display driver (`vc4disp`) - working
+- **Read `docs/display.md`** (D0-D4, cursor, RawFrameBuffer, video overlay, planes, 32 bpp) and
+  `docs/overlay.md` (the overlay escape for applications). Source `src\drivers\vc4disp`, catalog
+  item `BSP_VC4DISP` (DDGPE, `SYSGEN_DDRAW`); `raspiBasic_ddi` stays as the fallback item.
+- OAL allocates the framebuffer (16 bpp RGB565, or 32 bpp with `BSP_VID32`) at boot; `phFrameBase`
+  in `IOCTL_HAL_DDI` is the uncached static VA. Native resolution from the firmware.
+- Traps: DMA bursts hang/stripe the bus (fills only, burst 0); `VirtualCopyEx PAGE_PHYSICAL` of
+  `AllocPhysMem` RAM double-frees pages - map driver RAM into a process with `VirtualAllocCopyEx`;
+  **only one "Set plane" tag per mailbox message** works; the firmware framebuffer never shows a
+  plane below it; HVS ARGB is premultiplied; the firmware's reply does not mean the HVS left the
+  old buffer (reuse after a refresh).
+
+## Hardware video decode (VCHIQ / MMAL) - working (H1-H6)
+- **Read `docs/hwdecode.md`.** `src\drivers\vchiq` (`BSP_VCHIQ`, `SYSINTR_VCHIQ` = 21), MMAL client
+  `src\Common\vcmmal`, test app `src\apps\vdectest` (`BSP_VDECTEST`). H.264, MPEG-4 Part 2, H.263,
+  MPEG-2 and VC-1 (WVC1) decode zero copy to the overlay; WMV3 does not decode.
+- Traps: imported buffers must use the **L2-coherent `0x80000000` alias** (`SmemImportAlias`;
+  `0xC0000000` gave stale input); `VCHIQ_ENABLE_DEBUG` must stay 1 (slot-zero layout);
+  `MMAL_PARAMETER_EXTRA_BUFFERS` wedges the MMAL worker; one SMEM block goes on the RELEASED list
+  **before** its FREE is sent; elementary streams are read in 64 KB chunks; the decoder does not
+  answer EOS for VC-1/MPEG-4 (time out). MPEG-2/VC-1 need a firmware licence; the user's local
+  `start.elf` patch must never be committed (`LICENCE.broadcom`).
+
+## DirectShow filters - in progress (2026-11-30)
+- **Read `docs/dshow.md`** (state, what CE 7's splitters deliver, build traps, the open fdk-aac
+  problem). Plan: `~/.claude/plans/vc4-dshow.md`. Source `src\dshow`. Items: `BSP_DSPROBE` (test
+  only, nothing plays while it is in the image), `BSP_DSHOW_VCVDEC` (`vcvdec.dll`),
+  `BSP_DSHOW_AACDEC` (`aacdec.dll` on the Fraunhofer FDK AAC library in `src\dshow\fdkaac`).
+  Target player `ceplayer.exe` (CE 6 sample, source `Y:\CEPLAYER`). P0-P3 uncommitted.
+
+## Power: idle, restart, shutdown (2026-11-21)
+- **Idle:** `OEMIdle` (`src\oal\oallib\power.c`) does drain-write-buffer + CP15 WFI
+  (`RaspiCpuWaitForInterrupt` in `startup.s`). It accumulates `curridlehigh:curridlelow` in 1 us
+  system-timer counts, with `idleconv`=1000, so `GetIdleTime()` is in ms. Verified: builds, boots,
+  and a power meter shows a small drop at idle.
+- **Restart / shutdown (verified on a Pi 1 Model B):** both go through the PM watchdog block at
+  `0x20100000`.
+  - Verified: a file copied USB -> SD before Suspend survived the halt (checksum matched; the
+    kernel logs `FSREG: Flushing registry` / `FSRAM: Flushing cached file data` before
+    `Calling OEMPowerOff...`). Restart and Power off from `poweroff.exe` work. The board stays up
+    when idle for more than 5 minutes.
+  - `OEMPowerOff`'s own log line never shows: KITL is already powered down by then. The kernel's
+    `Calling OEMPowerOff...` is the last line before the halt.
+  - Registers: `RSTC` +0x1C, `RSTS` +0x20, `WDOG` +0x24, password `0x5A000000`; constants in
+    `BCM2835.h`.
+  - `OALRaspiWatchdogReset(fHalt)` arms `WDOG`=10 ticks and sets `RSTC` to full reset.
+  - With `fHalt` it first ORs `0x555` (partition 63) into `RSTS`, so `bootcode.bin` halts instead
+    of booting.
+  - `IOCTL_HAL_REBOOT` -> `OALIoCtlHalReboot` (table flag `OAL_IOCTL_FLAG_NOCS`, never returns) =
+    restart.
+  - `OEMPowerOff` = halt, so **Suspend is the shutdown** on this BSP. The Explorer Suspend button is
+    re-enabled in `platform.reg`, and `ACSuspendTimeout`/`BattSuspendTimeout` are set to 0 so the PM
+    never suspends (halts) on idle.
+- **Optional apps** (`src\apps`, always built, put in the image by a `BSP_` variable / BSP catalog
+  item, each with a desktop shortcut through `files\*.lnk` + `platform.dat`):
+  - `idlemon.exe` (`BSP_IDLEMON`): CPU load / idle % / `GetIdleTime()`.
+  - `poweroff.exe` (`BSP_POWEROFF`): resource dialog with Restart (`SetSystemPowerState`
+    `POWER_STATE_RESET`, falling back to `IOCTL_HAL_REBOOT`) / Power off (`POWER_STATE_SUSPEND`) /
+    Cancel.
+- CE has no `FrameRect`. Use `Rectangle` with `NULL_BRUSH`.
+
+## RTC (software clock, 2026-11-21)
+- The Pi 1 has no battery-backed RTC. `src\oal\oallib\rtc.c` keeps the time from the 64-bit 1 MHz
+  system timer (`CHI:CLO`, read hi/lo/hi): now = base `FILETIME` + (count - base count) * 10.
+- The base is the image build date (`__DATE__`, 00:00), set lazily on first use (not in `OEMInit`).
+  `OEMSetRealTime` moves the base. Nothing persists across reboots (user decision). It holds local
+  time, as is usual in CE.
+- Alarm: `OEMSetAlarmTime` stores a counter deadline. The Timer 3 tick ISR calls `OALRtcCheckAlarm`
+  when it would otherwise return `SYSINTR_NOP`, and returns `SYSINTR_RTC_ALARM` (= 13,
+  `SYSINTR_DEVICES`+5) once the deadline passes.
+- Pattern from the stock `platform\common\src\common\rtc\timer\rtc.c`: `NKSystemTimeToFileTime` /
+  `NKFileTimeToSystemTime` (declared in `nkexport.h` via `oal.h`) and `INTERRUPTS_ENABLE` around the
+  64-bit state. `IOCTL_HAL_INIT_RTC` stays unregistered, because it would override the build-date
+  base.
+- The CE 7 tree from the VM is visible on the host at `Z:` (`public\`, `platform\`). Check values
+  there instead of guessing.
+  
+## USB Ethernet driver (SMSC LAN9512, Pi 1 Model B) - working (2026-11-21)
+- **Read `docs/ethernet.md` first.** Source `src\drivers\smsc95xx` (`smsc95xx.dll`): USB client for
+  0424:ec00 and an NDIS 5.1 deserialized miniport in the same DLL. After attach it calls
+  `NdisRegisterAdapter(L"SMSC95XX", L"SMSC95XX1")`; there is deliberately no `Linkage\Route`.
+- MAC from the firmware through the OAL `IOCTL_HAL_MY_GET_MAC_ADDRESS` (property tag 0x00010003).
+  Trap: an OAL change needs `src\oal` rebuilt (check `nk.map` for the new symbol), or the IOCTL is
+  missing and the driver falls back to 02:52:50:69:00:01.
+- Performance is CPU-bound (ARM1176). Release ~5.6 MB/s receive / ~3.8 MB/s send; Checked is about
+  half (hcd2lib `CPhysMem` memsets every block in DEBUG). TX packs up to 8 frames per bulk-OUT
+  transfer (`SMSC_TX_PACK_MAX`); dwchci DMAs bulk transfers directly into client buffers when the
+  client passes a physical address (`fDirect` in `cpipe.cpp`). Never discard (invalidate) a 16 KB
+  range before an IN: the OAL turns it into a whole-L1 invalidate per transfer.
+- **Do not use the Microchip WinCE LAN95xx driver source or binaries**: its licence makes the
+  source confidential and forbids reverse engineering. FreeBSD `if_smsc.c` (BSD) is the reference.
+
+## Analog audio (Pi 1 3.5 mm jack) - working (2026-11-22)
+- **Read `docs/audio.md` first.** Source `src\drivers\pwmaudio` (`pwmaudio.dll`): our PDD
+  (`wavepdd.cpp`) and PWM/DMA engine (`pwmhw.cpp`) under Microsoft's prebuilt wave MDD
+  (`wavemdd.lib`, linked from the public tree, not copied). Catalog items `BSP_AUDIO` (driver) and
+  `BSP_AUDIOTEST` (`src\apps\audiotest`); the OS design needs Waveform Audio (`SYSGEN_AUDIO`).
+- Hardware (verified on a Pi 1 Model B): GPIO40 = PWM0 = **left**, GPIO45 = PWM1 = right (ALT0); PWM
+  clock PLLD/2 = 250 MHz (**PLLD/1 = 500 MHz does not work**: FIFO never drains, jack buzzes); DMA
+  channel 4 (DREQ 5) -> `SYSINTR_AUDIO` = 19 (GPU IRQ 20, OAL `intr.c`).
+- **One FIFO word per PWM period** (channels alternate): `range = clock / (2 * rate)` = 2834 at
+  44.1 kHz. `clock / rate` plays at half speed.
+- CE 7's waveapi **software mixer** sits in front of the driver (every open is 44.1 kHz 16-bit
+  stereo; several apps play at once). Hence a write-cursor ring (16 x 256 frames, finished blocks
+  cleared to silence) and headers completed **on copy**; completing on play and padding blocks with
+  silence made playback choppy.
+- IST priority 110 (`Priority256`); at 251 KITL output during boot starved it. Registry `Dither`
+  (0/1/2, default 2 = TPDF + noise shaping).
+
+## Reference code
+CSUD (Chadderz's Simple USB Driver), Linux dwc2, FreeBSD dwc_otg and the USPi and Circle
+projects all drive the USB controller. For the SD host, FreeBSD `bcm2835_sdhci.c`/`bcm2835_sdhost.c`
+(BSD) and NetBSD `sdhc.c` (BSD) are the permissive references; Linux (`bcm2835.c`,
+`sdhci-bcm2835.c`) and U-Boot are GPL (documentation only). Use them all as documentation.
+**Check each licence before copying code into this BSP.**
+
+## Debugging notes
+- Kernel debug output goes through KITL (`KITLOutputDebugString`, `RETAILMSG` and `DEBUGMSG`) to
+  Visual Studio's Output window. Ask the user to save it to a file in the shared folder so
+  you can read it.
+- `build.log`, `build.err` and `build.wrn` are written next to the platform in the VM. Ask for
+  them when a build fails. A single-directory `build` can fail only at the *copy to the flat
+  release dir* step (`NMAKE ... U1077: 'if'`, no `LNK` lines) while the link itself reports
+  `0 Errors`: an active **KITL connection holds a lock on the release-dir DLL**. Stop the
+  KITL/debugger connection, then rebuild. Confirm by comparing the cesysgen target DLL timestamp
+  (newer) with the one in `...\RelDir\raspi2_ARMV6_Debug\` (stale).
