@@ -30,6 +30,7 @@
     <BspItemId>Item:CEonPi:OvlTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:OsdTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:CePlayer:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DsProbe:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowVcVdec:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowVcVrend:raspi2</BspItemId>
@@ -100,6 +101,17 @@
     <SourceCode>
       <Title>HARDWARE VIDEO DECODE TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\VDECTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:CePlayer:raspi2">
+    <Title>Media Player (ceplayer.exe)</Title>
+    <Description>Classic DirectShow/WMP media player (ported from the Windows CE 6 CEPlayer sample) with desktop and Programs shortcuts and file associations for audio, video and playlist formats. Sysgen adds DirectShow, Windows Media Player OCX, Common Controls and Common Dialogs. Sets BSP_CEPLAYER=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_CEPLAYER</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>MEDIA PLAYER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\CEPLAYER</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:DsProbe:raspi2">

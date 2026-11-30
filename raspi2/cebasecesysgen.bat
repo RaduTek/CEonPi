@@ -72,3 +72,10 @@ if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
 if "%BSP_VOLTRAY%"=="1" set SYSGEN_AUDIO=1
 if "%BSP_VOLTRAY%"=="1" set SYSGEN_COMMCTRL=1
 if "%BSP_VOLTRAY%"=="1" set SYSGEN_STANDARDSHELL=1
+
+@REM "Media Player (ceplayer.exe)": DirectShow, WMP OCX, Common Controls,
+@REM Common Dialogs
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_DSHOW_WMP=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_COMMCTRL=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_COMMDLG=1

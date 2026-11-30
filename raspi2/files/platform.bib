@@ -190,6 +190,16 @@ IF BSP_VDECTEST
     vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
 ENDIF BSP_VDECTEST
 
+; Media Player (src\apps\ceplayer, CE 6 CEPlayer sample ported for WEC7).
+; Optional: set BSP_CEPLAYER=1 (catalog item "Media Player (ceplayer.exe)").
+; platform.dat puts shortcuts on the desktop and Programs; platform.reg
+; registers audio/video/playlist file associations.
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+    ceplayer.exe       $(_FLATRELEASEDIR)\ceplayer.exe                 NK
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+
 ; DirectShow probe (src\dshow\dsprobe, src\dshow\dsprobeflt): test only, P0 of
 ; the DirectShow plan. dsprobe.exe logs the graph DirectShow builds for a
 ; file; dsprobeflt.dll is a logging sink filter registered with a very high
@@ -321,6 +331,11 @@ ENDIF BSP_OSDTEST
 IF BSP_VDECTEST
     vdectest.lnk $(_FLATRELEASEDIR)\vdectest.lnk		  NK	SH
 ENDIF BSP_VDECTEST
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+    ceplayer.lnk $(_FLATRELEASEDIR)\ceplayer.lnk		  NK	SH
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
 ; @CESYSGEN IF CE_MODULES_WAVEAPI
 IF BSP_NOAUDIO !
 IF BSP_AUDIOTEST
