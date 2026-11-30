@@ -73,6 +73,9 @@ public:
     LRESULT OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
     // Notify renderer immediately when position, visibility or owner changes
+    STDMETHODIMP put_AutoShow(long AutoShow);
+    STDMETHODIMP put_WindowStyle(long WindowStyle);
+    STDMETHODIMP put_WindowStyleEx(long WindowStyleEx);
     STDMETHODIMP put_Owner(OAHWND Owner);
     STDMETHODIMP put_Visible(long Visible);
     STDMETHODIMP put_WindowState(long WindowState);
@@ -81,18 +84,26 @@ public:
     STDMETHODIMP put_Width(long Width);
     STDMETHODIMP put_Height(long Height);
     STDMETHODIMP SetWindowPosition(long Left, long Top, long Width, long Height);
+    STDMETHODIMP GetWindowPosition(long *pLeft, long *pTop, long *pWidth, long *pHeight);
+    STDMETHODIMP put_FullScreenMode(long FullScreenMode);
+    STDMETHODIMP get_FullScreenMode(long *FullScreenMode);
+    STDMETHODIMP GetMinIdealImageSize(long *pWidth, long *pHeight);
+    STDMETHODIMP GetMaxIdealImageSize(long *pWidth, long *pHeight);
 
     void SafeDoneWithWindow();
     void StartPositionTimer();
     void StopPositionTimer();
+    BOOL IsExplicitlyHidden() const { return m_fExplicitHide; }
+    void ResetExplicitHide() { m_fExplicitHide = FALSE; }
 
 private:
     CVcVideoRenderer *m_pVcRenderer;
     HBRUSH m_hbrKey;
+    BOOL m_fExplicitHide;
 };
 
 //------------------------------------------------------------------------------
-// IBasicVideo implementation
+// IBasicVideo / IBasicVideo2 implementation
 //
 
 class CVcBasicVideo : public CBaseControlVideo
@@ -112,6 +123,14 @@ public:
     HRESULT GetStaticImage(long *pBufferSize, long *pDIBImage);
     VIDEOINFOHEADER *GetVideoFormat();
     HRESULT OnUpdateRectangles();
+
+    STDMETHODIMP GetVideoSize(long *pWidth, long *pHeight);
+    STDMETHODIMP get_VideoWidth(long *pVideoWidth);
+    STDMETHODIMP get_VideoHeight(long *pVideoHeight);
+    STDMETHODIMP GetPreferredAspectRatio(long *plAspectX, long *plAspectY);
+    STDMETHODIMP SetDestinationPosition(long Left, long Top, long Width, long Height);
+    STDMETHODIMP GetDestinationPosition(long *pLeft, long *pTop, long *pWidth, long *pHeight);
+    STDMETHODIMP SetSourcePosition(long Left, long Top, long Width, long Height);
 
 private:
     CVcVideoRenderer *m_pVcRenderer;
@@ -150,6 +169,8 @@ public:
     // Helpers for CVcVideoWindow and CVcBasicVideo
     void GetDefaultVideoSize(LONG *plWidth, LONG *plHeight);
     void GetClientTargetRect(RECT *prcTarget);
+    BOOL IsFullscreenWindow(HWND hwnd, const RECT *prcClient) const;
+    BOOL IsActiveOrStreaming() const { return m_State != State_Stopped; }
     void OnWindowChanged(BOOL fForce);
     VIDEOINFOHEADER *VideoFormat() { return &m_vih; }
 
@@ -167,9 +188,9 @@ private:
     BOOL OvlEscape(DWORD dwCommand, VC4OVL_REQUEST *pReq, VC4OVL_INFO *pInfo);
     BOOL EnsureOverlayLocked(const VC4_FRAME_INFO *pfi);
     BOOL ComputeRectsForWindow(const VC4_FRAME_INFO *pfi, RECT *prcSrc, RECT *prcDst,
-        BOOL *pfVisible);
+        BOOL *pfVisible, BOOL *pfFullscreen);
     void ApplyOverlayShowLocked(const RECT *prcSrc, const RECT *prcDst, BOOL fVisible,
-        BOOL fForce);
+        BOOL fFullscreen, BOOL fForce);
     void ReleaseOverlaySamples(BOOL fDestroy);
     void AutoShowWindow();
 
@@ -194,6 +215,7 @@ private:
     CRITICAL_SECTION m_csOvl;
     BOOL m_fOvlCreated;
     BOOL m_fOvlShown;
+    BOOL m_fShownKeyed;
     BOOL m_fHaveFrame;
     DWORD m_dwOvlW, m_dwOvlH, m_dwOvlPitch;
     DWORD m_dwOvlError;
@@ -212,6 +234,7 @@ private:
     DWORD m_dwMinDeltaMs;
     DWORD m_dwMaxDeltaMs;
     int   m_nStatDroppedBase;
+    BOOL  m_fLoggedHidden;
 };
 
 //------------------------------------------------------------------------------
@@ -224,6 +247,7 @@ CVcVideoWindow::CVcVideoWindow(CVcVideoRenderer *pRenderer, CCritSec *pInterface
 {
     m_pVcRenderer = pRenderer;
     m_hbrKey = CreateSolidBrush(VC4_KEY_RGB);
+    m_fExplicitHide = FALSE;
 }
 
 CVcVideoWindow::~CVcVideoWindow()
@@ -306,23 +330,46 @@ LRESULT CVcVideoWindow::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LP
         {
             PAINTSTRUCT ps;
             HDC hdc = BeginPaint(hwnd, &ps);
-            RECT rcClient, rcTarget;
+            RECT rcClient, rcTarget, rcFill;
+            BOOL fFullscreen = FALSE;
 
             GetClientRect(hwnd, &rcClient);
             rcTarget = rcClient;
             if (m_pVcRenderer != NULL) {
                 m_pVcRenderer->GetClientTargetRect(&rcTarget);
+                fFullscreen = m_pVcRenderer->IsFullscreenWindow(hwnd, &rcClient);
             }
             if (!EqualRect(&rcClient, &rcTarget)) {
+                // Fill only the up-to-4 border strips outside rcTarget so we
+                // never double-paint the video area (avoiding redundant cutout
+                // conversions and visible fullscreen wipes).
                 HBRUSH hbrBorder = CreateSolidBrush(m_BorderColour);
                 if (hbrBorder != NULL) {
-                    FillRect(hdc, &rcClient, hbrBorder);
+                    RECT rcStrip;
+                    if (rcTarget.top > rcClient.top) {
+                        SetRect(&rcStrip, rcClient.left, rcClient.top, rcClient.right, rcTarget.top);
+                        if (IntersectRect(&rcFill, &rcStrip, &ps.rcPaint)) FillRect(hdc, &rcFill, hbrBorder);
+                    }
+                    if (rcTarget.bottom < rcClient.bottom) {
+                        SetRect(&rcStrip, rcClient.left, rcTarget.bottom, rcClient.right, rcClient.bottom);
+                        if (IntersectRect(&rcFill, &rcStrip, &ps.rcPaint)) FillRect(hdc, &rcFill, hbrBorder);
+                    }
+                    if (rcTarget.left > rcClient.left) {
+                        SetRect(&rcStrip, rcClient.left, rcTarget.top, rcTarget.left, rcTarget.bottom);
+                        if (IntersectRect(&rcFill, &rcStrip, &ps.rcPaint)) FillRect(hdc, &rcFill, hbrBorder);
+                    }
+                    if (rcTarget.right < rcClient.right) {
+                        SetRect(&rcStrip, rcTarget.right, rcTarget.top, rcClient.right, rcTarget.bottom);
+                        if (IntersectRect(&rcFill, &rcStrip, &ps.rcPaint)) FillRect(hdc, &rcFill, hbrBorder);
+                    }
                     DeleteObject(hbrBorder);
                 }
             }
-            if (m_hbrKey != NULL && rcTarget.right > rcTarget.left &&
-                rcTarget.bottom > rcTarget.top) {
-                FillRect(hdc, &rcTarget, m_hbrKey);
+            // In fullscreen the plain HVS overlay covers rcTarget above the
+            // framebuffer, so only paint the colour key in windowed mode.
+            if (!fFullscreen && m_hbrKey != NULL &&
+                IntersectRect(&rcFill, &rcTarget, &ps.rcPaint)) {
+                FillRect(hdc, &rcFill, m_hbrKey);
             }
             EndPaint(hwnd, &ps);
             if (m_pVcRenderer != NULL) {
@@ -371,9 +418,41 @@ LRESULT CVcVideoWindow::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LP
     return CBaseWindow::OnReceiveMessage(hwnd, uMsg, wParam, lParam);
 }
 
+STDMETHODIMP CVcVideoWindow::put_AutoShow(long AutoShow)
+{
+    HRESULT hr = CBaseControlWindow::put_AutoShow(AutoShow);
+    return hr;
+}
+
+STDMETHODIMP CVcVideoWindow::put_WindowStyle(long WindowStyle)
+{
+    HRESULT hr = CBaseControlWindow::put_WindowStyle(WindowStyle);
+    if (SUCCEEDED(hr) && m_pVcRenderer != NULL) {
+        m_pVcRenderer->OnWindowChanged(FALSE);
+    }
+    return hr;
+}
+
+STDMETHODIMP CVcVideoWindow::put_WindowStyleEx(long WindowStyleEx)
+{
+    HRESULT hr = CBaseControlWindow::put_WindowStyleEx(WindowStyleEx);
+    return hr;
+}
+
 STDMETHODIMP CVcVideoWindow::put_Owner(OAHWND Owner)
 {
     HRESULT hr = CBaseControlWindow::put_Owner(Owner);
+    if (SUCCEEDED(hr) && Owner != NULL && m_pVcRenderer != NULL) {
+        // Fullscreen exit restores the destination rect via SetDestinationPosition
+        // right before re-attaching the owner, which would otherwise leave
+        // m_fDefaultTarget=FALSE and prevent subsequent window resizes from
+        // scaling the video.
+        m_pVcRenderer->SetDefaultTargetRect();
+        if (m_pVcRenderer->IsActiveOrStreaming() && !m_fExplicitHide &&
+            m_hwnd != NULL && !IsWindowVisible(m_hwnd)) {
+            DoShowWindow(SW_SHOWNOACTIVATE);
+        }
+    }
     if (SUCCEEDED(hr) && m_pVcRenderer != NULL) {
         m_pVcRenderer->OnWindowChanged(TRUE);
     }
@@ -383,6 +462,9 @@ STDMETHODIMP CVcVideoWindow::put_Owner(OAHWND Owner)
 STDMETHODIMP CVcVideoWindow::put_Visible(long Visible)
 {
     HRESULT hr = CBaseControlWindow::put_Visible(Visible);
+    if (SUCCEEDED(hr)) {
+        m_fExplicitHide = (Visible == OAFALSE);
+    }
     if (SUCCEEDED(hr) && m_pVcRenderer != NULL) {
         m_pVcRenderer->OnWindowChanged(TRUE);
     }
@@ -392,6 +474,9 @@ STDMETHODIMP CVcVideoWindow::put_Visible(long Visible)
 STDMETHODIMP CVcVideoWindow::put_WindowState(long WindowState)
 {
     HRESULT hr = CBaseControlWindow::put_WindowState(WindowState);
+    if (SUCCEEDED(hr)) {
+        m_fExplicitHide = (WindowState == SW_HIDE);
+    }
     if (SUCCEEDED(hr) && m_pVcRenderer != NULL) {
         m_pVcRenderer->OnWindowChanged(TRUE);
     }
@@ -440,6 +525,36 @@ STDMETHODIMP CVcVideoWindow::SetWindowPosition(long Left, long Top, long Width, 
     if (SUCCEEDED(hr) && m_pVcRenderer != NULL) {
         m_pVcRenderer->OnWindowChanged(FALSE);
     }
+    return hr;
+}
+
+STDMETHODIMP CVcVideoWindow::GetWindowPosition(long *pLeft, long *pTop, long *pWidth, long *pHeight)
+{
+    HRESULT hr = CBaseControlWindow::GetWindowPosition(pLeft, pTop, pWidth, pHeight);
+    return hr;
+}
+
+STDMETHODIMP CVcVideoWindow::put_FullScreenMode(long FullScreenMode)
+{
+    HRESULT hr = CBaseControlWindow::put_FullScreenMode(FullScreenMode);
+    return hr;
+}
+
+STDMETHODIMP CVcVideoWindow::get_FullScreenMode(long *FullScreenMode)
+{
+    HRESULT hr = CBaseControlWindow::get_FullScreenMode(FullScreenMode);
+    return hr;
+}
+
+STDMETHODIMP CVcVideoWindow::GetMinIdealImageSize(long *pWidth, long *pHeight)
+{
+    HRESULT hr = CBaseControlWindow::GetMinIdealImageSize(pWidth, pHeight);
+    return hr;
+}
+
+STDMETHODIMP CVcVideoWindow::GetMaxIdealImageSize(long *pWidth, long *pHeight)
+{
+    HRESULT hr = CBaseControlWindow::GetMaxIdealImageSize(pWidth, pHeight);
     return hr;
 }
 
@@ -512,6 +627,49 @@ HRESULT CVcBasicVideo::OnUpdateRectangles()
     return NOERROR;
 }
 
+STDMETHODIMP CVcBasicVideo::GetVideoSize(long *pWidth, long *pHeight)
+{
+    return CBaseControlVideo::GetVideoSize(pWidth, pHeight);
+}
+
+STDMETHODIMP CVcBasicVideo::get_VideoWidth(long *pVideoWidth)
+{
+    return CBaseControlVideo::get_VideoWidth(pVideoWidth);
+}
+
+STDMETHODIMP CVcBasicVideo::get_VideoHeight(long *pVideoHeight)
+{
+    return CBaseControlVideo::get_VideoHeight(pVideoHeight);
+}
+
+STDMETHODIMP CVcBasicVideo::GetPreferredAspectRatio(long *plAspectX, long *plAspectY)
+{
+    LONG w = 0, h = 0;
+
+    if (plAspectX == NULL || plAspectY == NULL) return E_POINTER;
+    if (m_pPin == NULL || !m_pPin->IsConnected()) return VFW_E_NOT_CONNECTED;
+    m_pVcRenderer->GetDefaultVideoSize(&w, &h);
+    *plAspectX = w;
+    *plAspectY = h;
+    return S_OK;
+}
+
+STDMETHODIMP CVcBasicVideo::SetDestinationPosition(long Left, long Top, long Width, long Height)
+{
+    HRESULT hr = CBaseControlVideo::SetDestinationPosition(Left, Top, Width, Height);
+    return hr;
+}
+
+STDMETHODIMP CVcBasicVideo::GetDestinationPosition(long *pLeft, long *pTop, long *pWidth, long *pHeight)
+{
+    return CBaseControlVideo::GetDestinationPosition(pLeft, pTop, pWidth, pHeight);
+}
+
+STDMETHODIMP CVcBasicVideo::SetSourcePosition(long Left, long Top, long Width, long Height)
+{
+    return CBaseControlVideo::SetSourcePosition(Left, Top, Width, Height);
+}
+
 //------------------------------------------------------------------------------
 // CVcVideoRenderer
 //
@@ -552,6 +710,7 @@ CVcVideoRenderer::CVcVideoRenderer(LPUNKNOWN pUnk, HRESULT *phr)
 
     m_fOvlCreated = FALSE;
     m_fOvlShown = FALSE;
+    m_fShownKeyed = FALSE;
     m_fHaveFrame = FALSE;
     m_dwOvlW = m_dwOvlH = m_dwOvlPitch = 0;
     m_dwOvlError = 0;
@@ -569,6 +728,7 @@ CVcVideoRenderer::CVcVideoRenderer(LPUNKNOWN pUnk, HRESULT *phr)
     m_dwMinDeltaMs = 0xFFFFFFFF;
     m_dwMaxDeltaMs = 0;
     m_nStatDroppedBase = 0;
+    m_fLoggedHidden = FALSE;
 
     if (SUCCEEDED(*phr)) {
         // Ensure our input pin exists and is wired to IVideoWindow / IBasicVideo
@@ -601,7 +761,8 @@ STDMETHODIMP CVcVideoRenderer::NonDelegatingQueryInterface(REFIID riid, void **p
     if (riid == IID_IVideoWindow) {
         return m_window.NonDelegatingQueryInterface(riid, ppv);
     }
-    if (riid == IID_IBasicVideo) {
+    if (riid == IID_IBasicVideo || riid == IID_IBasicVideo2 ||
+        riid == IID_IAMVideoTransform) {
         return m_basicVideo.NonDelegatingQueryInterface(riid, ppv);
     }
     return CBaseVideoRenderer::NonDelegatingQueryInterface(riid, ppv);
@@ -672,6 +833,7 @@ BOOL CVcVideoRenderer::EnsureOverlayLocked(const VC4_FRAME_INFO *pfi)
     }
     m_fOvlCreated = TRUE;
     m_fOvlShown = FALSE;
+    m_fShownKeyed = FALSE;
     m_dwOvlW = pfi->dwWidth;
     m_dwOvlH = pfi->dwHeight;
     m_dwOvlPitch = pfi->dwPitch;
@@ -689,9 +851,17 @@ BOOL CVcVideoRenderer::EnsureOverlayLocked(const VC4_FRAME_INFO *pfi)
     return TRUE;
 }
 
+BOOL CVcVideoRenderer::IsFullscreenWindow(HWND hwnd, const RECT *prcClient) const
+{
+    if (hwnd == NULL || prcClient == NULL) return FALSE;
+    if (GetParent(hwnd) != NULL) return FALSE;
+    return (prcClient->right - prcClient->left) >= m_lScreenW &&
+        (prcClient->bottom - prcClient->top) >= m_lScreenH;
+}
+
 // Compute source & screen destination rectangles without holding m_csOvl
 BOOL CVcVideoRenderer::ComputeRectsForWindow(const VC4_FRAME_INFO *pfi, RECT *prcSrc,
-    RECT *prcDst, BOOL *pfVisible)
+    RECT *prcDst, BOOL *pfVisible, BOOL *pfFullscreen)
 {
     HWND hwnd = m_window.GetWindowHWND();
     RECT rcClient, rcTarget, rcSrc;
@@ -699,19 +869,32 @@ BOOL CVcVideoRenderer::ComputeRectsForWindow(const VC4_FRAME_INFO *pfi, RECT *pr
     BOOL fVis;
 
     *pfVisible = FALSE;
+    *pfFullscreen = FALSE;
     SetRectEmpty(prcSrc);
     SetRectEmpty(prcDst);
     if (hwnd == NULL || !IsWindow(hwnd)) return FALSE;
 
     fVis = IsWindowVisible(hwnd);
-    if (!fVis) return TRUE;
+    if (!fVis) {
+        if (!m_fLoggedHidden) {
+            RECT rcW = { 0, 0, 0, 0 };
+            GetWindowRect(hwnd, &rcW);
+            DsLog("vcvrend: hidden (IsWindowVisible=0, wnd=(%d,%d)-(%d,%d), parent=0x%08x, style=0x%08x)",
+                rcW.left, rcW.top, rcW.right, rcW.bottom,
+                (DWORD)GetParent(hwnd), (DWORD)GetWindowLong(hwnd, GWL_STYLE));
+            m_fLoggedHidden = TRUE;
+        }
+        return TRUE;
+    }
     if (!GetClientRect(hwnd, &rcClient)) return TRUE;
 
     EnterCriticalSection(&m_csOvl);
     if (m_fDefaultTarget) {
         rcTarget = rcClient;
     } else {
-        rcTarget = m_rcTarget;
+        if (!IntersectRect(&rcTarget, &m_rcTarget, &rcClient)) {
+            SetRectEmpty(&rcTarget);
+        }
     }
     if (m_fDefaultSource) {
         rcSrc = pfi->rcCrop;
@@ -734,6 +917,12 @@ BOOL CVcVideoRenderer::ComputeRectsForWindow(const VC4_FRAME_INFO *pfi, RECT *pr
         rcSrc.bottom = (LONG)pfi->dwHeight;
     }
     if (rcTarget.right <= rcTarget.left || rcTarget.bottom <= rcTarget.top) {
+        if (!m_fLoggedHidden) {
+            DsLog("vcvrend: hidden (empty target (%d,%d)-(%d,%d), client (%d,%d)-(%d,%d))",
+                rcTarget.left, rcTarget.top, rcTarget.right, rcTarget.bottom,
+                rcClient.left, rcClient.top, rcClient.right, rcClient.bottom);
+            m_fLoggedHidden = TRUE;
+        }
         return TRUE;
     }
 
@@ -748,20 +937,28 @@ BOOL CVcVideoRenderer::ComputeRectsForWindow(const VC4_FRAME_INFO *pfi, RECT *pr
     // Must intersect the screen and have non-zero size
     if (prcDst->right <= 0 || prcDst->bottom <= 0 ||
         prcDst->left >= m_lScreenW || prcDst->top >= m_lScreenH) {
+        if (!m_fLoggedHidden) {
+            DsLog("vcvrend: hidden (offscreen dst (%d,%d)-(%d,%d))",
+                prcDst->left, prcDst->top, prcDst->right, prcDst->bottom);
+            m_fLoggedHidden = TRUE;
+        }
         return TRUE;
     }
 
+    m_fLoggedHidden = FALSE;
     *prcSrc = rcSrc;
     *pfVisible = TRUE;
+    *pfFullscreen = IsFullscreenWindow(hwnd, &rcClient);
     return TRUE;
 }
 
 // Caller holds m_csOvl
 void CVcVideoRenderer::ApplyOverlayShowLocked(const RECT *prcSrc, const RECT *prcDst,
-    BOOL fVisible, BOOL fForce)
+    BOOL fVisible, BOOL fFullscreen, BOOL fForce)
 {
     VC4OVL_REQUEST req;
     VC4OVL_INFO info;
+    BOOL fWantKey;
 
     if (!m_fOvlCreated) return;
 
@@ -771,10 +968,16 @@ void CVcVideoRenderer::ApplyOverlayShowLocked(const RECT *prcSrc, const RECT *pr
         req.fShow = FALSE;
         OvlEscape(VC4OVL_CMD_SHOW, &req, &info);
         m_fOvlShown = FALSE;
+        m_fShownKeyed = FALSE;
         return;
     }
 
-    if (!fForce && m_fOvlShown &&
+    // In fullscreen the overlay sits directly above the framebuffer (below the
+    // hardware cursor) with no overlapping desktop windows, so skip the costly
+    // software ARGB cutout plane.
+    fWantKey = (m_fUseColorKey && !fFullscreen);
+
+    if (!fForce && m_fOvlShown && (m_fShownKeyed == fWantKey) &&
         EqualRect(prcSrc, &m_rcShownSrc) &&
         EqualRect(prcDst, &m_rcShownDst)) {
         return;
@@ -784,14 +987,15 @@ void CVcVideoRenderer::ApplyOverlayShowLocked(const RECT *prcSrc, const RECT *pr
     req.rcSrc = *prcSrc;
     req.rcDst = *prcDst;
     req.fShow = TRUE;
-    if (m_fUseColorKey) {
+    if (fWantKey) {
         req.dwFlags = VC4OVL_FLAG_KEYDEST;
         req.dwColorKey = m_dwColorKey;
     }
     if (!OvlEscape(VC4OVL_CMD_SHOW, &req, &info)) {
         DWORD err = GetLastError();
-        if (m_fUseColorKey && err == ERROR_NOT_SUPPORTED) {
+        if (fWantKey && err == ERROR_NOT_SUPPORTED) {
             m_fUseColorKey = FALSE;
+            fWantKey = FALSE;
             DsLog("vcvrend: cutout key not supported, showing plain overlay");
             req.dwFlags = 0;
             req.dwColorKey = 0;
@@ -807,6 +1011,7 @@ void CVcVideoRenderer::ApplyOverlayShowLocked(const RECT *prcSrc, const RECT *pr
         }
     }
     m_fOvlShown = TRUE;
+    m_fShownKeyed = fWantKey;
     m_rcShownSrc = *prcSrc;
     m_rcShownDst = *prcDst;
 }
@@ -827,6 +1032,7 @@ void CVcVideoRenderer::ReleaseOverlaySamples(BOOL fDestroy)
             OvlEscape(VC4OVL_CMD_DESTROY, &req, &info);
             m_fOvlCreated = FALSE;
             m_fOvlShown = FALSE;
+            m_fShownKeyed = FALSE;
             m_dwOvlW = m_dwOvlH = m_dwOvlPitch = 0;
             SetRectEmpty(&m_rcShownSrc);
             SetRectEmpty(&m_rcShownDst);
@@ -835,6 +1041,7 @@ void CVcVideoRenderer::ReleaseOverlaySamples(BOOL fDestroy)
             req.fShow = FALSE;
             OvlEscape(VC4OVL_CMD_SHOW, &req, &info);
             m_fOvlShown = FALSE;
+            m_fShownKeyed = FALSE;
         }
     }
     p1 = m_pShown;
@@ -855,9 +1062,16 @@ void CVcVideoRenderer::AutoShowWindow()
 {
     HWND hwnd = m_window.GetWindowHWND();
 
-    if (hwnd != NULL && m_window.IsAutoShowEnabled() && !IsWindowVisible(hwnd)) {
+    if (hwnd == NULL || IsWindowVisible(hwnd)) return;
+    if (m_window.IsAutoShowEnabled()) {
         m_window.ActivateWindow();
         m_window.DoShowWindow(SW_SHOWNORMAL);
+    } else if (m_window.GetOwnerWindow() != NULL && !m_window.IsExplicitlyHidden()) {
+        // WMP OCX (msdxm.dll) sets put_AutoShow(OAFALSE), embeds our window
+        // via put_Owner + put_WindowStyle + SetWindowPosition and starts the
+        // graph without calling put_Visible(OATRUE). Show the embedded child
+        // window once streaming starts unless the host explicitly hid it.
+        m_window.DoShowWindow(SW_SHOWNOACTIVATE);
     }
 }
 
@@ -891,7 +1105,7 @@ void CVcVideoRenderer::OnWindowChanged(BOOL fForce)
     VC4_FRAME_INFO fi;
     BOOL fHave;
     RECT rcSrc, rcDst;
-    BOOL fVis;
+    BOOL fVis, fFullscreen;
 
     EnterCriticalSection(&m_csOvl);
     fHave = (m_fOvlCreated && m_fHaveFrame);
@@ -899,11 +1113,11 @@ void CVcVideoRenderer::OnWindowChanged(BOOL fForce)
     LeaveCriticalSection(&m_csOvl);
 
     if (!fHave) return;
-    if (!ComputeRectsForWindow(&fi, &rcSrc, &rcDst, &fVis)) return;
+    if (!ComputeRectsForWindow(&fi, &rcSrc, &rcDst, &fVis, &fFullscreen)) return;
 
     EnterCriticalSection(&m_csOvl);
     if (m_fOvlCreated) {
-        ApplyOverlayShowLocked(&rcSrc, &rcDst, fVis, fForce);
+        ApplyOverlayShowLocked(&rcSrc, &rcDst, fVis, fFullscreen, fForce);
     }
     LeaveCriticalSection(&m_csOvl);
 }
@@ -1033,9 +1247,23 @@ HRESULT CVcVideoRenderer::CompleteConnect(IPin *pReceivePin)
 {
     HRESULT hr = CBaseVideoRenderer::CompleteConnect(pReceivePin);
     if (SUCCEEDED(hr)) {
+        HWND hwnd = m_window.GetWindowHWND();
         m_dwOvlError = 0;
+        m_window.ResetExplicitHide();
         m_window.CompleteConnect();
-        SendNotifyWindow(pReceivePin, m_window.GetWindowHWND());
+        // Size the hidden default window to the connected video dimensions so
+        // GetClientRect / GetDestinationPosition / GetWindowPosition reflect
+        // the real video size instead of DEFWIDTH x DEFHEIGHT (320x240).
+        if (hwnd != NULL && IsWindow(hwnd) && GetParent(hwnd) == NULL) {
+            RECT rc = m_window.GetDefaultRect();
+            AdjustWindowRectEx(&rc, GetWindowLong(hwnd, GWL_STYLE), FALSE,
+                GetWindowLong(hwnd, GWL_EXSTYLE));
+            SetWindowPos(hwnd, HWND_TOP, 0, 0,
+                rc.right - rc.left, rc.bottom - rc.top,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        SendNotifyWindow(pReceivePin, hwnd);
+        m_basicVideo.OnVideoSizeChange();
     }
     return hr;
 }
@@ -1060,6 +1288,7 @@ HRESULT CVcVideoRenderer::Active()
     m_dwMinDeltaMs = 0xFFFFFFFF;
     m_dwMaxDeltaMs = 0;
     m_nStatDroppedBase = 0;
+    m_fLoggedHidden = FALSE;
     AutoShowWindow();
     return CBaseVideoRenderer::Active();
 }
@@ -1128,6 +1357,7 @@ HRESULT CVcVideoRenderer::DoRenderSample(IMediaSample *pMediaSample)
     VC4_FRAME_INFO fi;
     RECT rcSrc, rcDst;
     BOOL fVis = FALSE;
+    BOOL fFullscreen = FALSE;
     IMediaSample *pToRelease = NULL;
     DWORD dwRetireWait = 0;
     VC4OVL_REQUEST req;
@@ -1172,7 +1402,7 @@ HRESULT CVcVideoRenderer::DoRenderSample(IMediaSample *pMediaSample)
         }
     }
 
-    ComputeRectsForWindow(&fi, &rcSrc, &rcDst, &fVis);
+    ComputeRectsForWindow(&fi, &rcSrc, &rcDst, &fVis, &fFullscreen);
 
     EnterCriticalSection(&m_csOvl);
     fFirstOverlay = !m_fOvlCreated;
@@ -1182,7 +1412,7 @@ HRESULT CVcVideoRenderer::DoRenderSample(IMediaSample *pMediaSample)
     }
     m_lastFrame = fi;
     m_fHaveFrame = TRUE;
-    ApplyOverlayShowLocked(&rcSrc, &rcDst, fVis, FALSE);
+    ApplyOverlayShowLocked(&rcSrc, &rcDst, fVis, fFullscreen, FALSE);
 
     // Always flip the external bus addresses (if the window is currently
     // hidden, vc4disp stores the addresses with the plane off so showing the
