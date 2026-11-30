@@ -22,4 +22,19 @@ DEFINE_GUID(CLSID_CeonpiVcVideoDecoder,
 DEFINE_GUID(CLSID_CeonpiAacDecoder,
     0x6f2d86e8, 0xdc56, 0x4555, 0x9e, 0x05, 0x35, 0xb6, 0x25, 0x72, 0xaf, 0x49);
 
+// P2 VideoCore zero-copy overlay video renderer (vcvrend.dll)
+// {4b7f2c1a-8e31-4a5d-9c24-6d1e8a5b3f72}
+DEFINE_GUID(CLSID_CeonpiVcVideoRenderer,
+    0x4b7f2c1a, 0x8e31, 0x4a5d, 0x9c, 0x24, 0x6d, 0x1e, 0x8a, 0x5b, 0x3f, 0x72);
+
+// P2 private zero-copy video subtype between vcvdec.dll and vcvrend.dll
+// {c3a1f840-5b2e-4d79-a612-8e4c9f0d2b51}
+DEFINE_GUID(MEDIASUBTYPE_VC4_FRAME,
+    0xc3a1f840, 0x5b2e, 0x4d79, 0xa6, 0x12, 0x8e, 0x4c, 0x9f, 0x0d, 0x2b, 0x51);
+
+// P2 COM interface on vcvdec's zero-copy IMediaSample (vc4frame.h)
+// {7e9d4b22-1c6a-4f83-b035-9a2d7c4e6f18}
+DEFINE_GUID(IID_IVc4Frame,
+    0x7e9d4b22, 0x1c6a, 0x4f83, 0xb0, 0x35, 0x9a, 0x2d, 0x7c, 0x4e, 0x6f, 0x18);
+
 #endif

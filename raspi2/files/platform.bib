@@ -208,6 +208,15 @@ IF BSP_DSHOW_VCVDEC
     vcvdec.dll         $(_FLATRELEASEDIR)\vcvdec.dll                   NK
 ENDIF BSP_DSHOW_VCVDEC
 
+; VideoCore zero-copy overlay video renderer (src\dshow\vcvrend): displays
+; MEDIASUBTYPE_VC4_FRAME buffers from vcvdec.dll directly on vc4disp's HVS
+; overlay with colour-key cutout. Optional: set BSP_DSHOW_VCVREND=1 (catalog
+; item "VideoCore overlay video renderer (DirectShow)"); registered in
+; platform.reg.
+IF BSP_DSHOW_VCVREND
+    vcvrend.dll        $(_FLATRELEASEDIR)\vcvrend.dll                  NK
+ENDIF BSP_DSHOW_VCVREND
+
 ; AAC audio decoder filter (src\dshow\aacdec, Fraunhofer FDK AAC library in
 ; src\dshow\fdkaac). Optional: set BSP_DSHOW_AACDEC=1 (catalog item "AAC audio
 ; decoder (DirectShow, fdk-aac)"); registered in platform.reg.

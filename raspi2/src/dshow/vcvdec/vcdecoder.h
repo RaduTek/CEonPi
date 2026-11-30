@@ -22,8 +22,10 @@
 #define VCDEC_MAX_OUT       16
 
 typedef struct {
-    int index;                  // output buffer (ReturnFrame)
+    int index;                  // output buffer (ReturnFrame / ReturnFrameGen)
+    DWORD poolGen;              // output pool generation (for async zero-copy return)
     const BYTE *pData;          // I420: Y pitch x height, then U, V (pitch/2)
+    DWORD busAddr;              // VideoCore bus address of Y plane
     LONGLONG pts;               // us, or MMAL_TIME_UNKNOWN
     DWORD flags;                // MMAL_BUFFER_HEADER_FLAG_*
 } VCDEC_FRAME;
@@ -51,10 +53,13 @@ public:
     HRESULT Flush();
 
     // Output thread: Service handles a pending format change; TakeFrame
-    // pops the next decoded frame; ReturnFrame gives its buffer back.
+    // pops the next decoded frame; ReturnFrame / ReturnFrameGen gives its
+    // buffer back (ReturnFrameGen is safe from any thread and ignores stale
+    // pool generations after Close or buffer reallocation).
     void Service();
     BOOL TakeFrame(VCDEC_FRAME *pFrame);
     void ReturnFrame(int index);
+    void ReturnFrameGen(int index, DWORD poolGen);
 
     BOOL EosReceived() const { return m_fEosReceived; }
     BOOL ErrorReported() const { return m_nErrorEvents != 0; }
@@ -65,6 +70,7 @@ public:
     DWORD Height() const { return m_fmtH; }
     DWORD Pitch() const { return m_fmtPitch; }
     const MMAL_RECT_T &Crop() const { return m_crop; }
+    const MMAL_RATIONAL_T &Par() const { return m_par; }
     DWORD FormatChanges() const { return m_nFormatChanges; }
     DWORD Decoded() const { return m_nDecoded; }
 
@@ -91,6 +97,8 @@ private:
     BOOL SendOutput(int i);
     BOOL MayFeed();
     DWORD WaitReturned(BOOL fInput);
+    DWORD CountTaken();
+    DWORD WaitTaken(DWORD dwTimeoutMs);
     void FreeOutputBuffers();
     void SetGeometry(const MMAL_ES_SPECIFIC_FORMAT_T *es);
     BOOL HandleFormatChange();
@@ -123,6 +131,8 @@ private:
 
     DWORD m_fmtW, m_fmtH, m_fmtPitch;
     MMAL_RECT_T m_crop;
+    MMAL_RATIONAL_T m_par;
+    DWORD m_dwPoolGen;
 };
 
 #endif

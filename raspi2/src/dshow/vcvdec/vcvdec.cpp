@@ -43,6 +43,7 @@
 #include <vchiqapi.h>
 #include "dsguids.h"
 #include "dsutil.h"
+#include "vc4frame.h"
 #include "vcdecoder.h"
 
 #define EOS_TIMEOUT_MS          2000
@@ -51,6 +52,7 @@
 #define MAX_CONFIG_BYTES        1024
 #define MAX_DECODE_WIDTH        1920
 #define MAX_DECODE_HEIGHT       1088
+#define VC4_DUMMY_BUF_SIZE      64          // tiny backing buffer for zero-copy samples
 
 // {e436eb81-524f-11ce-9f53-0020af0ba770}
 static const GUID s_MEDIASUBTYPE_MPEG1Payload =
@@ -170,6 +172,109 @@ static BOOL CodecAllowed(DWORD dwEncoding)
 }
 
 //------------------------------------------------------------------------------
+// Zero-copy sample and allocator (MEDIASUBTYPE_VC4_FRAME -> vcvrend.dll)
+//
+// Each CVcMediaSample wraps one MMAL output buffer reference (index + poolGen)
+// and exposes IVc4Frame. When the sample's final Release() returns it to
+// CVcAllocator::ReleaseBuffer(), the buffer is given straight back to
+// CVcDecoder. Dropped, flushed or late-stopped samples therefore never leak
+// VideoCore memory.
+//
+
+class CVcVideoDecoder;
+
+class CVcMediaSample : public CMediaSample, public IVc4Frame
+{
+public:
+    CVcMediaSample(CBaseAllocator *pAllocator, HRESULT *phr, LPBYTE pBuffer, LONG length)
+        : CMediaSample(NAME("VC4 zero-copy sample"), pAllocator, phr, pBuffer, length)
+    {
+        memset(&m_info, 0, sizeof(m_info));
+        m_nBufIndex = -1;
+        m_dwPoolGen = 0;
+    }
+
+    STDMETHODIMP QueryInterface(REFIID riid, void **ppv)
+    {
+        if (ppv == NULL) return E_POINTER;
+        if (riid == IID_IVc4Frame) {
+            *ppv = (IVc4Frame *)this;
+            AddRef();
+            return S_OK;
+        }
+        return CMediaSample::QueryInterface(riid, ppv);
+    }
+
+    STDMETHODIMP_(ULONG) AddRef() { return CMediaSample::AddRef(); }
+    STDMETHODIMP_(ULONG) Release() { return CMediaSample::Release(); }
+
+    STDMETHODIMP GetVc4Frame(VC4_FRAME_INFO *pInfo)
+    {
+        if (pInfo == NULL) return E_POINTER;
+        if (m_nBufIndex < 0) return E_FAIL;
+        *pInfo = m_info;
+        return S_OK;
+    }
+
+    void AttachFrame(const VC4_FRAME_INFO *pInfo, int index, DWORD poolGen)
+    {
+        m_info = *pInfo;
+        m_nBufIndex = index;
+        m_dwPoolGen = poolGen;
+    }
+
+    void DetachFrame(int *pIndex, DWORD *pPoolGen)
+    {
+        *pIndex = m_nBufIndex;
+        *pPoolGen = m_dwPoolGen;
+        m_nBufIndex = -1;
+        m_dwPoolGen = 0;
+    }
+
+private:
+    VC4_FRAME_INFO m_info;
+    int m_nBufIndex;
+    DWORD m_dwPoolGen;
+};
+
+class CVcAllocator : public CBaseAllocator
+{
+public:
+    CVcAllocator(CVcVideoDecoder *pOwner, HRESULT *phr);
+    ~CVcAllocator();
+
+    void DetachOwner();
+
+    STDMETHODIMP SetProperties(ALLOCATOR_PROPERTIES *pRequest, ALLOCATOR_PROPERTIES *pActual);
+    STDMETHODIMP ReleaseBuffer(IMediaSample *pSample);
+
+protected:
+    HRESULT Alloc();
+    void Free();
+    void ReallyFree();
+
+private:
+    CRITICAL_SECTION m_csOwner;
+    CVcVideoDecoder *m_pOwner;
+    BYTE *m_pDummy;
+};
+
+class CVcOutputPin : public CTransformOutputPin
+{
+public:
+    CVcOutputPin(CVcVideoDecoder *pFilter, HRESULT *phr);
+    ~CVcOutputPin();
+
+    HRESULT DecideAllocator(IMemInputPin *pPin, IMemAllocator **ppAlloc);
+    HRESULT BreakConnect();
+    void DetachAllocatorOwner();
+
+private:
+    CVcVideoDecoder *m_pVcFilter;
+    CVcAllocator *m_pVcAlloc;
+};
+
+//------------------------------------------------------------------------------
 // The filter
 //
 
@@ -180,6 +285,8 @@ public:
 
     CVcVideoDecoder(LPUNKNOWN pUnk, HRESULT *phr);
     ~CVcVideoDecoder();
+
+    CBasePin *GetPin(int n);
 
     HRESULT CheckInputType(const CMediaType *mtIn);
     HRESULT CheckTransform(const CMediaType *mtIn, const CMediaType *mtOut);
@@ -194,6 +301,8 @@ public:
     HRESULT StartStreaming();
     HRESULT StopStreaming();
     STDMETHODIMP Stop();
+
+    void ReturnZeroCopyFrame(int index, DWORD poolGen) { m_dec.ReturnFrameGen(index, poolGen); }
 
 private:
     BOOL ParseInputType(const CMediaType *mt, DWORD *pdwEncoding, BOOL *pfFrames,
@@ -214,6 +323,7 @@ private:
     REFERENCE_TIME m_tAvgIn;    // 0 = not stated (or not believable)
 
     // Output layout (from the connected / changed output type)
+    BOOL m_fZeroCopy;
     BOOL m_fYV12;
     LONG m_lOutStride, m_lOutWidth, m_lOutHeight;
 
@@ -240,6 +350,176 @@ private:
     DWORD m_nReceived, m_nDelivered, m_nDeliverFail;
 };
 
+CVcAllocator::CVcAllocator(CVcVideoDecoder *pOwner, HRESULT *phr)
+    : CBaseAllocator(NAME("VC4 zero-copy allocator"), NULL, phr)
+{
+    InitializeCriticalSection(&m_csOwner);
+    m_pOwner = pOwner;
+    m_pDummy = NULL;
+}
+
+CVcAllocator::~CVcAllocator()
+{
+    Decommit();
+    ReallyFree();
+    DeleteCriticalSection(&m_csOwner);
+}
+
+void CVcAllocator::DetachOwner()
+{
+    EnterCriticalSection(&m_csOwner);
+    m_pOwner = NULL;
+    LeaveCriticalSection(&m_csOwner);
+}
+
+STDMETHODIMP CVcAllocator::SetProperties(ALLOCATOR_PROPERTIES *pRequest,
+    ALLOCATOR_PROPERTIES *pActual)
+{
+    CAutoLock lck(this);
+
+    if (pRequest == NULL || pActual == NULL) return E_POINTER;
+    if (m_bCommitted) return VFW_E_ALREADY_COMMITTED;
+    if (m_lFree.GetCount() < m_lAllocated) return VFW_E_BUFFERS_OUTSTANDING;
+
+    m_lCount = max(pRequest->cBuffers, (LONG)VCDEC_MAX_OUT);
+    m_lSize = max(pRequest->cbBuffer, (LONG)VC4_DUMMY_BUF_SIZE);
+    m_lAlignment = max(pRequest->cbAlign, 1L);
+    m_lPrefix = 0;
+    m_bChanged = TRUE;
+
+    pActual->cBuffers = m_lCount;
+    pActual->cbBuffer = m_lSize;
+    pActual->cbAlign = m_lAlignment;
+    pActual->cbPrefix = m_lPrefix;
+    return S_OK;
+}
+
+HRESULT CVcAllocator::Alloc()
+{
+    CAutoLock lck(this);
+    HRESULT hr = CBaseAllocator::Alloc();
+    BYTE *p;
+
+    if (FAILED(hr)) return hr;
+    if (hr == S_FALSE) return NOERROR;
+
+    ReallyFree();
+    m_pDummy = new BYTE[m_lCount * m_lSize];
+    if (m_pDummy == NULL) return E_OUTOFMEMORY;
+    memset(m_pDummy, 0, m_lCount * m_lSize);
+
+    for (p = m_pDummy; m_lAllocated < m_lCount; m_lAllocated++, p += m_lSize) {
+        CVcMediaSample *pSample = new CVcMediaSample(this, &hr, p, m_lSize);
+        if (pSample == NULL) return E_OUTOFMEMORY;
+        if (FAILED(hr)) {
+            delete pSample;
+            return hr;
+        }
+        m_lFree.Add(pSample);
+    }
+    m_bChanged = FALSE;
+    return NOERROR;
+}
+
+void CVcAllocator::Free()
+{
+    // Kept until ReallyFree (destructor or changed properties), as CMemAllocator
+}
+
+void CVcAllocator::ReallyFree()
+{
+    CMediaSample *pSample;
+
+    while ((pSample = m_lFree.RemoveHead()) != NULL) {
+        delete pSample;
+    }
+    m_lAllocated = 0;
+    if (m_pDummy != NULL) {
+        delete[] m_pDummy;
+        m_pDummy = NULL;
+    }
+}
+
+STDMETHODIMP CVcAllocator::ReleaseBuffer(IMediaSample *pSample)
+{
+    CVcMediaSample *pVc = (CVcMediaSample *)pSample;
+    int idx = -1;
+    DWORD gen = 0;
+
+    if (pVc != NULL) pVc->DetachFrame(&idx, &gen);
+    if (idx >= 0) {
+        EnterCriticalSection(&m_csOwner);
+        if (m_pOwner != NULL) m_pOwner->ReturnZeroCopyFrame(idx, gen);
+        LeaveCriticalSection(&m_csOwner);
+    }
+    return CBaseAllocator::ReleaseBuffer(pSample);
+}
+
+CVcOutputPin::CVcOutputPin(CVcVideoDecoder *pFilter, HRESULT *phr)
+    : CTransformOutputPin(NAME("VC4 output pin"), pFilter, phr, L"XForm Out")
+{
+    m_pVcFilter = pFilter;
+    m_pVcAlloc = NULL;
+}
+
+CVcOutputPin::~CVcOutputPin()
+{
+    DetachAllocatorOwner();
+}
+
+void CVcOutputPin::DetachAllocatorOwner()
+{
+    if (m_pVcAlloc != NULL) {
+        m_pVcAlloc->DetachOwner();
+        m_pVcAlloc->Release();
+        m_pVcAlloc = NULL;
+    }
+}
+
+HRESULT CVcOutputPin::BreakConnect()
+{
+    DetachAllocatorOwner();
+    return CTransformOutputPin::BreakConnect();
+}
+
+HRESULT CVcOutputPin::DecideAllocator(IMemInputPin *pPin, IMemAllocator **ppAlloc)
+{
+    if (*m_mt.Subtype() == MEDIASUBTYPE_VC4_FRAME) {
+        HRESULT hr = S_OK;
+        ALLOCATOR_PROPERTIES prop;
+        CVcAllocator *pAlloc;
+
+        DetachAllocatorOwner();
+        pAlloc = new CVcAllocator(m_pVcFilter, &hr);
+        if (pAlloc == NULL) return E_OUTOFMEMORY;
+        if (FAILED(hr)) {
+            delete pAlloc;
+            return hr;
+        }
+        pAlloc->AddRef();
+        *ppAlloc = pAlloc;
+
+        memset(&prop, 0, sizeof(prop));
+        pPin->GetAllocatorRequirements(&prop);
+        if (prop.cbAlign == 0) prop.cbAlign = 1;
+
+        hr = DecideBufferSize(*ppAlloc, &prop);
+        if (SUCCEEDED(hr)) {
+            hr = pPin->NotifyAllocator(*ppAlloc, TRUE);
+            if (SUCCEEDED(hr)) {
+                m_pVcAlloc = pAlloc;
+                m_pVcAlloc->AddRef();
+                return S_OK;
+            }
+        }
+        pAlloc->DetachOwner();
+        (*ppAlloc)->Release();
+        *ppAlloc = NULL;
+        return hr;
+    }
+    return CTransformOutputPin::DecideAllocator(pPin, ppAlloc);
+}
+
 CUnknown * WINAPI CVcVideoDecoder::CreateInstance(LPUNKNOWN pUnk, HRESULT *phr)
 {
     CVcVideoDecoder *p = new CVcVideoDecoder(pUnk, phr);
@@ -254,6 +534,7 @@ CVcVideoDecoder::CVcVideoDecoder(LPUNKNOWN pUnk, HRESULT *phr)
     m_fFrames = TRUE;
     m_lWidth = m_lHeight = 0;
     m_tAvgIn = 0;
+    m_fZeroCopy = FALSE;
     m_fYV12 = TRUE;
     m_lOutStride = m_lOutWidth = m_lOutHeight = 0;
     m_cbConfig = 0;
@@ -275,9 +556,29 @@ CVcVideoDecoder::CVcVideoDecoder(LPUNKNOWN pUnk, HRESULT *phr)
 
 CVcVideoDecoder::~CVcVideoDecoder()
 {
+    if (m_pOutput != NULL) ((CVcOutputPin *)m_pOutput)->DetachAllocatorOwner();
     m_dec.Close();
     if (m_hAbort != NULL) CloseHandle(m_hAbort);
     if (m_hQuit != NULL) CloseHandle(m_hQuit);
+}
+
+CBasePin *CVcVideoDecoder::GetPin(int n)
+{
+    HRESULT hr = S_OK;
+
+    if (m_pInput == NULL) {
+        m_pInput = new CTransformInputPin(NAME("Transform input pin"), this, &hr, L"XForm In");
+        if (m_pInput == NULL) return NULL;
+        m_pOutput = new CVcOutputPin(this, &hr);
+        if (m_pOutput == NULL) {
+            delete m_pInput;
+            m_pInput = NULL;
+            return NULL;
+        }
+    }
+    if (n == 0) return m_pInput;
+    if (n == 1) return m_pOutput;
+    return NULL;
 }
 
 //------------------------------------------------------------------------------
@@ -358,7 +659,17 @@ HRESULT CVcVideoDecoder::CheckTransform(const CMediaType *mtIn, const CMediaType
     DWORD fcc;
 
     (void)mtIn;
-    if (*mtOut->Type() != MEDIATYPE_Video || !IsFourccGuid(*mtOut->Subtype(), &fcc) ||
+    if (*mtOut->Type() != MEDIATYPE_Video) return VFW_E_TYPE_NOT_ACCEPTED;
+    if (*mtOut->Subtype() == MEDIASUBTYPE_VC4_FRAME) {
+        if (*mtOut->FormatType() != FORMAT_VideoInfo ||
+            mtOut->FormatLength() < sizeof(VIDEOINFOHEADER)) {
+            return VFW_E_TYPE_NOT_ACCEPTED;
+        }
+        bmi = &((const VIDEOINFOHEADER *)mtOut->Format())->bmiHeader;
+        if (bmi->biWidth <= 0 || bmi->biHeight == 0) return VFW_E_TYPE_NOT_ACCEPTED;
+        return S_OK;
+    }
+    if (!IsFourccGuid(*mtOut->Subtype(), &fcc) ||
         (fcc != VC_FCC('Y', 'V', '1', '2') && fcc != VC_FCC('I', '4', '2', '0'))) {
         return VFW_E_TYPE_NOT_ACCEPTED;
     }
@@ -383,9 +694,32 @@ HRESULT CVcVideoDecoder::GetMediaType(int iPosition, CMediaType *pmt)
 
     if (!m_pInput->IsConnected()) return E_UNEXPECTED;
     if (iPosition < 0) return E_INVALIDARG;
-    if (iPosition > 3) return VFW_S_NO_MORE_ITEMS;
+    if (iPosition > 4) return VFW_S_NO_MORE_ITEMS;
 
-    // 0 YV12/VIH, 1 I420/VIH, 2 YV12/VIH2, 3 I420/VIH2
+    // 0: zero-copy VC4_FRAME (for vcvrend.dll)
+    if (iPosition == 0) {
+        VIDEOINFOHEADER *v = (VIDEOINFOHEADER *)pmt->AllocFormatBuffer(sizeof(VIDEOINFOHEADER));
+        if (v == NULL) return E_OUTOFMEMORY;
+        memset(v, 0, sizeof(*v));
+        v->AvgTimePerFrame = m_tAvgIn ? m_tAvgIn : DEFAULT_FRAME_TIME;
+        bmi = &v->bmiHeader;
+        bmi->biSize = sizeof(BITMAPINFOHEADER);
+        bmi->biWidth = m_lWidth;
+        bmi->biHeight = m_lHeight;
+        bmi->biPlanes = 1;
+        bmi->biBitCount = 12;
+        bmi->biCompression = VC_FCC('I', '4', '2', '0');
+        bmi->biSizeImage = VC4_DUMMY_BUF_SIZE;
+        pmt->SetType(&MEDIATYPE_Video);
+        pmt->SetSubtype(&MEDIASUBTYPE_VC4_FRAME);
+        pmt->SetFormatType(&FORMAT_VideoInfo);
+        pmt->SetTemporalCompression(FALSE);
+        pmt->SetSampleSize(VC4_DUMMY_BUF_SIZE);
+        return S_OK;
+    }
+
+    // 1 YV12/VIH, 2 I420/VIH, 3 YV12/VIH2, 4 I420/VIH2 (CPU-copy fallback)
+    iPosition--;
     fcc = (iPosition & 1) ? VC_FCC('I', '4', '2', '0') : VC_FCC('Y', 'V', '1', '2');
     fVih2 = (iPosition >= 2);
     cbImage = (DWORD)(m_lWidth * m_lHeight * 3 / 2);
@@ -429,6 +763,17 @@ void CVcVideoDecoder::SetOutputLayout(const CMediaType *pmt)
     const BITMAPINFOHEADER *bmi = NULL;
     DWORD fcc = 0;
 
+    if (*pmt->Subtype() == MEDIASUBTYPE_VC4_FRAME) {
+        if (!m_fZeroCopy || m_lOutWidth != m_lWidth || m_lOutHeight != m_lHeight) {
+            m_fZeroCopy = TRUE;
+            m_lOutStride = m_lWidth;
+            m_lOutWidth = m_lWidth;
+            m_lOutHeight = m_lHeight;
+            DsLog("vcvdec: output VC4 zero-copy, %dx%d", m_lOutWidth, m_lOutHeight);
+        }
+        return;
+    }
+
     if (*pmt->FormatType() == FORMAT_VideoInfo && pmt->FormatLength() >= sizeof(VIDEOINFOHEADER))
         bmi = &((const VIDEOINFOHEADER *)pmt->Format())->bmiHeader;
     else if (*pmt->FormatType() == FORMAT_VideoInfo2 &&
@@ -437,10 +782,12 @@ void CVcVideoDecoder::SetOutputLayout(const CMediaType *pmt)
     if (bmi == NULL) return;
     IsFourccGuid(*pmt->Subtype(), &fcc);
     // Connection attempts set types back and forth: log changes only
-    if (m_fYV12 == (fcc != VC_FCC('I', '4', '2', '0')) && m_lOutStride == bmi->biWidth &&
+    if (!m_fZeroCopy && m_fYV12 == (fcc != VC_FCC('I', '4', '2', '0')) &&
+        m_lOutStride == bmi->biWidth &&
         m_lOutHeight == ((bmi->biHeight < 0) ? -bmi->biHeight : bmi->biHeight)) {
         return;
     }
+    m_fZeroCopy = FALSE;
     m_fYV12 = (fcc != VC_FCC('I', '4', '2', '0'));
     m_lOutStride = bmi->biWidth;
     m_lOutWidth = min(m_lWidth, bmi->biWidth);
@@ -488,6 +835,15 @@ HRESULT CVcVideoDecoder::DecideBufferSize(IMemAllocator *pAlloc, ALLOCATOR_PROPE
     ALLOCATOR_PROPERTIES actual;
     HRESULT hr;
 
+    if (m_fZeroCopy) {
+        if (pProp->cBuffers < (LONG)VCDEC_MAX_OUT) pProp->cBuffers = VCDEC_MAX_OUT;
+        if (pProp->cbBuffer < (LONG)VC4_DUMMY_BUF_SIZE) pProp->cbBuffer = VC4_DUMMY_BUF_SIZE;
+        if (pProp->cbAlign <= 0) pProp->cbAlign = 1;
+        hr = pAlloc->SetProperties(pProp, &actual);
+        if (FAILED(hr)) return hr;
+        if (actual.cbBuffer < pProp->cbBuffer) return E_FAIL;
+        return S_OK;
+    }
     if (pProp->cBuffers < 2) pProp->cBuffers = 2;
     if (pProp->cbBuffer < (LONG)m_pOutput->CurrentMediaType().GetSampleSize())
         pProp->cbBuffer = (LONG)m_pOutput->CurrentMediaType().GetSampleSize();
@@ -725,10 +1081,63 @@ void CVcVideoDecoder::DeliverFrame(const VCDEC_FRAME *pf)
 
     hr = m_pOutput->GetDeliveryBuffer(&pOut, NULL, NULL, 0);
     if (FAILED(hr) || pOut == NULL) {
-        m_dec.ReturnFrame(pf->index);
+        m_dec.ReturnFrameGen(pf->index, pf->poolGen);
         m_nDeliverFail++;
         return;
     }
+
+    // Times: the decoder's pts (us), or one frame after the previous one
+    if (pf->pts != MMAL_TIME_UNKNOWN) {
+        tStart = pf->pts * 10;
+        if (m_fHaveLastOut && tStart > m_tLastOut && tStart - m_tLastOut <= 2000000 && !m_tAvgIn)
+            m_tFrame = (m_tFrame * 7 + (tStart - m_tLastOut)) / 8;
+    } else {
+        tStart = m_fHaveLastOut ? m_tLastOut + m_tFrame : 0;
+    }
+    tStop = tStart + m_tFrame;
+    m_tLastOut = tStart;
+    m_fHaveLastOut = TRUE;
+
+    if (m_fZeroCopy) {
+        VC4_FRAME_INFO fi;
+        DWORD ySize = pitch * fmtH;
+        const MMAL_RATIONAL_T &par = m_dec.Par();
+
+        if (gen != m_lGen || m_fFlushing) {
+            pOut->Release();
+            m_dec.ReturnFrameGen(pf->index, pf->poolGen);
+            return;
+        }
+        fi.dwBusY = pf->busAddr;
+        fi.dwBusU = pf->busAddr + ySize;
+        fi.dwBusV = fi.dwBusU + ySize / 4;
+        fi.dwWidth = m_dec.Width();
+        fi.dwHeight = fmtH;
+        fi.dwPitch = pitch;
+        fi.rcCrop.left = crop.x;
+        fi.rcCrop.top = crop.y;
+        fi.rcCrop.right = crop.x + crop.width;
+        fi.rcCrop.bottom = crop.y + crop.height;
+        fi.dwParNum = (DWORD)par.num;
+        fi.dwParDen = (DWORD)par.den;
+
+        // From here pOut owns the MMAL buffer; CVcAllocator::ReleaseBuffer
+        // returns it to m_dec when the sample's final Release() runs.
+        ((CVcMediaSample *)pOut)->AttachFrame(&fi, pf->index, pf->poolGen);
+        pOut->SetTime(&tStart, &tStop);
+        pOut->SetSyncPoint(TRUE);
+        pOut->SetDiscontinuity(m_fDiscontinuity);
+        pOut->SetPreroll(FALSE);
+        pOut->SetActualDataLength(sizeof(VC4_FRAME_INFO));
+        m_fDiscontinuity = FALSE;
+
+        hr = m_pOutput->Deliver(pOut);
+        pOut->Release();
+        if (hr == S_OK) m_nDelivered++;
+        else m_nDeliverFail++;
+        return;
+    }
+
     // The renderer may change the type (e.g. a DirectDraw surface stride)
     if (pOut->GetMediaType(&pmt) == S_OK && pmt != NULL) {
         CMediaType mt(*pmt);
@@ -737,7 +1146,7 @@ void CVcVideoDecoder::DeliverFrame(const VCDEC_FRAME *pf)
     }
     if (FAILED(pOut->GetPointer(&pDst)) || pDst == NULL || m_lOutStride <= 0) {
         pOut->Release();
-        m_dec.ReturnFrame(pf->index);
+        m_dec.ReturnFrameGen(pf->index, pf->poolGen);
         m_nDeliverFail++;
         return;
     }
@@ -764,19 +1173,8 @@ void CVcVideoDecoder::DeliverFrame(const VCDEC_FRAME *pf)
         memcpy(pDstU + y * (m_lOutStride / 2), pSrcU + y * (pitch / 2), cw);
         memcpy(pDstV + y * (m_lOutStride / 2), pSrcV + y * (pitch / 2), cw);
     }
-    m_dec.ReturnFrame(pf->index);
+    m_dec.ReturnFrameGen(pf->index, pf->poolGen);
 
-    // Times: the decoder's pts (us), or one frame after the previous one
-    if (pf->pts != MMAL_TIME_UNKNOWN) {
-        tStart = pf->pts * 10;
-        if (m_fHaveLastOut && tStart > m_tLastOut && tStart - m_tLastOut <= 2000000 && !m_tAvgIn)
-            m_tFrame = (m_tFrame * 7 + (tStart - m_tLastOut)) / 8;
-    } else {
-        tStart = m_fHaveLastOut ? m_tLastOut + m_tFrame : 0;
-    }
-    tStop = tStart + m_tFrame;
-    m_tLastOut = tStart;
-    m_fHaveLastOut = TRUE;
     pOut->SetTime(&tStart, &tStop);
     pOut->SetSyncPoint(TRUE);
     pOut->SetDiscontinuity(m_fDiscontinuity);

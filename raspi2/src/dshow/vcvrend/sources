@@ -1,0 +1,32 @@
+# VideoCore zero-copy overlay video renderer filter (src\dshow\vcvrend,
+# vcvrend.dll), P2 of the DirectShow plan: accepts MEDIASUBTYPE_VC4_FRAME
+# samples from vcvdec.dll and displays the decoder's I420 VideoCore buffers
+# directly on vc4disp's hardware video overlay (VC4OVL_ESCAPE with
+# VC4OVL_FLAG_EXTERNAL and VC4OVL_FLAG_KEYDEST), with IVideoWindow,
+# IBasicVideo and IQualProp for ceplayer.exe and any DirectShow player.
+# Included in the image only when BSP_DSHOW_VCVREND=1 (catalog item
+# "VideoCore overlay video renderer (DirectShow)"); registered in
+# files\platform.reg; needs BSP_VC4DISP=1 and BSP_DSHOW_VCVDEC=1.
+
+TARGETNAME=vcvrend
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+ERRORFORBANNEDAPIS=0
+
+# strmif.h includes GdiplusPixelFormats.h (public\gdiex\sdk\inc)
+INCLUDES=$(INCLUDES);..\inc;$(_PUBLICROOT)\directx\sdk\inc;$(_PUBLICROOT)\directx\sdk\samples\dshow\BaseClasses;$(_PUBLICROOT)\gdiex\sdk\inc
+
+TARGETLIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\dsutil.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmbase.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmiids.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\ole32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\oleaut32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\uuid.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\mmtimer.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    ..\dllentry.cpp \
+    vcvrend.cpp

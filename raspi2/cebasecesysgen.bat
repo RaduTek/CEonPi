@@ -59,6 +59,8 @@ if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
 @REM with the OS design's own DirectShow items
 if "%BSP_DSHOW_VCVDEC%"=="1" set SYSGEN_DSHOW=1
 if "%BSP_DSHOW_VCVDEC%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+@REM "VideoCore overlay video renderer (DirectShow)": DirectShow
+if "%BSP_DSHOW_VCVREND%"=="1" set SYSGEN_DSHOW=1
 @REM "AAC audio decoder (DirectShow, fdk-aac)": DirectShow (its audio renderer
 @REM is always included), Waveform Audio, the MPEG-4 demultiplexer
 if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_DSHOW=1

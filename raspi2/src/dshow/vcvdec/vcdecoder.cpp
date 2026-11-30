@@ -68,6 +68,9 @@ CVcDecoder::CVcDecoder()
     m_nDecoded = m_nFormatChanges = 0;
     m_fmtW = m_fmtH = m_fmtPitch = 0;
     memset(&m_crop, 0, sizeof(m_crop));
+    m_par.num = 1;
+    m_par.den = 1;
+    m_dwPoolGen = 0;
 }
 
 CVcDecoder::~CVcDecoder()
@@ -262,6 +265,36 @@ DWORD CVcDecoder::WaitReturned(BOOL fInput)
     }
 }
 
+DWORD CVcDecoder::CountTaken()
+{
+    DWORD i, n = 0;
+
+    EnterCriticalSection(&m_cs);
+    for (i = 0; i < m_nOut; i++) {
+        if (m_outb[i].state == OB_TAKEN) n++;
+    }
+    LeaveCriticalSection(&m_cs);
+    return n;
+}
+
+// Caller must NOT hold m_csPort (ReturnFrameGen acquires m_csPort to mark
+// OB_TAKEN -> OB_FREE when the output port is disabled).
+DWORD CVcDecoder::WaitTaken(DWORD dwTimeoutMs)
+{
+    DWORD dwStart = GetTickCount(), nTaken;
+
+    for (;;) {
+        nTaken = CountTaken();
+        if (nTaken == 0) return 0;
+        if (GetTickCount() - dwStart >= dwTimeoutMs) {
+            DsLog("vcvdec: %u output buffers still held by downstream after %u ms", nTaken,
+                dwTimeoutMs);
+            return nTaken;
+        }
+        WaitForSingleObject(m_hInEvent, 10);
+    }
+}
+
 void CVcDecoder::FreeOutputBuffers()
 {
     DWORD i;
@@ -283,6 +316,11 @@ void CVcDecoder::SetGeometry(const MMAL_ES_SPECIFIC_FORMAT_T *es)
         m_crop.width = (int)m_fmtW;
         m_crop.height = (int)m_fmtH;
     }
+    m_par = es->video.par;
+    if (m_par.num <= 0 || m_par.den <= 0) {
+        m_par.num = 1;
+        m_par.den = 1;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -303,6 +341,9 @@ HRESULT CVcDecoder::Open(DWORD dwEncoding, DWORD dwWidth, DWORD dwHeight, DWORD 
     }
 
     Close();
+    EnterCriticalSection(&m_cs);
+    m_dwPoolGen++;
+    LeaveCriticalSection(&m_cs);
     m_dwEncoding = dwEncoding;
     m_fEosReceived = m_fFlushing = FALSE;
     m_nErrorEvents = 0;
@@ -400,8 +441,18 @@ void CVcDecoder::Close()
     EnterCriticalSection(&m_csPort);
     if (m_fOutEnabled) VcMmalPortAction(m_pMmal, &m_out, MMAL_WORKER_PORT_ACTION_DISABLE);
     if (m_fInEnabled) VcMmalPortAction(m_pMmal, &m_in, MMAL_WORKER_PORT_ACTION_DISABLE);
+    EnterCriticalSection(&m_cs);
     m_fOutEnabled = m_fInEnabled = FALSE;
+    LeaveCriticalSection(&m_cs);
     WaitReturned(TRUE);
+    if (CountTaken() > 0) {
+        LeaveCriticalSection(&m_csPort);
+        WaitTaken(500);
+        EnterCriticalSection(&m_csPort);
+    }
+    EnterCriticalSection(&m_cs);
+    m_dwPoolGen++;
+    LeaveCriticalSection(&m_cs);
     if (m_fCompEnabled) VcMmalComponentDisable(m_pMmal, m_comp.hComponent);
     if (m_comp.hComponent != 0) VcMmalComponentDestroy(m_pMmal, m_comp.hComponent);
     m_fCompEnabled = FALSE;
@@ -527,7 +578,9 @@ BOOL CVcDecoder::TakeFrame(VCDEC_FRAME *pFrame)
         m_qCount--;
         m_outb[i].state = OB_TAKEN;
         pFrame->index = (int)i;
+        pFrame->poolGen = m_dwPoolGen;
         pFrame->pData = (const BYTE *)m_outb[i].mem.pvUser;
+        pFrame->busAddr = m_outb[i].mem.dwBusAddr;
         pFrame->pts = m_outb[i].pts;
         pFrame->flags = m_outb[i].flags;
         fHave = TRUE;
@@ -538,16 +591,28 @@ BOOL CVcDecoder::TakeFrame(VCDEC_FRAME *pFrame)
 
 void CVcDecoder::ReturnFrame(int index)
 {
-    if (index < 0 || (DWORD)index >= m_nOut) return;
+    ReturnFrameGen(index, m_dwPoolGen);
+}
+
+void CVcDecoder::ReturnFrameGen(int index, DWORD poolGen)
+{
+    BOOL fSend = FALSE;
+
     EnterCriticalSection(&m_csPort);
-    if (m_outb[index].state == OB_TAKEN) {
-        if (m_fOutEnabled) {
-            SendOutput(index);
+    EnterCriticalSection(&m_cs);
+    if (poolGen == m_dwPoolGen && index >= 0 && (DWORD)index < m_nOut &&
+        m_outb[index].state == OB_TAKEN) {
+        if (m_fOutEnabled && m_pMmal != NULL) {
+            fSend = TRUE;
         } else {
-            EnterCriticalSection(&m_cs);
             m_outb[index].state = OB_FREE;
-            LeaveCriticalSection(&m_cs);
         }
+    }
+    LeaveCriticalSection(&m_cs);
+    if (fSend) {
+        SendOutput(index);
+    } else {
+        SetEvent(m_hInEvent);
     }
     LeaveCriticalSection(&m_csPort);
 }
@@ -590,7 +655,9 @@ BOOL CVcDecoder::HandleFormatChange()
     if (m_fOutEnabled) {
         st = VcMmalPortAction(m_pMmal, &m_out, MMAL_WORKER_PORT_ACTION_DISABLE);
         if (st != MMAL_SUCCESS) DsLog("vcvdec: output disable failed: %s", VcMmalStatusName(st));
+        EnterCriticalSection(&m_cs);
         m_fOutEnabled = FALSE;
+        LeaveCriticalSection(&m_cs);
         WaitReturned(FALSE);
     }
     EnterCriticalSection(&m_cs);
@@ -615,6 +682,15 @@ BOOL CVcDecoder::HandleFormatChange()
     SetGeometry(&m_out.es);
     if (cbNeed > m_cbOut) {
         DsLog("vcvdec: output buffers grow from %u to %u bytes", m_cbOut, cbNeed);
+        if (CountTaken() > 0) {
+            LeaveCriticalSection(&m_csPort);
+            WaitTaken(500);
+            EnterCriticalSection(&m_csPort);
+            if (m_pMmal == NULL) return FALSE;
+        }
+        EnterCriticalSection(&m_cs);
+        m_dwPoolGen++;
+        LeaveCriticalSection(&m_cs);
         FreeOutputBuffers();
         m_cbOut = (cbNeed + 4095) & ~4095;
         for (i = 0; i < m_nOut; i++) {
@@ -624,10 +700,10 @@ BOOL CVcDecoder::HandleFormatChange()
                 break;
             }
         }
+        EnterCriticalSection(&m_cs);
+        for (i = 0; i < m_nOut; i++) m_outb[i].state = OB_FREE;
+        LeaveCriticalSection(&m_cs);
     }
-    EnterCriticalSection(&m_cs);
-    for (i = 0; i < m_nOut; i++) m_outb[i].state = OB_FREE;
-    LeaveCriticalSection(&m_cs);
 
     m_out.port.buffer_num = BUFFER_NUM_HEADERS;
     m_out.port.buffer_size = m_cbOut;
@@ -639,7 +715,11 @@ BOOL CVcDecoder::HandleFormatChange()
         DsLog("vcvdec: output enable failed: %s", VcMmalStatusName(st));
         return FALSE;
     }
+    EnterCriticalSection(&m_cs);
     m_fOutEnabled = TRUE;
-    for (i = 0; i < m_nOut; i++) SendOutput((int)i);
+    LeaveCriticalSection(&m_cs);
+    for (i = 0; i < m_nOut; i++) {
+        if (m_outb[i].state == OB_FREE) SendOutput((int)i);
+    }
     return TRUE;
 }

@@ -32,6 +32,7 @@
     <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DsProbe:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowVcVdec:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowVcVrend:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowAacDec:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
   </Bsp>
@@ -114,13 +115,24 @@
   </Item>
   <Item Id="Item:CEonPi:DshowVcVdec:raspi2">
     <Title>VideoCore video decoder (DirectShow)</Title>
-    <Description>DirectShow decoder filter (vcvdec.dll) that decodes H.264, MPEG-4 Part 2 (incl. Xvid/DivX), H.263, MPEG-1/2 and VC-1 (WVC1) on the VideoCore and outputs YV12/I420 for any video renderer. MPEG-2 and VC-1 need a firmware licence; without one the filter refuses them. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sysgen adds DirectShow and the MPEG-4 demultiplexer. Sets BSP_DSHOW_VCVDEC=1.</Description>
+    <Description>DirectShow decoder filter (vcvdec.dll) that decodes H.264, MPEG-4 Part 2 (incl. Xvid/DivX), H.263, MPEG-1/2 and VC-1 (WVC1) on the VideoCore and outputs zero-copy frames for vcvrend.dll (or YV12/I420 for any video renderer). MPEG-2 and VC-1 need a firmware licence; without one the filter refuses them. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sysgen adds DirectShow and the MPEG-4 demultiplexer. Sets BSP_DSHOW_VCVDEC=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_DSHOW_VCVDEC</Variable>
     <Location>Device Drivers\Multimedia</Location>
     <SourceCode>
       <Title>VIDEOCORE VIDEO DECODER FILTER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\VCVDEC</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowVcVrend:raspi2">
+    <Title>VideoCore overlay video renderer (DirectShow)</Title>
+    <Description>DirectShow video renderer filter (vcvrend.dll) that displays VideoCore decoded frames zero-copy on vc4disp's hardware HVS overlay with destination colour-key cutout, avoiding CPU copies for 720p/1080p playback. Works with "VideoCore video decoder (DirectShow)" and "Display: VideoCore IV (vc4disp)"; declines cleanly if vc4disp is not active so vcvdec falls back to the stock renderer. Sysgen adds DirectShow. Sets BSP_DSHOW_VCVREND=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_VCVREND</Variable>
+    <Location>Device Drivers\Multimedia</Location>
+    <SourceCode>
+      <Title>VIDEOCORE OVERLAY VIDEO RENDERER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\VCVREND</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:DshowAacDec:raspi2">

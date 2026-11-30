@@ -75,7 +75,7 @@ static void DumpPin(int f, int p, IPin *pPin)
     DsLog("dsprobe:     %d.%d: %d types offered", f, p, i);
 }
 
-static void DumpGraph(IGraphBuilder *pGraph)
+static void LogGraph(IGraphBuilder *pGraph)
 {
     IEnumFilters *pEnumF = NULL;
     IBaseFilter *pFilter;
@@ -133,7 +133,7 @@ static void Probe(LPCWSTR pszFile, DWORD dwSeconds)
         hr == VFW_S_PARTIAL_RENDER ? " (partial: some streams have no decoder)" :
         hr == VFW_S_AUDIO_NOT_RENDERED ? " (audio not rendered)" :
         hr == VFW_S_VIDEO_NOT_RENDERED ? " (video not rendered)" : "", GetTickCount() - t);
-    DumpGraph(pGraph);
+    LogGraph(pGraph);
 
     if (SUCCEEDED(hr) && dwSeconds > 0) {
         pGraph->QueryInterface(IID_IMediaControl, (void **)&pControl);

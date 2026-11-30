@@ -50,11 +50,9 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:OsdTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vchiq:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:VdecTest:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:OvlTest:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVdec:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVrend:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -80,11 +78,9 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:OsdTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vchiq:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:VdecTest:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:OvlTest:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVdec:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVrend:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -112,11 +108,9 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:OsdTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vchiq:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:VdecTest:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:OvlTest:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVdec:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVrend:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">

@@ -580,9 +580,39 @@ IF BSP_DSHOW_VCVDEC
    "AllowedZero"=dword:0
    "AllowedMany"=dword:0
 
+; MEDIATYPE_Video / MEDIASUBTYPE_VC4_FRAME (zero-copy to vcvrend.dll)
+[HKEY_CLASSES_ROOT\CLSID\{982c0073-d9ee-42bd-b1b4-f70d8ab9187e}\Pins\Output\Types\{73646976-0000-0010-8000-00AA00389B71}\{C3A1F840-5B2E-4D79-A612-8E4C9F0D2B51}]
+
 ; MEDIATYPE_Video / YV12
 [HKEY_CLASSES_ROOT\CLSID\{982c0073-d9ee-42bd-b1b4-f70d8ab9187e}\Pins\Output\Types\{73646976-0000-0010-8000-00AA00389B71}\{32315659-0000-0010-8000-00AA00389B71}]
 ENDIF BSP_DSHOW_VCVDEC
+
+; VideoCore zero-copy overlay video renderer (src\dshow\vcvrend,
+; BSP_DSHOW_VCVREND=1). Accepts only MEDIASUBTYPE_VC4_FRAME from vcvdec.dll
+; and displays decoded VideoCore frames on vc4disp's hardware HVS overlay with
+; destination colour-key cutout; declines if vc4disp is not active so vcvdec
+; falls back to YV12 + stock Video Renderer / VMR.
+IF BSP_DSHOW_VCVREND
+[HKEY_CLASSES_ROOT\Filter\{4b7f2c1a-8e31-4a5d-9c24-6d1e8a5b3f72}]
+   @="CEonPi VideoCore Overlay Renderer"
+
+[HKEY_CLASSES_ROOT\CLSID\{4b7f2c1a-8e31-4a5d-9c24-6d1e8a5b3f72}]
+   @="CEonPi VideoCore Overlay Renderer"
+   "Merit"=dword:00900000
+
+[HKEY_CLASSES_ROOT\CLSID\{4b7f2c1a-8e31-4a5d-9c24-6d1e8a5b3f72}\InprocServer32]
+   @="vcvrend.dll"
+   "ThreadingModel"="Both"
+
+[HKEY_CLASSES_ROOT\CLSID\{4b7f2c1a-8e31-4a5d-9c24-6d1e8a5b3f72}\Pins\Input]
+   "Direction"=dword:0
+   "IsRendered"=dword:1
+   "AllowedZero"=dword:0
+   "AllowedMany"=dword:0
+
+; MEDIATYPE_Video / MEDIASUBTYPE_VC4_FRAME
+[HKEY_CLASSES_ROOT\CLSID\{4b7f2c1a-8e31-4a5d-9c24-6d1e8a5b3f72}\Pins\Input\Types\{73646976-0000-0010-8000-00AA00389B71}\{C3A1F840-5B2E-4D79-A612-8E4C9F0D2B51}]
+ENDIF BSP_DSHOW_VCVREND
 
 ; AAC audio decoder filter (src\dshow\aacdec, BSP_DSHOW_AACDEC=1): ADTS (0x1600,
 ; what CE 7's MP4 demux delivers) and raw AAC (0x00FF) to PCM. CE 7 has no AAC
