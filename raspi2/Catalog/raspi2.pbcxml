@@ -30,6 +30,9 @@
     <BspItemId>Item:CEonPi:OvlTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:OsdTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DsProbe:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowVcVdec:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowAacDec:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:IdleMon:raspi2">
@@ -96,6 +99,39 @@
     <SourceCode>
       <Title>HARDWARE VIDEO DECODE TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\VDECTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DsProbe:raspi2">
+    <Title>DirectShow probe (test only)</Title>
+    <Description>dsprobe.exe logs the DirectShow graph built for a media file; dsprobeflt.dll is a logging sink filter with a very high merit that takes every video and audio stream, so NOTHING PLAYS while this item is in the image. For finding out what the demultiplexers deliver and what players ask of a renderer. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSPROBE</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowVcVdec:raspi2">
+    <Title>VideoCore video decoder (DirectShow)</Title>
+    <Description>DirectShow decoder filter (vcvdec.dll) that decodes H.264, MPEG-4 Part 2 (incl. Xvid/DivX), H.263, MPEG-1/2 and VC-1 (WVC1) on the VideoCore and outputs YV12/I420 for any video renderer. MPEG-2 and VC-1 need a firmware licence; without one the filter refuses them. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sysgen adds DirectShow and the MPEG-4 demultiplexer. Sets BSP_DSHOW_VCVDEC=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_VCVDEC</Variable>
+    <Location>Device Drivers\Multimedia</Location>
+    <SourceCode>
+      <Title>VIDEOCORE VIDEO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\VCVDEC</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowAacDec:raspi2">
+    <Title>AAC audio decoder (DirectShow, fdk-aac)</Title>
+    <Description>DirectShow decoder filter (aacdec.dll) for AAC audio (LC, HE-AAC; ADTS as the MPEG-4 demultiplexer delivers it, or raw AAC) to 16-bit stereo PCM, built on the Fraunhofer FDK AAC library (src\dshow\fdkaac, its licence in NOTICE there; no patent licence is granted with it). Needed to play MP4 files with AAC sound: CE 7's MPEG-4 demultiplexer stops the whole file when its audio stream has no decoder. Sysgen adds DirectShow, Waveform Audio and the MPEG-4 demultiplexer. Sets BSP_DSHOW_AACDEC=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_AACDEC</Variable>
+    <Location>Device Drivers\Multimedia</Location>
+    <SourceCode>
+      <Title>AAC AUDIO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\AACDEC</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:SdRoot:raspi2">

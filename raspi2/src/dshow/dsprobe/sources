@@ -1,0 +1,23 @@
+# DirectShow graph probe (src\dshow\dsprobe, dsprobe.exe), P0 of the
+# DirectShow plan: "dsprobe FILE [-t SECONDS]" builds the playback graph for
+# FILE and logs its filters, pins and media types, then runs it.
+# Included in the image only when BSP_DSPROBE=1.
+
+TARGETNAME=dsprobe
+TARGETTYPE=PROGRAM
+EXEENTRY=WinMainCRTStartup
+ERRORFORBANNEDAPIS=0
+
+# strmif.h includes GdiplusPixelFormats.h (public\gdiex\sdk\inc)
+INCLUDES=$(INCLUDES);..\inc;$(_PUBLICROOT)\directx\sdk\inc;$(_PUBLICROOT)\directx\sdk\samples\dshow\BaseClasses;$(_PUBLICROOT)\gdiex\sdk\inc
+
+TARGETLIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\dsutil.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmiids.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\ole32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\uuid.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    dsprobe.cpp

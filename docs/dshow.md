@@ -6,18 +6,18 @@ VideoCore decoding the video and the ARM decoding AAC sound. Builds on the hardw
 (`docs/hwdecode.md`: VCHIQ, MMAL client `vcmmal.lib`, `vdectest`).
 
 Plan file (milestones, decisions): `~/.claude/plans/vc4-dshow.md`. This file is the state of the
-work and what was learned. **Status 2026-11-30: P0 verified; P1 builds and connects, P3 decodes
-nothing yet (fdk-aac investigation below). Nothing of P0-P3 is committed yet** (branch `vchiq`,
-last commit `5042a64` = H6).
+work and what was learned. **Status 2026-11-30: P0, P1 (copy path) and P3 (AAC) verified playing
+in `ceplayer.exe` (720p H.264 + AAC MP4 and AAC-only). Nothing of P0-P3 is committed yet** (branch
+`vchiq`, last commit `5042a64` = H6).
 
 ## Milestones
 
 | | What | State |
 |---|---|---|
 | P0 | `dsprobe.exe` + `dsprobeflt.dll` (probe sink filter) | verified 2026-11-30 |
-| P1 | `vcvdec.dll`: VideoCore video decoder filter, CPU copy to YV12/I420 | builds, connects to the VMR; no playback yet (blocked by audio) |
-| P2 | zero-copy overlay renderer (`vcvrend.dll`) | not started |
-| P3 | `aacdec.dll`: AAC decoder filter on fdk-aac | builds; every frame fails to decode (below) |
+| P1 | `vcvdec.dll`: VideoCore video decoder filter, CPU copy to YV12/I420 | verified 2026-11-30 (plays via VMR; 720p copy pins CPU -> needs P2) |
+| P2 | zero-copy overlay renderer (`vcvrend.dll`) | not started (next) |
+| P3 | `aacdec.dll`: AAC decoder filter on fdk-aac | verified 2026-11-30 (plays cleanly; 0 decode errors) |
 | P4 | MPEG-2 PS/TS and VC-1 containers | not started (TS needs a pin mapper) |
 | P5 | player integration | not started |
 
@@ -122,11 +122,18 @@ The highest stock CE 7 merit is 0x00800801, the stock MPEG-1 video decoder 0x006
   does not answer EOS for VC-1 / MPEG-4). Flush: `BeginFlush` aborts a blocked `Receive`,
   `EndFlush` runs `PORT_ACTION_FLUSH` under the receive lock; SPS/PPS / VOL captured at the start
   is resent in front of the first sample after a flush.
-- Verified 2026-11-30 (ceplayer, 720p H.264 MP4): connects, **the VMR accepts YV12** (2 YV12
-  overlay surfaces on vc4disp, colour-key cutout on), decoder opens in ~250 ms, SPS/PPS kept
-  (806 bytes), frames decoded (format change 1280x720). Playback blocked by audio (P3).
-- Open: `GWES Hook fails to flip. IDirectDrawSurface::Flip fails. 0x80004001` (E_NOTIMPL) from the
-  VMR's presenter - a vc4disp DirectDraw path TCPMP never used; check once the graph runs.
+- Verified 2026-11-30 (ceplayer, 720p H.264 + AAC MP4): connects, **the VMR accepts YV12** (2 YV12
+  overlay surfaces on vc4disp, colour-key cutout on), decoder opens in ~220 ms, SPS/PPS kept
+  (806 bytes), 297+ frames flipped cleanly. Copy path pins CPU at 100% and stutters on 720p (1.38 MB
+  uncached-to-uncached CPU copy per frame + KITL `Sample:` output) -> P2 removes the copy.
+- **VMR Flip fix (verified 2026-11-30):** VMR calls `IDirectDrawSurface::Flip(..., DDFLIP_WAITVSYNC)`.
+  Without `DDMISCCAPS_FLIPVSYNCWITHVBI` in `vc4hal.cpp` `dwMiscCaps`, GWES DirectDraw rejected every
+  `Flip` with `0x80004001` (`DDERR_UNSUPPORTED`) before calling `HalFlip`. Setting
+  `DDMISCCAPS_FLIPVSYNCWITHVBI` fixed overlay playback immediately.
+- **Open:** switching from one media file to another inside the same `ceplayer.exe` instance kills
+  `ceplayer.exe` right after `RenderFile` finishes (before `StartStreaming` on either filter, even
+  when switching from audio-only AAC to video MP4). The same files play when `ceplayer.exe` is
+  freshly opened. Needs exception/call-stack capture in Platform Builder.
 
 ## P3 AAC decoder (`aacdec.dll`) and fdk-aac
 
@@ -162,28 +169,26 @@ The highest stock CE 7 merit is 0x00800801, the stock MPEG-1 video decoder 0x006
   transport 3.0.0, tools, PCM downmix, limiter, DRC); stream info after the first errors; after
   3 failed frames one reopen without `AAC_PCM_MIN/MAX_OUTPUT_CHANNELS`.
 
-### The open problem (2026-11-30)
-- Raw mode, config accepted (0x0), every frame still fails with **0x5 AAC_DEC_UNKNOWN**. Stream info
-  after the error: rate 0 (core 44100), frame 0 (core 1024), **channels 0** (core 0, config 2),
-  AUs 0, bytes counted, none bad. The reopen without the channel parameters fails the same way.
-- fdk sets AAC_DEC_UNKNOWN exactly when a parsed frame yields **no channel elements**
-  (`libAACdec/src/aacdecoder.cpp` ~3209, `aacChannels == 0`): the raw_data_block parsing does not
-  find the CPE, i.e. the bit reader / element parser misbehaves. That code is portable C++ that
-  works on Android/ARM with GCC, and the call sequence matches FFmpeg's.
-- Suspect: **VS2008's ARM optimizer** (Checked/Release compile with `-Ox -Os`). Experiment in the
-  tree, untested: every `fdkaac\lib*\src\sources` sets `ENABLE_OPTIMIZER=0` (`-Od`) with a comment.
-  If audio then decodes: bisect which library/file breaks under optimisation, re-enable it
-  elsewhere, document it in `fdkaac\README.txt`. If not: add a bit-reader self-test to the
-  filter. (No host compiler to test on the PC: VS2019 has no C++ tools, WSL cannot start.)
-- Host-side tooling prepared in the session scratchpad (`fdktest.cpp`: the filter's call sequence
-  on an ADTS file, build script for an x86 and an x86-with-`__arm__` variant; FFmpeg can make the
-  test file: `ffmpeg -f lavfi -i "sine=frequency=440:duration=5:sample_rate=44100" -ac 2 -c:a aac
-  -b:a 128k -f adts test.aac`). Usable once a C++ compiler is installed.
+### Resolved: CE 7 MP4 demux ADTS length bug (2026-11-30)
+- `ENABLE_OPTIMIZER=0` (`-Od`) failed identically -> not a VS2008 optimizer bug; `-Ox -Os` restored
+  on all 9 `fdkaac\lib*\src\sources`.
+- Root cause: **CE 7's `mp4demux` writes the raw payload length (excluding the 7-byte header) into
+  the ADTS `aac_frame_length` field** instead of `header + payload` (e.g. a 378-byte sample has
+  `aac_frame_length = 371` for 371 bytes of payload). That truncated the last 7 bytes of every frame
+  (causing `0x4004` / negative valid bits, which fdk-aac's `aacChannels == 0` guard masked to
+  `0x5 AAC_DEC_UNKNOWN`), and also caused fdk-aac's `TT_MP4_ADTS` mode to alternate `0x5` and
+  `TRANSPORT_SYNC_ERROR` on the leftover 7 bytes.
+- Fix in `aacdec.cpp` `ParseAdts`: accept both `len + hdr == cb` (CE 7 `mp4demux`: payload = `len`)
+  and standard ADTS `len > hdr && len <= cb` (payload = `len - hdr`).
+- Verified 2026-11-30: 4427/4427 frames decoded with 0 errors; audio plays cleanly (~70% CPU in
+  Checked + KITL on top of a ~25% idle baseline; `retail\mp4demux.lib` and `retail\wavcore.lib`
+  compile out `Sample:` and `driver is starved!` completely).
 
 ## Next steps
-1. AAC: result of the `-Od` experiment, then the fix; MP4 playback with sound and picture in
-   ceplayer (H.264 + AAC), seeking.
-2. vcvdec with AVI (Xvid + MP3), VCD `.mpg` (MPEG-1 via MP2V), MPEG-2 `.mpg`; the VMR Flip
-   E_NOTIMPL.
-3. P2 zero-copy renderer (IVideoWindow/IBasicVideo, external overlay buffers, colour key).
+1. P2 zero-copy overlay renderer (`vcvrend.dll`: `IVideoWindow`/`IBasicVideo`, external MMAL
+   overlay buffers via `VC4OVL_ESCAPE`, colour-key cutout) to remove the 720p/1080p CPU copy.
+2. Diagnose the `ceplayer.exe` crash when switching files (capture exception/call stack in PB;
+   also check whether it still happens with P2 replacing VMR).
+3. Test `vcvdec` with AVI (Xvid + MP3), VCD `.mpg` (MPEG-1 via MP2V), MPEG-2 `.mpg`; check AAC
+   CPU usage in Release / no-KITL.
 4. P4: TS pin mapper, ASF `WVC1`. Commit the tested parts on `vchiq` (or a `dshow` branch).

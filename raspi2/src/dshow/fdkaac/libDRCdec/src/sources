@@ -1,0 +1,32 @@
+# fdk-aac libDRCdec (decoder subset, unchanged source; see ../../README.txt).
+# Built as a static library for the AAC decoder filter (src\dshow\aacdec).
+
+TARGETNAME=fdk_drcdec
+TARGETTYPE=LIBRARY
+ERRORFORBANNEDAPIS=0
+# Fraunhofer code: warnings are not ours to fix
+WARNLEVEL=1
+
+# fdk-aac include folders FIRST: names like fft.h or scale.h must not
+# resolve to a Windows CE header
+FDKINC=..\..\libAACdec\include
+FDKINC=$(FDKINC);..\..\libArithCoding\include
+FDKINC=$(FDKINC);..\..\libDRCdec\include
+FDKINC=$(FDKINC);..\..\libFDK\include
+FDKINC=$(FDKINC);..\..\libMpegTPDec\include
+FDKINC=$(FDKINC);..\..\libPCMutils\include
+FDKINC=$(FDKINC);..\..\libSACdec\include
+FDKINC=$(FDKINC);..\..\libSBRdec\include
+FDKINC=$(FDKINC);..\..\libSYS\include
+INCLUDES=$(FDKINC);$(INCLUDES)
+
+SOURCES= \
+    FDK_drcDecLib.cpp \
+    drcDec_gainDecoder.cpp \
+    drcDec_reader.cpp \
+    drcDec_rom.cpp \
+    drcDec_selectionProcess.cpp \
+    drcDec_tools.cpp \
+    drcGainDec_init.cpp \
+    drcGainDec_preprocess.cpp \
+    drcGainDec_process.cpp

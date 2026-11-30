@@ -1,0 +1,12 @@
+# dsutil.lib (src\dshow\common): logging and media type dumps shared by the
+# CEonPi DirectShow filters and tools (src\dshow\inc\dsutil.h).
+
+TARGETNAME=dsutil
+TARGETTYPE=LIBRARY
+RELEASETYPE=PLATFORM
+
+# strmif.h includes GdiplusPixelFormats.h (public\gdiex\sdk\inc)
+INCLUDES=$(INCLUDES);..\inc;$(_PUBLICROOT)\directx\sdk\inc;$(_PUBLICROOT)\directx\sdk\samples\dshow\BaseClasses;$(_PUBLICROOT)\gdiex\sdk\inc
+
+SOURCES= \
+    dsutil.cpp

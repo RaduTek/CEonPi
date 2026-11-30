@@ -1,0 +1,51 @@
+# fdk-aac libAACdec (decoder subset, unchanged source; see ../../README.txt).
+# Built as a static library for the AAC decoder filter (src\dshow\aacdec).
+
+TARGETNAME=fdk_aacdec
+TARGETTYPE=LIBRARY
+ERRORFORBANNEDAPIS=0
+# Fraunhofer code: warnings are not ours to fix
+WARNLEVEL=1
+
+# fdk-aac include folders FIRST: names like fft.h or scale.h must not
+# resolve to a Windows CE header
+FDKINC=..\..\libAACdec\include
+FDKINC=$(FDKINC);..\..\libArithCoding\include
+FDKINC=$(FDKINC);..\..\libDRCdec\include
+FDKINC=$(FDKINC);..\..\libFDK\include
+FDKINC=$(FDKINC);..\..\libMpegTPDec\include
+FDKINC=$(FDKINC);..\..\libPCMutils\include
+FDKINC=$(FDKINC);..\..\libSACdec\include
+FDKINC=$(FDKINC);..\..\libSBRdec\include
+FDKINC=$(FDKINC);..\..\libSYS\include
+INCLUDES=$(FDKINC);$(INCLUDES)
+
+SOURCES= \
+    FDK_delay.cpp \
+    aac_ram.cpp \
+    aac_rom.cpp \
+    aacdec_drc.cpp \
+    aacdec_hcr.cpp \
+    aacdec_hcr_bit.cpp \
+    aacdec_hcrs.cpp \
+    aacdec_pns.cpp \
+    aacdec_tns.cpp \
+    aacdecoder.cpp \
+    aacdecoder_lib.cpp \
+    block.cpp \
+    channel.cpp \
+    channelinfo.cpp \
+    conceal.cpp \
+    ldfiltbank.cpp \
+    pulsedata.cpp \
+    rvlc.cpp \
+    rvlcbit.cpp \
+    rvlcconceal.cpp \
+    stereo.cpp \
+    usacdec_ace_d4t64.cpp \
+    usacdec_ace_ltp.cpp \
+    usacdec_acelp.cpp \
+    usacdec_fac.cpp \
+    usacdec_lpc.cpp \
+    usacdec_lpd.cpp \
+    usacdec_rom.cpp

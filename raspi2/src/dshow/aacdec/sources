@@ -1,0 +1,42 @@
+# AAC audio decoder filter (src\dshow\aacdec, aacdec.dll), P3 of the DirectShow
+# plan: ADTS / raw AAC (LC, HE-AAC) to 16-bit stereo PCM with the Fraunhofer
+# FDK AAC library (src\dshow\fdkaac, built as fdk_*.lib; licence there).
+# Included in the image only when BSP_DSHOW_AACDEC=1 (catalog item "AAC audio
+# decoder (DirectShow, fdk-aac)"); registered in files\platform.reg.
+
+TARGETNAME=aacdec
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+ERRORFORBANNEDAPIS=0
+
+# strmif.h includes GdiplusPixelFormats.h (public\gdiex\sdk\inc)
+INCLUDES=$(INCLUDES);..\inc
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\directx\sdk\inc
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\directx\sdk\samples\dshow\BaseClasses
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\gdiex\sdk\inc
+INCLUDES=$(INCLUDES);..\fdkaac\libAACdec\include
+INCLUDES=$(INCLUDES);..\fdkaac\libSYS\include
+
+TARGETLIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\dsutil.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_aacdec.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_arithcoding.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_drcdec.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_fdk.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_mpegtpdec.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_pcmutils.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_sacdec.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_sbrdec.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\fdk_sys.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmbase.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmiids.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\ole32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\oleaut32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\uuid.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\mmtimer.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    ..\dllentry.cpp \
+    aacdec.cpp

@@ -20,26 +20,41 @@
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_netutils" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_aygshell" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_ethernet" />
-    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_ie7_iesample" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_wceload" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_storemgr_cpl" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_fsromonly" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_fsreghive" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_audio" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_waveout" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_ddraw" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_localaudio" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_streamaudio" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_streamav" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_mp4demux" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_wmp" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_mpeg2demux" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_mpega" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_avi" />
   </FeatureCollection>
   <ConfigurationCollection Name="Configurations" EnforceUniqueItems="False">
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Debug" FriendlyName="raspi2 ARMV6 Debug">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdOffload:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Audio:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:OsdTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Vchiq:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VdecTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:OvlTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVdec:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -56,13 +71,20 @@
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdOffload:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Audio:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:OsdTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Vchiq:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VdecTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:OvlTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVdec:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -80,19 +102,27 @@
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Checked" FriendlyName="raspi2 ARMV6 Checked">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdOffload:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Audio:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:OsdTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Vchiq:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VdecTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:OvlTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVdec:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
         <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
         <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNOKITL" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNODEBUGGER" OptionValue="1" />
       </BuildOptionCollection>
       <StringDictionary Name="EnvironmentVariables" />
       <LocaleInfo Name="LocaleInformation" />

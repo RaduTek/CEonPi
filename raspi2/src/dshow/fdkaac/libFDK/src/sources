@@ -1,0 +1,43 @@
+# fdk-aac libFDK (decoder subset, unchanged source; see ../../README.txt).
+# Built as a static library for the AAC decoder filter (src\dshow\aacdec).
+
+TARGETNAME=fdk_fdk
+TARGETTYPE=LIBRARY
+ERRORFORBANNEDAPIS=0
+# Fraunhofer code: warnings are not ours to fix
+WARNLEVEL=1
+
+# fdk-aac include folders FIRST: names like fft.h or scale.h must not
+# resolve to a Windows CE header
+FDKINC=..\..\libAACdec\include
+FDKINC=$(FDKINC);..\..\libArithCoding\include
+FDKINC=$(FDKINC);..\..\libDRCdec\include
+FDKINC=$(FDKINC);..\..\libFDK\include
+FDKINC=$(FDKINC);..\..\libMpegTPDec\include
+FDKINC=$(FDKINC);..\..\libPCMutils\include
+FDKINC=$(FDKINC);..\..\libSACdec\include
+FDKINC=$(FDKINC);..\..\libSBRdec\include
+FDKINC=$(FDKINC);..\..\libSYS\include
+INCLUDES=$(FDKINC);$(INCLUDES)
+
+SOURCES= \
+    FDK_bitbuffer.cpp \
+    FDK_core.cpp \
+    FDK_crc.cpp \
+    FDK_decorrelate.cpp \
+    FDK_hybrid.cpp \
+    FDK_lpc.cpp \
+    FDK_matrixCalloc.cpp \
+    FDK_qmf_domain.cpp \
+    FDK_tools_rom.cpp \
+    FDK_trigFcts.cpp \
+    autocorr2nd.cpp \
+    dct.cpp \
+    fft.cpp \
+    fft_rad2.cpp \
+    fixpoint_math.cpp \
+    huff_nodes.cpp \
+    mdct.cpp \
+    nlc_dec.cpp \
+    qmf.cpp \
+    scale.cpp

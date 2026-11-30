@@ -175,6 +175,7 @@ typedef struct {
     // Display
     HDC hdc;
     BOOL fOverlay;
+    DWORD dwOvlError;           // CREATE failed with this (playback stops)
     DWORD ovlW, ovlH, ovlPitch;
     LONG scrW, scrH;
     int shown;                  // output buffer on screen, -1 = none
@@ -231,7 +232,8 @@ static BOOL OverlayEnsure(void)
     VC4OVL_INFO info;
     LONG w, h, dw, dh, num, den;
 
-    if (g_p.fOverlay && g_p.ovlW == g_p.fmtW && g_p.ovlH == g_p.fmtH &&
+    if (g_p.dwOvlError != 0) return FALSE;
+    if (g_p.fOverlay &&g_p.ovlW == g_p.fmtW && g_p.ovlH == g_p.fmtH &&
         g_p.ovlPitch == g_p.fmtPitch) {
         return TRUE;
     }
@@ -244,8 +246,12 @@ static BOOL OverlayEnsure(void)
     req.dwHeight = g_p.fmtH;
     req.dwPitch = g_p.fmtPitch;
     if (!Ovl(VC4OVL_CMD_CREATE, &req, &info)) {
+        // Not retried: ERROR_BUSY (170) = another application (e.g. a
+        // DirectDraw overlay player) owns the video overlay (2026-11-30)
+        g_p.dwOvlError = GetLastError();
+        if (g_p.dwOvlError == 0) g_p.dwOvlError = ERROR_GEN_FAILURE;
         Log("vdectest: overlay CREATE %ux%u pitch %u failed (error %u)", g_p.fmtW,
-            g_p.fmtH, g_p.fmtPitch, GetLastError());
+            g_p.fmtH, g_p.fmtPitch, g_p.dwOvlError);
         return FALSE;
     }
     g_p.fOverlay = TRUE;
@@ -1613,6 +1619,13 @@ BOOL PlayFile(const PLAY_OPTIONS *pOpt, char *pszError, DWORD cchError)
             goto done;
         }
 
+        if (g_p.dwOvlError != 0) {
+            _snprintf(pszError, cchError, (g_p.dwOvlError == ERROR_BUSY) ?
+                "the video overlay is in use by another application" :
+                "cannot create the video overlay (error %u)", g_p.dwOvlError);
+            Stats(TRUE);
+            goto done;
+        }
         if (g_p.fFmtPending && !HandleFormatChange()) {
             _snprintf(pszError, cchError, "output reconfiguration failed");
             goto done;

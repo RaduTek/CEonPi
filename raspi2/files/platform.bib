@@ -190,6 +190,31 @@ IF BSP_VDECTEST
     vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
 ENDIF BSP_VDECTEST
 
+; DirectShow probe (src\dshow\dsprobe, src\dshow\dsprobeflt): test only, P0 of
+; the DirectShow plan. dsprobe.exe logs the graph DirectShow builds for a
+; file; dsprobeflt.dll is a logging sink filter registered with a very high
+; merit in platform.reg, so it takes every video/audio stream (nothing plays).
+; Optional: set BSP_DSPROBE=1 (catalog item "DirectShow probe (test only)").
+IF BSP_DSPROBE
+    dsprobe.exe        $(_FLATRELEASEDIR)\dsprobe.exe                  NK
+    dsprobeflt.dll     $(_FLATRELEASEDIR)\dsprobeflt.dll               NK
+ENDIF BSP_DSPROBE
+
+; VideoCore video decoder filter (src\dshow\vcvdec): DirectShow decoder for
+; H.264, MPEG-4 Part 2, H.263, MPEG-1/2 and VC-1 on the VideoCore. Optional:
+; set BSP_DSHOW_VCVDEC=1 (catalog item "VideoCore video decoder (DirectShow)");
+; needs BSP_VCHIQ=1; registered in platform.reg.
+IF BSP_DSHOW_VCVDEC
+    vcvdec.dll         $(_FLATRELEASEDIR)\vcvdec.dll                   NK
+ENDIF BSP_DSHOW_VCVDEC
+
+; AAC audio decoder filter (src\dshow\aacdec, Fraunhofer FDK AAC library in
+; src\dshow\fdkaac). Optional: set BSP_DSHOW_AACDEC=1 (catalog item "AAC audio
+; decoder (DirectShow, fdk-aac)"); registered in platform.reg.
+IF BSP_DSHOW_AACDEC
+    aacdec.dll         $(_FLATRELEASEDIR)\aacdec.dll                   NK
+ENDIF BSP_DSHOW_AACDEC
+
 ; Audio test (src\apps\audiotest): waveOut tones and PlaySound. Optional:
 ; set BSP_AUDIOTEST=1 (catalog item "Audio test (audiotest.exe)").
 ; platform.dat puts a shortcut on the desktop.
