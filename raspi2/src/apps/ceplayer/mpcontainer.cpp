@@ -1040,6 +1040,7 @@ HRESULT CMPContainer::DestroyControl ()
         if (pIOleObject)
         {
             pIOleObject->DoVerb(OLEIVERB_HIDE, NULL, this, 0, m_hWnd, &m_rcPos);
+            pIOleObject->Close(OLECLOSE_NOSAVE);
             pIOleObject->SetClientSite(NULL);
             pIOleObject->Release();
         }
@@ -1207,12 +1208,15 @@ HRESULT CMPContainer::OpenFile(LPCTSTR szFilename)
 ///////////////////////////////////////////////////////////////////////////////
 HRESULT CMPContainer::Close()
 {
+    HRESULT hr;
+
     if (NULL == m_pMP)
     {
         return S_FALSE;
     }
     
-    return m_pMP->put_FileName(NULL);
+    hr = m_pMP->put_FileName(NULL);
+    return hr;
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -1252,7 +1256,7 @@ HRESULT CMPContainer::Stop()
     hr = m_pMP->Stop();
     
     // check to see if the current position needs to be reset
-    VARIANT_BOOL fDurationValid;
+    VARIANT_BOOL fDurationValid = VARIANT_FALSE;
     m_pMP->get_Duration(&dDuration);
    	m_pMP->get_IsDurationValid(&fDurationValid);
    	if (!fDurationValid) dDuration = 0.0;

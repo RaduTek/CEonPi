@@ -69,6 +69,7 @@ HICON          g_hIcon             = NULL;
 bool           g_bSmallScreen      = false;
 bool           g_bCaptured         = true;  // don't capture until we have a window
 bool           g_bInit             = false;
+bool           g_bAppClosing       = false;
 bool           g_bFullscreenToWindowedOnPause = false;
 
 //////
@@ -78,6 +79,7 @@ HRESULT WINAPI WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
 bool           InitPlayer(HINSTANCE hInstance);
 bool           FiniPlayer(HINSTANCE hInstance);
 bool           LoadMediaTypes(HINSTANCE hInstance);
+
 
 ///////////////////////////////////////////////////////////////////////////////
 // Name: WinProc()
@@ -131,6 +133,7 @@ HRESULT WINAPI WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
          delete g_pPlayerWindow;
          g_pPlayerWindow = NULL;
 
+         g_bAppClosing = true;
          ::PostQuitMessage(0);
       }
       g_bInit = true;
@@ -160,6 +163,13 @@ HRESULT WINAPI WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
       }
       return 0;
 
+    case WM_CEPLAYER_RESUME_OPEN:
+      if (NULL != g_pPlayerWindow)
+      {
+          g_pPlayerWindow->CompleteOpen();
+      }
+      return 0;
+
     case WM_CLOSE:
       // Tell the player window to shut down (hide itself and stop playback)
       if (NULL != g_pPlayerWindow)
@@ -168,8 +178,12 @@ HRESULT WINAPI WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
          g_pPlayerWindow = NULL;
       }
 
+      g_bAppClosing = true;
       ::PostQuitMessage(0);
       return 0;
+
+    case WM_DESTROY:
+      break;
 
     case WM_PAINT:
 
@@ -503,8 +517,23 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR pCmdLine, int i
    }
 
    // Event loop...  wait for a close
-   while (GetMessage(&msg, NULL, 0, 0))
+   while (!g_bAppClosing)
    {
+      BOOL bMsgRet = GetMessage(&msg, NULL, 0, 0);
+      if (bMsgRet == 0)
+      {
+         if (g_bAppClosing)
+         {
+            break;
+         }
+         // DirectShow / msdxm internal window teardown (CBaseWindow WM_DESTROY)
+         // calls PostQuitMessage(0) on our UI thread when closing a previous file.
+         continue;
+      }
+      if (bMsgRet == -1)
+      {
+         break;
+      }
       //
       // First give any modeless dialogs a chance at the message...
       //
@@ -525,6 +554,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR pCmdLine, int i
           }
       }
    }
+
 
    // Perform shutdown on the player
    FiniPlayer(hInstance);

@@ -39,6 +39,9 @@
 // This defines the number of milliseconds between timer events
 #define CEPLAYER_TIMEOUT 2000
 
+// Posted when an async close finishes and a queued open should resume
+#define WM_CEPLAYER_RESUME_OPEN (WM_APP + 100)
+
 #ifdef CEPLAYER_SKIN
 enum EButtonState { UP, DOWN, DISABLED };
 
@@ -174,6 +177,8 @@ class CPlayerWindow : public CMPContainer,
    void UpdateMenus();
    void SetState(EState eState);
    BOOL CanSeek();
+   bool AttachEventSink();
+   bool ResetControl();
 
  private:
    UINT                     m_uiStatTimer;
@@ -190,6 +195,7 @@ class CPlayerWindow : public CMPContainer,
    CPlaylist               *m_pPlaylist;
    HIMAGELIST               m_himgLocationList;
    bool                     m_bSwitchingPlaylists;
+   bool                     m_bControlDirty;
    BOOL                     m_fCanSeek;
    BOOL                     m_fCanPause;
    double                   m_dDuration; //   m_pMP->get_Duration(&m_dDuration);

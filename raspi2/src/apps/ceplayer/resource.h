@@ -237,6 +237,7 @@
 #define ID_VIEW_ZOOM_50                 40013
 #define ID_VIEW_ZOOM_100                40014
 #define ID_VIEW_ZOOM_200                40015
+#define ID_VIEW_ZOOM_FILL               40028
 #define ID_VIEW_FULLSCREEN              40016
 #define ID_VIEW_STATISTICS              40017
 #define ID_VIEW_PROPERTIES              40018

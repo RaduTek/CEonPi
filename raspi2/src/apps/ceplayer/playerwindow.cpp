@@ -72,6 +72,7 @@ extern DWORD   g_cAudioTypes;
 extern DWORD   g_cVideoTypes;
 extern DWORD   g_cPlaylistTypes;
 extern bool    g_bSmallScreen;
+extern bool    g_bAppClosing;
 extern bool    g_bFullscreenToWindowedOnPause;
 
 static const int ratesArray[] = { -600, -60, -30, -15, -4, -2, -1, 1, 2, 4, 15, 30, 60, 600 };
@@ -98,6 +99,7 @@ m_nFilterIndex(1),
 m_pPlaylist(NULL),
 m_himgLocationList(NULL),
 m_bSwitchingPlaylists(false),
+m_bControlDirty(false),
 m_hbmBuffer(NULL),
 m_iSkinMargin(0),
 m_fResumeOpen( FALSE ),
@@ -159,9 +161,6 @@ CPlayerWindow::~CPlayerWindow()
 ///////////////////////////////////////////////////////////////////////////////
 bool CPlayerWindow::Init()
 {
-    IConnectionPointContainer *pCPC     = NULL;
-    IConnectionPoint          *pCP      = NULL;
-
     //
     // Load skin bitmaps
     //
@@ -514,29 +513,115 @@ bool CPlayerWindow::Init()
         return false;
     }
     
-    // Attach this object as an event handler
-    // Get a connection point container interface
-    if (SUCCEEDED(m_pMP->QueryInterface(IID_IConnectionPointContainer, reinterpret_cast<LPVOID*>(&pCPC))))
-    {
-        // Get a connection point
-        if (SUCCEEDED(pCPC->FindConnectionPoint(DIID__MediaPlayerEvents, &pCP)))
-        {
-            // Register this object as a MediaPlayerEvent handler
-            CMPEventSink::Connect(pCP);
-            
-            if (FAILED(pCP->Advise(static_cast<CMPEventSink*>(this), &m_dwCookie)))
-            {
-                CMPEventSink::Disconnect();
-            }
-            
-            pCP->Release();
-        }
-        
-        pCPC->Release();
-    }
+    AttachEventSink();
 
     LoadRegState();
     
+    return true;
+}
+
+bool CPlayerWindow::AttachEventSink()
+{
+    IConnectionPointContainer *pCPC = NULL;
+    IConnectionPoint          *pCP  = NULL;
+    bool                       bOk  = false;
+
+    if (NULL == m_pMP)
+    {
+        return false;
+    }
+
+    if (SUCCEEDED(m_pMP->QueryInterface(IID_IConnectionPointContainer, reinterpret_cast<LPVOID*>(&pCPC))))
+    {
+        if (SUCCEEDED(pCPC->FindConnectionPoint(DIID__MediaPlayerEvents, &pCP)))
+        {
+            CMPEventSink::Connect(pCP);
+
+            if (SUCCEEDED(pCP->Advise(static_cast<CMPEventSink*>(this), &m_dwCookie)))
+            {
+                bOk = true;
+            }
+            else
+            {
+                CMPEventSink::Disconnect();
+            }
+
+            pCP->Release();
+        }
+
+        pCPC->Release();
+    }
+
+    return bOk;
+}
+
+// WEC7 msdxm.dll crashes inside the OCX when reusing a CdxmPlay instance to
+// open a second file after put_FileName(NULL). Recreate the ActiveX control
+// cleanly on close/media-change so the old DirectShow graph is completely
+// released before the next file opens.
+bool CPlayerWindow::ResetControl()
+{
+    LONG         lVolume  = 0;
+    BOOL         fHaveVol = FALSE;
+    VARIANT_BOOL fMute    = VARIANT_FALSE;
+    BOOL         fHaveMut = FALSE;
+
+
+    if (NULL != m_pMP)
+    {
+        if (SUCCEEDED(m_pMP->get_Volume(&lVolume))) fHaveVol = TRUE;
+        if (SUCCEEDED(m_pMP->get_Mute(&fMute))) fHaveMut = TRUE;
+        m_pMP->Stop();
+    }
+
+    CMPEventSink::Disconnect();
+    CMPContainer::DestroyControl();
+
+    // Drain any spurious WM_QUIT posted by DirectShow/msdxm window teardown
+    if (!g_bAppClosing)
+    {
+        MSG qm;
+        while (PeekMessage(&qm, NULL, WM_QUIT, WM_QUIT, PM_REMOVE))
+        {
+        }
+    }
+
+    m_bControlDirty = false;
+    m_fResumeOpen   = FALSE;
+    m_currentRate   = sizeof( ratesArray ) / sizeof( ratesArray[0] ) / 2;
+
+    if (FAILED(CMPContainer::CreateControl(CLSID_MediaPlayer)))
+    {
+        RETAILMSG(1, (TEXT("ceplayer: ResetControl CreateControl failed\r\n")));
+        SetState(BAD);
+        UpdateMenus();
+        return false;
+    }
+
+    AttachEventSink();
+
+    if (NULL != m_pMP)
+    {
+        if (fHaveVol) m_pMP->put_Volume(lVolume);
+        if (fHaveMut) m_pMP->put_Mute(fMute);
+    }
+
+    if (NULL != m_pIPOW)
+    {
+        m_pIPOW->SetObjectRects(&m_rcPos, &m_rcPos);
+    }
+    else if (NULL != m_pIPO)
+    {
+        m_pIPO->SetObjectRects(&m_rcPos, &m_rcPos);
+    }
+
+    SetState(BAD);
+    UpdateMenus();
+    if (NULL != m_hWnd)
+    {
+        ::InvalidateRect(m_hWnd, NULL, TRUE);
+    }
+
     return true;
 }
 
@@ -583,6 +668,15 @@ bool CPlayerWindow::Fini()
     // Shutdown the ActiveX container and the EventSink
     CMPEventSink::Disconnect();
     CMPContainer::DestroyControl();
+
+    // Drain any spurious WM_QUIT posted by DirectShow/msdxm window teardown
+    if (!g_bAppClosing)
+    {
+        MSG qm;
+        while (PeekMessage(&qm, NULL, WM_QUIT, WM_QUIT, PM_REMOVE))
+        {
+        }
+    }
     
     // Deallocate the stored filename if needed
     if (NULL != m_szFilename)
@@ -1004,6 +1098,12 @@ bool CPlayerWindow::OnCommand(WORD wID, LPARAM lParam)
         bResult = true;
         break;
 
+    case ID_VIEW_ZOOM_FILL:
+        m_dwZoomLevel = 3;
+        ApplyZoomLevel();
+        bResult = true;
+        break;
+
     case ID_VIEW_FULLSCREEN:
         bResult = OnFullScreen();
         break;
@@ -1402,18 +1502,31 @@ void CPlayerWindow::ApplyZoomLevel( void )
 {
     if( m_pMP )
     {
-        m_pMP->put_AutoSize( TRUE );
-
         switch( m_dwZoomLevel )
         {
             case 0:
+                m_pMP->put_AutoSize( TRUE );
                 m_pMP->put_DisplaySize( mpHalfSize );
             break;
             case 2:
+                m_pMP->put_AutoSize( TRUE );
                 m_pMP->put_DisplaySize( mpDoubleSize );
+            break;
+            case 3:
+                m_pMP->put_AutoSize( FALSE );
+                m_pMP->put_DisplaySize( mpFitToSize );
+                if (NULL != m_pIPOW)
+                {
+                    m_pIPOW->SetObjectRects(&m_rcPos, &m_rcPos);
+                }
+                else if (NULL != m_pIPO)
+                {
+                    m_pIPO->SetObjectRects(&m_rcPos, &m_rcPos);
+                }
             break;
             case 1:
             default:
+                m_pMP->put_AutoSize( TRUE );
                 m_pMP->put_DisplaySize( mpDefaultSize );
             break;
         }
@@ -2301,13 +2414,15 @@ void CPlayerWindow::StatTimer()
 
         // Get all the current properties from the media player
         m_pMP->get_ErrorCorrection(&strErrorCorrection);
-        size_t BufLen = _tcslen(strErrorCorrection) + 1;
-        if (m_stats.szErrorCorrection = new TCHAR[BufLen])
+        if (NULL != strErrorCorrection)
         {
-            StringCchCopy(m_stats.szErrorCorrection, BufLen, strErrorCorrection);
+            size_t BufLen = _tcslen(strErrorCorrection) + 1;
+            if (m_stats.szErrorCorrection = new TCHAR[BufLen])
+            {
+                StringCchCopy(m_stats.szErrorCorrection, BufLen, strErrorCorrection);
+            }
+            SysFreeString(strErrorCorrection);
         }
-        
-        SysFreeString(strErrorCorrection);
         
         m_pMP->get_Bandwidth(&m_stats.lBandwidth);
         m_pMP->get_SourceProtocol(&m_stats.lSourceProtocol);
@@ -2410,6 +2525,7 @@ bool CPlayerWindow::OnOpen(LPCTSTR szFilename)
     bool bInHistory = false;
     int  i;
 
+
     // if a file is already open, close it so that the m_szFilename variable
     // may have the proper state.  If a file is already open and the user just
     // opened another file, the control closes the first file, which triggers
@@ -2417,7 +2533,7 @@ bool CPlayerWindow::OnOpen(LPCTSTR szFilename)
     // then the control reads the m_szFilename variable to figure out what
     // to open.  ie. the chuck of memory holding the filename can become
     // corrupted if the previously open file is not closed.
-    if (BAD != m_eState)
+    if (BAD != m_eState || m_bControlDirty)
     {
         OnClose();
         m_fResumeOpen = TRUE;
@@ -2432,6 +2548,7 @@ bool CPlayerWindow::OnOpen(LPCTSTR szFilename)
     {
         m_fResumeOpen = FALSE;
     }
+
 
 
     // Store the file name in m_szFilename
@@ -2490,6 +2607,7 @@ bool CPlayerWindow::CompleteOpen()
 {
     bool bResult = false;
 
+
     if (m_szFilename && IsLocalPlaylist(m_szFilename))
     {
         CPlaylistMgr * pManager = CPlaylistMgr::GetInstance();
@@ -2507,6 +2625,7 @@ bool CPlayerWindow::CompleteOpen()
     {
 
         // Have the media player open the file
+        m_bControlDirty = true;
         if (SUCCEEDED(CMPContainer::OpenFile(m_szFilename)))
         {
             bResult = true;
@@ -2577,23 +2696,12 @@ bool CPlayerWindow::OnOptions()
 ///////////////////////////////////////////////////////////////////////////////
 bool CPlayerWindow::OnClose()
 {
-    bool bResult = false;
-    
-    // Stop any playback
-    OnStop();
-
     if (m_pPlaylist)
     {
         OnPlaylistClose();
     }
-    
-    // Tell the media player to close the file
-    if (SUCCEEDED(CMPContainer::Close()))
-    {
-        bResult = true;
-    }
-    
-    return bResult;
+
+    return ResetControl();
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -2815,6 +2923,7 @@ bool CPlayerWindow::OnFullScreen()
     {
         return false;
     }
+
     
     // If full screen mode is currently enabled, then switch back to the
     // default display size, otherwise enable full screen mode
@@ -3033,10 +3142,9 @@ bool CPlayerWindow::OnPlaySong(CPlaylist * pPlaylist)
         m_pPlaylist = NULL;
     }
 
-    if (BAD != m_eState)
+    if (BAD != m_eState || m_bControlDirty)
     {
-        CMPContainer::Close();
-        SetState(BAD);
+        ResetControl();
     }
 
     if (NULL != m_szFilename)
@@ -3094,6 +3202,7 @@ bool CPlayerWindow::OnPlaySong(CPlaylist * pPlaylist)
 
         if (pClip)
         {
+            m_bControlDirty = true;
             hr = CMPContainer::OpenFile((LPTSTR)pClip->GetPath());
         }
 
@@ -3209,6 +3318,7 @@ HRESULT CPlayerWindow::OnPosRectChange(LPCRECT lprcPosRect)
         lCommandBarHeight = 0,
         lSkinHeight       = 0;
     HRESULT hr = E_FAIL;
+
     
     GetClientRect(m_hWnd, &rcClient);
     GetWindowRect(m_hWnd, &rcPos);
@@ -3401,6 +3511,7 @@ void CPlayerWindow::OpenStateChange(long lOldState, long lNewState)
 {
     MPPlayStateConstants mpPlayState = mpClosed;
 
+
     // This is where the state of playback gets changed from opening or closing
     // a file
     
@@ -3439,6 +3550,13 @@ void CPlayerWindow::OpenStateChange(long lOldState, long lNewState)
     case nsOpen:
         if (BAD == m_eState || OPENING == m_eState) SetState(STOP);
 
+        if (m_pMP)
+        {
+            long lW = 0, lH = 0;
+            m_pMP->get_ImageSourceWidth(&lW);
+            m_pMP->get_ImageSourceHeight(&lH);
+        }
+
         UpdatePropertyDlg();
         break;
 
@@ -3465,6 +3583,7 @@ void CPlayerWindow::OpenStateChange(long lOldState, long lNewState)
 ///////////////////////////////////////////////////////////////////////////////
 void CPlayerWindow::PlayStateChange(long lOldState, long lNewState)
 {
+
     // This is where the state of playback gets changed from using any of the
     // playback buttons or menu items.
     
@@ -3577,6 +3696,8 @@ void CPlayerWindow::Error(void)
     }
 
     m_pMP->get_ErrorCode(&dwError);
+    RETAILMSG(1, (TEXT("ceplayer: Error 0x%x \"%s\"\r\n"),
+        dwError, strError ? strError : TEXT("<null>")));
     if( dwError )
     {
     DWORD dwSize = 1024;
@@ -3595,13 +3716,13 @@ void CPlayerWindow::Error(void)
         ::MessageBox( m_hWnd, szMessage, NULL, MB_OK | MB_ICONERROR | MB_APPLMODAL ); // NULL title gives "Error"
     }
     
-    if (SUCCEEDED(hr))
+    if( szMessage && szMessage != strError )
+        delete [] szMessage;
+
+    if (strError)
     {
         SysFreeString(strError);
     }
-
-    if( szMessage )
-        delete [] szMessage;
     
     return;
 }
@@ -3682,6 +3803,7 @@ void CPlayerWindow::DisplayModeChange(void)
 ///////////////////////////////////////////////////////////////////////////////
 void CPlayerWindow::ReadyStateChange(ReadyStateConstants eReadyState)
 {
+
     switch (eReadyState)
     {
     case mpReadyStateUninitialized:
@@ -3731,7 +3853,8 @@ void CPlayerWindow::UpdateMenus()
         uStandardCheck,
         uZoom50Check,
         uZoom100Check,
-        uZoom200Check;
+        uZoom200Check,
+        uZoomFillCheck;
     HMENU hMenu   = NULL;
     HMENU hCBMenu = NULL;
     VARIANT_BOOL fMute;
@@ -3851,6 +3974,7 @@ void CPlayerWindow::UpdateMenus()
         uZoom50Check = MF_UNCHECKED;
         uZoom100Check = MF_UNCHECKED;
         uZoom200Check = MF_UNCHECKED;
+        uZoomFillCheck = MF_UNCHECKED;
 
         switch( m_dwZoomLevel )
         {
@@ -3859,6 +3983,9 @@ void CPlayerWindow::UpdateMenus()
             break;
         case 2: // 200%
             uZoom200Check = MF_CHECKED;
+            break;
+        case 3: // Fill
+            uZoomFillCheck = MF_CHECKED;
             break;
         case 1: // 100%
         default:
@@ -3888,6 +4015,7 @@ void CPlayerWindow::UpdateMenus()
         ::CheckMenuItem(hMenu, ID_VIEW_ZOOM_50,       uZoom50Check);
         ::CheckMenuItem(hMenu, ID_VIEW_ZOOM_100,      uZoom100Check);
         ::CheckMenuItem(hMenu, ID_VIEW_ZOOM_200,      uZoom200Check);
+        ::CheckMenuItem(hMenu, ID_VIEW_ZOOM_FILL,     uZoomFillCheck);
         ::EnableMenuItem(hMenu, ID_VIEW_FULLSCREEN,   uFullScreenEnable);
         // Enable the Properties and Statistics dialogs based on whether or
         // not Close is enabled.
@@ -4472,7 +4600,14 @@ void CPlayerWindow::SetState(EState eState)
             if( m_fResumeOpen )
             {
                 m_fResumeOpen = FALSE;
-                CompleteOpen();
+                if (m_hWnd)
+                {
+                    PostMessage(m_hWnd, WM_CEPLAYER_RESUME_OPEN, 0, 0);
+                }
+                else
+                {
+                    CompleteOpen();
+                }
             }
 
         break;

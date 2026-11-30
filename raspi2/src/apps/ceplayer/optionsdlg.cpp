@@ -132,6 +132,7 @@ BOOL CALLBACK OptionsDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM l
         SendDlgItemMessage( hWndDlg, IDC_ZOOM, CB_ADDSTRING, (WPARAM)0, (LPARAM)L"50%" );
         SendDlgItemMessage( hWndDlg, IDC_ZOOM, CB_ADDSTRING, (WPARAM)0, (LPARAM)L"100%" );
         SendDlgItemMessage( hWndDlg, IDC_ZOOM, CB_ADDSTRING, (WPARAM)0, (LPARAM)L"200%" );
+        SendDlgItemMessage( hWndDlg, IDC_ZOOM, CB_ADDSTRING, (WPARAM)0, (LPARAM)L"Fill" );
         SendDlgItemMessage( hWndDlg, IDC_ZOOM, CB_SETCURSEL, (WPARAM)g_pPlayerWindow->m_dwZoomLevel, (LPARAM)0 );
 
         wp = (WPARAM)TRUE;

@@ -74,6 +74,7 @@ BEGIN
             MENUITEM "50%",                         ID_VIEW_ZOOM_50
             MENUITEM "100%",                        ID_VIEW_ZOOM_100
             MENUITEM "200%",                        ID_VIEW_ZOOM_200
+            MENUITEM "Fill",                        ID_VIEW_ZOOM_FILL
         END
         MENUITEM "Full Screen\tAlt+Enter",      ID_VIEW_FULLSCREEN
         MENUITEM SEPARATOR
