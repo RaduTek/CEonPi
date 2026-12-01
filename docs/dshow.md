@@ -6,28 +6,30 @@ VideoCore decoding the video and the ARM decoding AAC sound. Builds on the hardw
 (`docs/hwdecode.md`: VCHIQ, MMAL client `vcmmal.lib`, `vdectest`).
 
 Plan file (milestones, decisions): `~/.claude/plans/vc4-dshow.md`. This file is the state of the
-work and what was learned. **Status 2026-11-30: P0, P1 (copy path) and P3 (AAC) verified playing
-in `ceplayer.exe` (720p H.264 + AAC MP4 and AAC-only). Nothing of P0-P3 is committed yet** (branch
-`vchiq`, last commit `5042a64` = H6).
+work and what was learned. **Status 2026-12-01: P0-P3 done and committed on branch `vchiq`**
+(`e31c68e` P0/P1/P3, `56bd172` P2, `5f0aa57` vcvrend fixes, `8ad86aa` aacdec fallback removed):
+`ceplayer.exe` plays H.264 + AAC MP4 with the VideoCore decoding zero copy to the HVS overlay.
+P5 (`ceplayer.exe` integration) in progress.
 
 ## Milestones
 
 | | What | State |
 |---|---|---|
-| P0 | `dsprobe.exe` + `dsprobeflt.dll` (probe sink filter) | verified 2026-11-30 |
-| P1 | `vcvdec.dll`: VideoCore video decoder filter, CPU copy to YV12/I420 | verified 2026-11-30 (plays via VMR; 720p copy pins CPU -> needs P2) |
-| P2 | zero-copy overlay renderer (`vcvrend.dll`) | not started (next) |
-| P3 | `aacdec.dll`: AAC decoder filter on fdk-aac | verified 2026-11-30 (plays cleanly; 0 decode errors) |
+| P0 | `dsprobe.exe` + `dsprobeflt.dll` (probe sink filter) | done, committed (`e31c68e`) |
+| P1 | `vcvdec.dll`: VideoCore video decoder filter (YV12/I420 copy path, zero-copy output with P2) | done, committed (`e31c68e`, `56bd172`) |
+| P2 | zero-copy overlay renderer (`vcvrend.dll`) | done, committed (`56bd172`, `5f0aa57`) |
+| P3 | `aacdec.dll`: AAC decoder filter on fdk-aac | done, committed (`e31c68e`, `8ad86aa`) |
 | P4 | MPEG-2 PS/TS and VC-1 containers | not started (TS needs a pin mapper) |
-| P5 | player integration | not started |
+| P5 | player integration (`ceplayer.exe`) | in progress: fullscreen, keyboard, Properties verified 2026-12-01 (`534fd1c`) |
 
-Target player: **`ceplayer.exe`** (source at `Y:\CEPLAYER`, the CE 6 sample). The Silverlight
+Target player: **`ceplayer.exe`** (the CE 6 sample, ported into `src\apps\ceplayer`). The Silverlight
 media player is not a target (user decision 2026-11-30: it needs the compositor, which performs
 badly).
 
 ## Code layout (`raspi2\src\dshow`)
 
-- `dirs` - `common`, `dsprobeflt`, `dsprobe`, `vcvdec`, `fdkaac`, `aacdec` (in that order).
+- `dirs` - `common`, `dsprobeflt`, `dsprobe`, `vcvdec`, `vcvrend`, `fdkaac`, `aacdec` (in that
+  order).
 - `inc\dsutil.h`, `common\dsutil.cpp` -> `dsutil.lib`: `DsLog` (one debug output line),
   `DsGuidText` (DirectShow names, FOURCC subtypes, interface names), `DsHex`, `DsDumpMediaType`
   (VIDEOINFOHEADER(2), MPEG1/MPEG2VIDEOINFO, WAVEFORMATEX and the codec data after them).
@@ -41,6 +43,8 @@ badly).
 - `dsprobeflt\`, `dsprobe\` - P0 probe.
 - `vcvdec\vcdecoder.cpp` - vdectest's MMAL decode core as a class `CVcDecoder` (zero copy, flow
   control, format change, flush, EOS); `vcvdec.cpp` - the `CTransformFilter`.
+- `inc\vc4frame.h` - the zero-copy contract between vcvdec and vcvrend (`IVc4Frame`,
+  `VC4_FRAME_INFO`); `vcvrend\vcvrend.cpp` - the overlay renderer (`CBaseVideoRenderer`).
 - `fdkaac\` - Fraunhofer FDK AAC decoder subset (see below), `fdk_*.lib`.
 - `aacdec\aacdec.cpp` - the AAC `CTransformFilter`.
 
@@ -51,6 +55,7 @@ registration (no `DllRegisterServer` at run time):
 |---|---|---|---|---|
 | DirectShow probe (test only) | `BSP_DSPROBE` | `dsprobe.exe`, `dsprobeflt.dll` | 0xF0000000 | DSHOW, MP4DEMUX, MPEG2DEMUX |
 | VideoCore video decoder (DirectShow) | `BSP_DSHOW_VCVDEC` | `vcvdec.dll` | 0x00900000 | DSHOW, MP4DEMUX |
+| VideoCore overlay video renderer (DirectShow) | `BSP_DSHOW_VCVREND` | `vcvrend.dll` | 0x00900000 | DSHOW |
 | AAC audio decoder (DirectShow, fdk-aac) | `BSP_DSHOW_AACDEC` | `aacdec.dll` | 0x00900000 | DSHOW, AUDIO, MP4DEMUX |
 
 **The probe item must be out of normal images**: its merit takes every audio/video stream, nothing
@@ -130,10 +135,29 @@ The highest stock CE 7 merit is 0x00800801, the stock MPEG-1 video decoder 0x006
   Without `DDMISCCAPS_FLIPVSYNCWITHVBI` in `vc4hal.cpp` `dwMiscCaps`, GWES DirectDraw rejected every
   `Flip` with `0x80004001` (`DDERR_UNSUPPORTED`) before calling `HalFlip`. Setting
   `DDMISCCAPS_FLIPVSYNCWITHVBI` fixed overlay playback immediately.
-- **Open:** switching from one media file to another inside the same `ceplayer.exe` instance kills
-  `ceplayer.exe` right after `RenderFile` finishes (before `StartStreaming` on either filter, even
-  when switching from audio-only AAC to video MP4). The same files play when `ceplayer.exe` is
-  freshly opened. Needs exception/call-stack capture in Platform Builder.
+- **Resolved: `ceplayer.exe` quit when switching files.** Closing the previous file tears down a
+  DirectShow / msdxm internal window whose `WM_DESTROY` (base classes `CBaseWindow`) calls
+  `PostQuitMessage(0)` on ceplayer's UI thread, ending its message loop. The loop now ignores a
+  `WM_QUIT` unless ceplayer itself is closing. Switching files in one instance works (KITL log
+  2026-12-01: a 640x480 and a 1280x720 clip played back to back).
+
+## P2 zero-copy overlay renderer (`vcvrend.dll`)
+
+- vcvdec offers `MEDIASUBTYPE_VC4_FRAME` `{c3a1f840-5b2e-4d79-a612-8e4c9f0d2b51}` first, then
+  YV12/I420. Each `VC4_FRAME` sample implements `IVc4Frame` (`inc\vc4frame.h`): the bus addresses of
+  the decoder's MMAL output buffer planes, size, pitch, crop and pixel aspect ratio. The sample
+  owns the MMAL buffer; vcvrend AddRefs it while the HVS scans it out and releases it after a later
+  flip has been answered and a display refresh has passed, which returns the buffer to the decoder
+  (dropped or flushed samples cannot leak MMAL buffers).
+- vcvrend accepts only `VC4_FRAME`, and **declines when vc4disp is not active**, so vcvdec then
+  falls back to YV12 and the stock renderer / VMR (P1 copy path).
+- Display: vc4disp's HVS overlay with external buffers through the overlay escape
+  (`docs/overlay.md`). Windowed: destination colour-key cutout (the window paints the key).
+  Fullscreen: plain overlay above the framebuffer, no colour key (instant switch).
+- `IVideoWindow` / `IBasicVideo` from the base classes (`ceplayer.exe` asks for no VMR
+  interface). The overlay follows the window (position poll every 100 ms while paused);
+  aspect-ratio correct letter/pillar boxing; the embedded window is shown on start; resize works
+  after leaving fullscreen (`5f0aa57`). Cursor auto-hide: see P5 below.
 
 ## P3 AAC decoder (`aacdec.dll`) and fdk-aac
 
@@ -166,8 +190,10 @@ The highest stock CE 7 merit is 0x00800801, the stock MPEG-1 video decoder 0x006
   downstream (`S_FALSE`, `VFW_E_WRONG_STATE`, `VFW_E_NOT_COMMITTED`) end the stream; first 5
   errors logged; allocator properties logged (waveout gave 8 x 8192, as asked).
 - Diagnostics in the build: fdk module list at start (all present: AAC 3.2.0, SBR 3.1.0, MPS 2.1.0,
-  transport 3.0.0, tools, PCM downmix, limiter, DRC); stream info after the first errors; after
-  3 failed frames one reopen without `AAC_PCM_MIN/MAX_OUTPUT_CHANNELS`.
+  transport 3.0.0, tools, PCM downmix, limiter, DRC); stream info after the first errors.
+  `AAC_PCM_MIN/MAX_OUTPUT_CHANNELS` are always set (stereo output). The former fallback (reopen
+  without them after 3 failed frames) was removed in `8ad86aa` once the ADTS length bug below was
+  found.
 
 ### Resolved: CE 7 MP4 demux ADTS length bug (2026-11-30)
 - `ENABLE_OPTIMIZER=0` (`-Od`) failed identically -> not a VS2008 optimizer bug; `-Ox -Os` restored
@@ -184,11 +210,68 @@ The highest stock CE 7 merit is 0x00800801, the stock MPEG-1 video decoder 0x006
   Checked + KITL on top of a ~25% idle baseline; `retail\mp4demux.lib` and `retail\wavcore.lib`
   compile out `Sample:` and `driver is starved!` completely).
 
+## P5 player integration: `ceplayer.exe` (`src\apps\ceplayer`)
+
+The CE 6 sample, ported for WEC7 (catalog item `BSP_CEPLAYER`). It hosts the Windows Media Player
+ActiveX control (msdxm) **windowless** (`IOleInPlaceObjectWindowless`). Verified 2026-12-01 on the
+Pi 1 Model B (commits `534fd1c` ceplayer, `3cea918`/`07c006c` vcvrend cursor).
+
+### How the control and the renderer route messages (from KITL logs)
+- The control sets the video window's **owner** to ceplayer's main window and the **message
+  drain** to a window of its own, created per clip. The renderer forwards mouse and key messages to
+  the drain with `PostMessage` (base classes `PossiblyEatMessage`), so they arrive in ceplayer's
+  message loop addressed to the drain window.
+- Fullscreen (`put_DisplaySize(mpFullScreen)`, `get_DisplaySize` = 3) is the graph's stretched
+  window mode: `put_Owner(NULL)`, the video window becomes a top-level fullscreen window. **The
+  drain does not change.**
+- The control raises its `DblClick` event only when the click lies inside its windowed rectangle,
+  also in fullscreen (where the coordinates are fullscreen ones): double-click to leave fullscreen
+  worked only in the top-left corner the size of the windowed video.
+- A `WM_LBUTTONDBLCLK` the renderer posted to the owner (ceplayer's main window) never reached the
+  message loop (not explained). Do not route through the owner.
+
+### What ceplayer does now
+- `CPlayerWindow::PreTranslateMessage`, called from the message loop for every message after the
+  modeless dialogs and before the accelerators:
+  - In fullscreen, `WM_LBUTTONDBLCLK` for any window leaves fullscreen and is swallowed (so the
+    control cannot toggle a second time).
+  - Keys handled by the player, not the control: Space play/pause (auto-repeat ignored), Up/Down
+    volume (5 steps of the 0-100 slider, unmutes), Left/Right seek 10 s, Alt+Enter and F11
+    fullscreen (the menu showed Alt+Enter but nothing implemented it), Alt+F4 close (CE's
+    `DefWindowProc` does not). With Ctrl/Alt/Shift the arrows and Space go to the control.
+- **The control handles Space/Up/Down only while it has the focus** (after a click on it; it then
+  calls the site's `SetFocus`). The sample's `WM_ACTIVATE` returned 0 without `DefWindowProc`, so
+  the main window never had the focus after launch (keys beeped): it now calls `SetFocus`.
+- The sample passed **every** message (mouse too) to the control's
+  `IOleInPlaceActiveObject::TranslateAccelerator` / `OnMnemonic`; now only `WM_KEYFIRST`..
+  `WM_KEYLAST`.
+- `ToggleFullScreenIfVideo` (double-click, Alt+Enter, F11): only with video, 350 ms repeat guard
+  restarted after the (slow) mode switch.
+- Media keys: `RegisterHotKey` for play/pause, stop, next, previous (`WM_KEYDOWN` fallback).
+- Volume defaults to 100% (`AX_MAX_VOLUME`) when `HKLM\SOFTWARE\Microsoft\CEPlayer` has no saved
+  `Volume` (it is saved on exit and restored).
+- Window: Fill zoom by default, sized to the video inside the work area (`FitWindowToVideo`),
+  centred; dialogs centred on the player (`centerdlg.h`).
+- Properties dialog: besides the metadata, walks the filter graph (the splitter = the filter with
+  audio/video outputs but no audio/video input; per stream, the filter connected to it = decoder or
+  renderer) and shows container (extension + splitter name), file size, overall bitrate (size /
+  duration), video/audio codec (FOURCC or `wFormatTag` names), decoder, video size, frame rate,
+  bitrates, sample rate, channels, bits. The sample's resolution buffer held 10 characters, which
+  cut `1920 x 1080` off. CE 7's MP4 demux reports `AvgTimePerFrame` = 1 s, so the frame rate is
+  hidden for MP4; per-stream bitrates show only when the splitter fills them in.
+
+### `vcvrend` cursor auto-hide
+- The cursor is blanked after 2 s without movement over the video window (windowed and
+  fullscreen) and restored on movement: a 100 ms timer and `SetCursor` with a blank cursor, plus
+  `WM_SETCURSOR` while hidden.
+- **`WM_SHOWWINDOW` did not arrive** for the video window, so the timer starts from paint, move and
+  mouse messages. `WindowFromPoint` may return the parent of the windowed (child) video window, so
+  the check accepts the window or an ancestor, with the point inside its rectangle.
+- `IVideoWindow::HideCursor` is ignored: the graph sets it for the whole of fullscreen (the base
+  classes never acted on it), which kept the cursor hidden while the mouse moved.
+
 ## Next steps
-1. P2 zero-copy overlay renderer (`vcvrend.dll`: `IVideoWindow`/`IBasicVideo`, external MMAL
-   overlay buffers via `VC4OVL_ESCAPE`, colour-key cutout) to remove the 720p/1080p CPU copy.
-2. Diagnose the `ceplayer.exe` crash when switching files (capture exception/call stack in PB;
-   also check whether it still happens with P2 replacing VMR).
-3. Test `vcvdec` with AVI (Xvid + MP3), VCD `.mpg` (MPEG-1 via MP2V), MPEG-2 `.mpg`; check AAC
+1. Test `vcvdec` with AVI (Xvid + MP3), VCD `.mpg` (MPEG-1 via MP2V), MPEG-2 `.mpg`; check AAC
    CPU usage in Release / no-KITL.
-4. P4: TS pin mapper, ASF `WVC1`. Commit the tested parts on `vchiq` (or a `dshow` branch).
+2. P4: TS pin mapper, ASF `WVC1`.
+3. P5: further `ceplayer.exe` polish as it comes up.
