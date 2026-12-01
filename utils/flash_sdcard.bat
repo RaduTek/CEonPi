@@ -3,8 +3,8 @@ setlocal enabledelayedexpansion
 set "BASE=..\RaspiCE\RaspiCE\RelDir"
 set "DRV=D:"
 
-if not exist "%SRC%\" (
-    echo Source folder not found: %SRC%
+if not exist "%BASE%\" (
+    echo Base folder not found: %BASE%
     pause
     exit /b 1
 )
@@ -29,6 +29,12 @@ if errorlevel 3 (
 set "SRC=%BASE%\raspi2_ARMV6_%CFG%\sdcard"
 echo Selected: %CFG%
 echo.
+
+if not exist "%SRC%\" (
+    echo Source folder not found: %SRC%
+    pause
+    exit /b 1
+)
 
 echo Select install mode:
 choice /c URF /n /m "[U]pdate existing install/[R]einitialize registry/[F]resh install? "
@@ -87,11 +93,21 @@ if "%MODE%"=="FRESH" (
 )
 echo   %SRC%
 echo.
-choice /c YN /n /m "Continue? [Y/N] "
-if errorlevel 2 (
-    echo Cancelled.
-    pause
-    exit /b 1
+if "%MODE%"=="FRESH" (
+    set "ANS="
+    set /p "ANS=Type YES to erase %DRV% and continue: "
+    if /i not "!ANS!"=="YES" (
+        echo Cancelled.
+        pause
+        exit /b 1
+    )
+) else (
+    choice /c YN /n /m "Continue? [Y/N] "
+    if errorlevel 2 (
+        echo Cancelled.
+        pause
+        exit /b 1
+    )
 )
 
 if "%MODE%"=="FRESH" (
