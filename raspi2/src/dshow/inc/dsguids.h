@@ -22,6 +22,11 @@ DEFINE_GUID(CLSID_CeonpiVcVideoDecoder,
 DEFINE_GUID(CLSID_CeonpiAacDecoder,
     0x6f2d86e8, 0xdc56, 0x4555, 0x9e, 0x05, 0x35, 0xb6, 0x25, 0x72, 0xaf, 0x49);
 
+// P4 DVD LPCM audio decoder (lpcmdec.dll)
+// {20073c61-8837-4cc8-87dd-a9a12ffe5ffe}
+DEFINE_GUID(CLSID_CeonpiLpcmDecoder,
+    0x20073c61, 0x8837, 0x4cc8, 0x87, 0xdd, 0xa9, 0xa1, 0x2f, 0xfe, 0x5f, 0xfe);
+
 // P2 VideoCore zero-copy overlay video renderer (vcvrend.dll)
 // {4b7f2c1a-8e31-4a5d-9c24-6d1e8a5b3f72}
 DEFINE_GUID(CLSID_CeonpiVcVideoRenderer,

@@ -1,7 +1,8 @@
 //
 // dsprobe.cpp - P0 graph probe (dsprobe.exe), CEonPi
 //
-// "dsprobe FILE [-t SECONDS]": lets DirectShow build a playback graph for
+// "dsprobe FILE [-t SECONDS]" (no arguments, e.g. started from Explorer: an
+// Open dialog asks for FILE): lets DirectShow build a playback graph for
 // FILE (IGraphBuilder::RenderFile), logs every filter and pin of it - the
 // connected media type of each connected pin, and every type an
 // UNCONNECTED pin offers (a demultiplexer output nothing could decode, e.g.
@@ -14,6 +15,7 @@
 // All lines start with "dsprobe:" in the debug output.
 //
 #include <windows.h>
+#include <commdlg.h>
 #include <streams.h>
 #include "dsutil.h"
 
@@ -160,6 +162,35 @@ static void Probe(LPCWSTR pszFile, DWORD dwSeconds)
     pGraph->Release();
 }
 
+// No command line (started from Explorer): ask for the file with the common
+// Open dialog. commdlg.dll is loaded at run time so the tool does not depend
+// on it; returns FALSE if it is missing or the dialog is cancelled.
+typedef BOOL (WINAPI *PFN_GETOPENFILENAMEW)(LPOPENFILENAMEW);
+
+static BOOL AskForFile(WCHAR *pszFile, DWORD cchFile)
+{
+    HMODULE hCommDlg = LoadLibrary(L"commdlg.dll");
+    PFN_GETOPENFILENAMEW pfnGetOpenFileName;
+    OPENFILENAMEW ofn;
+    BOOL fOk = FALSE;
+
+    if (hCommDlg == NULL) return FALSE;
+    pfnGetOpenFileName = (PFN_GETOPENFILENAMEW)GetProcAddress(hCommDlg, L"GetOpenFileNameW");
+    if (pfnGetOpenFileName != NULL) {
+        pszFile[0] = L'\0';
+        memset(&ofn, 0, sizeof(ofn));
+        ofn.lStructSize = sizeof(ofn);
+        ofn.lpstrFilter = L"All files (*.*)\0*.*\0";
+        ofn.lpstrFile = pszFile;
+        ofn.nMaxFile = cchFile;
+        ofn.lpstrTitle = L"dsprobe: media file to probe";
+        ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+        fOk = pfnGetOpenFileName(&ofn);
+    }
+    FreeLibrary(hCommDlg);
+    return fOk;
+}
+
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine,
     int nCmdShow)
 {
@@ -187,7 +218,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
     file[n] = L'\0';
     if (p != NULL && (q = wcsstr(p, L"-t ")) != NULL) dwSeconds = (DWORD)_wtoi(q + 3);
 
-    if (file[0] == L'\0') {
+    if (file[0] == L'\0' && !AskForFile(file, MAX_PATH)) {
         DsLog("dsprobe: usage: dsprobe FILE [-t SECONDS]");
         MessageBox(NULL, L"Usage: dsprobe FILE [-t SECONDS]", L"dsprobe", MB_OK);
         return 2;
@@ -198,5 +229,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
     Probe(file, dwSeconds);
     DsLog("dsprobe: done");
     CoUninitialize();
+    MessageBox(NULL, L"Done. The graph is in the debug output (lines starting with \"dsprobe:\").",
+        L"dsprobe", MB_OK);
     return 0;
 }

@@ -47,6 +47,14 @@ public:
     // than an input buffer it is split. Blocks until there is room or
     // hAbort is signalled (returns S_FALSE then).
     HRESULT Send(const BYTE *p, DWORD cb, LONGLONG ptsUs, BOOL fFrame, BOOL fKey, HANDLE hAbort);
+    // Stream input without frame boundaries (the MPEG demultiplexers' ~2 KB
+    // pack chunks): chunks are packed into one input buffer, which is sent
+    // when a chunk with a time arrives (so a buffer holds about one frame
+    // and keeps its pts), when VCDEC_PACK_BYTES are filled, at end of stream
+    // or before a Send. One MMAL buffer per chunk limited 8 Mbit/s MPEG-2 to
+    // ~15 fps (10 buffers in flight = 20 KB, a VCHIQ round trip each).
+    HRESULT SendChunk(const BYTE *p, DWORD cb, LONGLONG ptsUs, BOOL fKey, HANDLE hAbort);
+    HRESULT SendPending();
     HRESULT SendEos(HANDLE hAbort);
 
     // Every buffer back from the decoder, decoded frames dropped
@@ -94,6 +102,7 @@ private:
 
     int TakeInput(HANDLE hAbort);
     BOOL SendInputBuf(int i, DWORD cb, DWORD flags, LONGLONG pts);
+    void DropPending();
     BOOL SendOutput(int i);
     BOOL MayFeed();
     DWORD WaitReturned(BOOL fInput);
@@ -111,6 +120,10 @@ private:
 
     INBUF m_inb[VCDEC_MAX_IN];
     DWORD m_nIn, m_cbIn;
+    int m_iPend;                // SendChunk: input buffer being filled, -1 none
+    DWORD m_cbPend;
+    LONGLONG m_ptsPend;
+    BOOL m_fKeyPend;
     OUTBUF m_outb[VCDEC_MAX_OUT];
     DWORD m_nOut, m_cbOut;
 

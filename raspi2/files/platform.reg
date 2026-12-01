@@ -585,6 +585,18 @@ IF BSP_DSHOW_VCVDEC
 
 ; MEDIATYPE_Video / YV12
 [HKEY_CLASSES_ROOT\CLSID\{982c0073-d9ee-42bd-b1b4-f70d8ab9187e}\Pins\Output\Types\{73646976-0000-0010-8000-00AA00389B71}\{32315659-0000-0010-8000-00AA00389B71}]
+
+; .vob (DVD-Video MPEG-2 program stream). CE 7's buffered file source gives
+; its output a subtype made from the extension (.mpg -> FOURCC 'mpg'
+; {0067706D-...}), and the splitters list the FOURCCs they take: 'vob' is in
+; no list, so RenderFile failed with VFW_E_CANNOT_RENDER. Give .vob the 'mpg'
+; subtype explicitly, in the form directx.reg uses for .mp4/.m4v, so it is
+; read exactly like a .mpg (MPEG-2 Stream Demultiplexer with
+; SYSGEN_DSHOW_MPEG2DEMUX, else the MPEG-I Stream Splitter).
+[HKEY_CLASSES_ROOT\Media Type\Extensions\.vob]
+   "Media Type"="{E436EB83-524F-11CE-9F53-0020AF0BA770}"
+   "Source Filter"="{5367ef29-cfaa-42b8-8cbf-1aa822b057ca}"
+   "Subtype"="{0067706D-0000-0010-8000-00AA00389B71}"
 ENDIF BSP_DSHOW_VCVDEC
 
 ; VideoCore zero-copy overlay video renderer (src\dshow\vcvrend,
@@ -650,6 +662,42 @@ IF BSP_DSHOW_AACDEC
 ; MEDIATYPE_Audio / MEDIASUBTYPE_PCM
 [HKEY_CLASSES_ROOT\CLSID\{6f2d86e8-dc56-4555-9e05-35b62572af49}\Pins\Output\Types\{73647561-0000-0010-8000-00AA00389B71}\{00000001-0000-0010-8000-00AA00389B71}]
 ENDIF BSP_DSHOW_AACDEC
+
+; DVD LPCM audio decoder filter (src\dshow\lpcmdec, BSP_DSHOW_LPCM=1). CE 7's
+; MPEG-2 demultiplexer describes DVD LPCM as plain PCM (WAVEFORMATEX tag 1)
+; under subtype MEDIASUBTYPE_DVD_LPCM_AUDIO, so the audio renderer would take
+; it directly and play the big-endian samples as noise. Merit 0x00900000,
+; above the audio renderer (0x00800000), so this filter is tried first.
+IF BSP_DSHOW_LPCM
+[HKEY_CLASSES_ROOT\Filter\{20073c61-8837-4cc8-87dd-a9a12ffe5ffe}]
+   @="CEonPi DVD LPCM Decoder"
+
+[HKEY_CLASSES_ROOT\CLSID\{20073c61-8837-4cc8-87dd-a9a12ffe5ffe}]
+   @="CEonPi DVD LPCM Decoder"
+   "Merit"=dword:00900000
+
+[HKEY_CLASSES_ROOT\CLSID\{20073c61-8837-4cc8-87dd-a9a12ffe5ffe}\InprocServer32]
+   @="lpcmdec.dll"
+   "ThreadingModel"="Both"
+
+[HKEY_CLASSES_ROOT\CLSID\{20073c61-8837-4cc8-87dd-a9a12ffe5ffe}\Pins\Input]
+   "Direction"=dword:0
+   "IsRendered"=dword:0
+   "AllowedZero"=dword:0
+   "AllowedMany"=dword:0
+
+; MEDIATYPE_Audio / MEDIASUBTYPE_DVD_LPCM_AUDIO
+[HKEY_CLASSES_ROOT\CLSID\{20073c61-8837-4cc8-87dd-a9a12ffe5ffe}\Pins\Input\Types\{73647561-0000-0010-8000-00AA00389B71}\{e06d8032-db46-11cf-b4d1-00805f6cbbea}]
+
+[HKEY_CLASSES_ROOT\CLSID\{20073c61-8837-4cc8-87dd-a9a12ffe5ffe}\Pins\Output]
+   "Direction"=dword:1
+   "IsRendered"=dword:0
+   "AllowedZero"=dword:0
+   "AllowedMany"=dword:0
+
+; MEDIATYPE_Audio / MEDIASUBTYPE_PCM
+[HKEY_CLASSES_ROOT\CLSID\{20073c61-8837-4cc8-87dd-a9a12ffe5ffe}\Pins\Output\Types\{73647561-0000-0010-8000-00AA00389B71}\{00000001-0000-0010-8000-00AA00389B71}]
+ENDIF BSP_DSHOW_LPCM
 
 ; Media Player (src\apps\ceplayer, BSP_CEPLAYER=1): file type handlers and
 ; associations. ceplayer.cpp LoadMediaTypes() enumerates HKCR\.* keys whose

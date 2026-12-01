@@ -30,6 +30,7 @@
 #define EXTRA_OUT_BUFFERS   10
 #define MIN_DECODER_OUT     3
 #define DRAIN_TIMEOUT_MS    1000
+#define VCDEC_PACK_BYTES    (64 * 1024)     // SendChunk: send a packed buffer at this size
 
 #define CTX_IN              0x49000000
 #define CTX_OUT             0x4F000000
@@ -56,6 +57,10 @@ CVcDecoder::CVcDecoder()
     memset(m_inb, 0, sizeof(m_inb));
     memset(m_outb, 0, sizeof(m_outb));
     m_nIn = m_cbIn = m_nOut = m_cbOut = 0;
+    m_iPend = -1;
+    m_cbPend = 0;
+    m_ptsPend = MMAL_TIME_UNKNOWN;
+    m_fKeyPend = FALSE;
     InitializeCriticalSection(&m_cs);
     InitializeCriticalSection(&m_csPort);
     m_hEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
@@ -438,6 +443,7 @@ void CVcDecoder::Close()
     DWORD i;
 
     if (m_pMmal == NULL) return;
+    DropPending();      // never sent: WaitReturned would wait for it
     EnterCriticalSection(&m_csPort);
     if (m_fOutEnabled) VcMmalPortAction(m_pMmal, &m_out, MMAL_WORKER_PORT_ACTION_DISABLE);
     if (m_fInEnabled) VcMmalPortAction(m_pMmal, &m_in, MMAL_WORKER_PORT_ACTION_DISABLE);
@@ -482,6 +488,7 @@ HRESULT CVcDecoder::Send(const BYTE *p, DWORD cb, LONGLONG ptsUs, BOOL fFrame, B
     BOOL fLast;
 
     if (m_pMmal == NULL) return E_UNEXPECTED;
+    SendPending();      // as below, a buffer the port refuses is lost, not fatal
     do {
         if ((i = TakeInput(hAbort)) < 0) return S_FALSE;
         n = min(cb - off, m_cbIn);
@@ -498,6 +505,72 @@ HRESULT CVcDecoder::Send(const BYTE *p, DWORD cb, LONGLONG ptsUs, BOOL fFrame, B
     return S_OK;
 }
 
+HRESULT CVcDecoder::SendChunk(const BYTE *p, DWORD cb, LONGLONG ptsUs, BOOL fKey, HANDLE hAbort)
+{
+    DWORD n, cbSendAt;
+    int i;
+
+    if (m_pMmal == NULL) return E_UNEXPECTED;
+    // A chunk with a time starts a new buffer, so the time stays with the
+    // data it belongs to (DVD video: about one time per frame)
+    if (ptsUs != MMAL_TIME_UNKNOWN && m_iPend >= 0 && m_cbPend > 0) {
+        SendPending();
+    }
+    cbSendAt = min(m_cbIn, VCDEC_PACK_BYTES);
+    while (cb > 0) {
+        if (m_iPend < 0) {
+            if ((i = TakeInput(hAbort)) < 0) return S_FALSE;
+            m_iPend = i;
+            m_cbPend = 0;
+            m_ptsPend = ptsUs;
+            m_fKeyPend = fKey;
+        }
+        n = min(cb, m_cbIn - m_cbPend);
+        memcpy((BYTE *)m_inb[m_iPend].mem.pvUser + m_cbPend, p, n);
+        m_cbPend += n;
+        p += n;
+        cb -= n;
+        // The rest of a chunk that did not fit has no time of its own
+        ptsUs = MMAL_TIME_UNKNOWN;
+        fKey = FALSE;
+        if (m_cbPend >= cbSendAt) SendPending();
+    }
+    return S_OK;
+}
+
+HRESULT CVcDecoder::SendPending()
+{
+    int i = m_iPend;
+    DWORD cb = m_cbPend;
+    BOOL fOk;
+
+    if (i < 0) return S_OK;
+    m_iPend = -1;
+    m_cbPend = 0;
+    if (cb == 0) {
+        EnterCriticalSection(&m_cs);
+        m_inb[i].fBusy = FALSE;
+        LeaveCriticalSection(&m_cs);
+        return S_OK;
+    }
+    EnterCriticalSection(&m_csPort);
+    fOk = SendInputBuf(i, cb, m_fKeyPend ? MMAL_BUFFER_HEADER_FLAG_KEYFRAME : 0, m_ptsPend);
+    LeaveCriticalSection(&m_csPort);
+    return fOk ? S_OK : E_FAIL;
+}
+
+// The packed buffer is thrown away (flush, close): back to the free pool
+void CVcDecoder::DropPending()
+{
+    if (m_iPend >= 0) {
+        EnterCriticalSection(&m_cs);
+        m_inb[m_iPend].fBusy = FALSE;
+        LeaveCriticalSection(&m_cs);
+    }
+    m_iPend = -1;
+    m_cbPend = 0;
+}
+
 HRESULT CVcDecoder::SendEos(HANDLE hAbort)
 {
     static const BYTE s_h264End[] = { 0, 0, 0, 1, 0x0B };   // end of stream NAL
@@ -510,6 +583,7 @@ HRESULT CVcDecoder::SendEos(HANDLE hAbort)
     MMAL_STATUS_T st;
 
     if (m_pMmal == NULL) return E_UNEXPECTED;
+    SendPending();      // the last packed stream data goes before the end code
     // The end code tells the parser the last frame is complete
     switch (m_dwEncoding) {
     case MMAL_ENCODING_H264: pEnd = s_h264End; cbEnd = sizeof(s_h264End); break;
@@ -536,6 +610,7 @@ HRESULT CVcDecoder::Flush()
     DWORD i, t = GetTickCount(), nLeft;
 
     if (m_pMmal == NULL) return S_OK;
+    DropPending();      // never sent: WaitReturned would wait for it
     EnterCriticalSection(&m_csPort);
     EnterCriticalSection(&m_cs);
     m_fFlushing = TRUE;

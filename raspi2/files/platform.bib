@@ -210,6 +210,15 @@ IF BSP_DSPROBE
     dsprobeflt.dll     $(_FLATRELEASEDIR)\dsprobeflt.dll               NK
 ENDIF BSP_DSPROBE
 
+; dsprobe.exe alone (BSP_DSPROBE_EXE=1, catalog item "DirectShow graph probe
+; tool (dsprobe.exe only)"): logs the graph the normal filters build, without
+; the probe filter taking the streams. Skipped when BSP_DSPROBE already adds it.
+IF BSP_DSPROBE !
+IF BSP_DSPROBE_EXE
+    dsprobe.exe        $(_FLATRELEASEDIR)\dsprobe.exe                  NK
+ENDIF BSP_DSPROBE_EXE
+ENDIF BSP_DSPROBE !
+
 ; VideoCore video decoder filter (src\dshow\vcvdec): DirectShow decoder for
 ; H.264, MPEG-4 Part 2, H.263, MPEG-1/2 and VC-1 on the VideoCore. Optional:
 ; set BSP_DSHOW_VCVDEC=1 (catalog item "VideoCore video decoder (DirectShow)");
@@ -233,6 +242,13 @@ ENDIF BSP_DSHOW_VCVREND
 IF BSP_DSHOW_AACDEC
     aacdec.dll         $(_FLATRELEASEDIR)\aacdec.dll                   NK
 ENDIF BSP_DSHOW_AACDEC
+
+; DVD LPCM audio decoder filter (src\dshow\lpcmdec): DVD-Video LPCM from the
+; MPEG-2 demultiplexer (.vob) to PCM. Optional: set BSP_DSHOW_LPCM=1 (catalog
+; item "DVD LPCM audio decoder (DirectShow)"); registered in platform.reg.
+IF BSP_DSHOW_LPCM
+    lpcmdec.dll        $(_FLATRELEASEDIR)\lpcmdec.dll                  NK
+ENDIF BSP_DSHOW_LPCM
 
 ; Audio test (src\apps\audiotest): waveOut tones and PlaySound. Optional:
 ; set BSP_AUDIOTEST=1 (catalog item "Audio test (audiotest.exe)").

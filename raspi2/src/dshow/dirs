@@ -11,6 +11,7 @@
 # vcvrend     vcvrend.dll: VideoCore zero-copy overlay video renderer (P2)
 # fdkaac      fdk_*.lib: Fraunhofer FDK AAC decoder libraries (see its README.txt)
 # aacdec      aacdec.dll: AAC audio decoder filter on fdk-aac (P3)
+# lpcmdec     lpcmdec.dll: DVD LPCM audio decoder filter (P4)
 
 DIRS= \
     common \
@@ -20,3 +21,4 @@ DIRS= \
     vcvrend \
     fdkaac \
     aacdec \
+    lpcmdec \

@@ -979,7 +979,12 @@ HRESULT CVcVideoDecoder::Receive(IMediaSample *pSample)
         }
     }
     m_nReceived++;
-    hr = m_dec.Send(p, (DWORD)cb, pts, m_fFrames, pSample->IsSyncPoint() == S_OK, m_hAbort);
+    if (m_fFrames) {
+        hr = m_dec.Send(p, (DWORD)cb, pts, TRUE, pSample->IsSyncPoint() == S_OK, m_hAbort);
+    } else {
+        // MPEG program stream chunks: packed into whole input buffers
+        hr = m_dec.SendChunk(p, (DWORD)cb, pts, pSample->IsSyncPoint() == S_OK, m_hAbort);
+    }
     return (hr == S_OK) ? S_OK : S_FALSE;
 }
 

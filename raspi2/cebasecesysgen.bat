@@ -54,6 +54,11 @@ if "%BSP_VC4DISP%"=="1" set SYSGEN_DDRAW=1
 if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW=1
 if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
 if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
+@REM "DirectShow graph probe tool (dsprobe.exe only)": the same, without the
+@REM probe filter
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
 @REM "VideoCore video decoder (DirectShow)": DirectShow and the MPEG-4
 @REM demultiplexer (MP4 files); the MPEG-1 splitter, AVI and ASF readers come
 @REM with the OS design's own DirectShow items
@@ -66,6 +71,11 @@ if "%BSP_DSHOW_VCVREND%"=="1" set SYSGEN_DSHOW=1
 if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_DSHOW=1
 if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_AUDIO=1
 if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+@REM "DVD LPCM audio decoder (DirectShow)": DirectShow, Waveform Audio and the
+@REM MPEG-2 demultiplexer (the only CE 7 filter that delivers DVD LPCM)
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_AUDIO=1
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
 
 @REM "Volume tray icon (voltray.exe)": Waveform Audio, Common Control (trackbar),
 @REM Standard Shell (taskbar notification area)

@@ -19,7 +19,7 @@ P5 (`ceplayer.exe` integration) in progress.
 | P1 | `vcvdec.dll`: VideoCore video decoder filter (YV12/I420 copy path, zero-copy output with P2) | done, committed (`e31c68e`, `56bd172`) |
 | P2 | zero-copy overlay renderer (`vcvrend.dll`) | done, committed (`56bd172`, `5f0aa57`) |
 | P3 | `aacdec.dll`: AAC decoder filter on fdk-aac | done, committed (`e31c68e`, `8ad86aa`) |
-| P4 | MPEG-2 PS/TS and VC-1 containers | not started (TS needs a pin mapper) |
+| P4 | MPEG-2 PS/TS and VC-1 containers | `.vob` + DVD LPCM + PS stutter fixed 2026-12-01; TS pin mapper open; VC-1 in ASF dropped |
 | P5 | player integration (`ceplayer.exe`) | in progress: fullscreen, keyboard, Properties verified 2026-12-01 (`534fd1c`) |
 
 Target player: **`ceplayer.exe`** (the CE 6 sample, ported into `src\apps\ceplayer`). The Silverlight
@@ -270,8 +270,49 @@ Pi 1 Model B (commits `534fd1c` ceplayer, `3cea918`/`07c006c` vcvrend cursor).
 - `IVideoWindow::HideCursor` is ignored: the graph sets it for the whole of fullscreen (the base
   classes never acted on it), which kept the cursor hidden while the mouse moved.
 
+## P4 containers (2026-12-01)
+
+Probed with `dsprobe.exe` (catalog item "DirectShow graph probe tool (dsprobe.exe only)",
+`BSP_DSPROBE_EXE`: the tool without the probe filter, so the normal filters build the graph;
+started without arguments it asks for the file with an Open dialog).
+
+- **How CE 7 picks a splitter:** the buffered file source `{5367ef29-...}` gives its output a
+  subtype made from the file extension (`.mpg` -> FOURCC `'mpg'` `{0067706D-...}`), and each
+  splitter registers the FOURCCs it takes. With `SYSGEN_DSHOW_MPEG2DEMUX` the MPEG-2 Stream
+  Demultiplexer takes `.mpg` (and `.m2p`, `.mpeg`, `.ts`, `.m2t`).
+- **`.vob` (done):** no splitter lists `'vob'` (`VFW_E_CANNOT_RENDER`); `platform.reg`
+  (`BSP_DSHOW_VCVDEC` block) maps `Media Type\Extensions\.vob` with `"Subtype"` = `'mpg'`, as
+  `directx.reg` does for `.mp4`/`.m4v`. Verified: plays as a `.mpg`.
+- **DVD LPCM (done, `lpcmdec.dll`, `BSP_DSHOW_LPCM`):** the MPEG-2 demux's "LPCM" pin has subtype
+  `MEDIASUBTYPE_DVD_LPCM_AUDIO` `{e06d8032-...}` but a plain PCM WAVEFORMATEX, so the audio renderer
+  connected directly and played big-endian samples: loud noise. The filter (merit 0x00900000, above
+  the audio renderer) byte-swaps to 16-bit PCM (20/24 bits: the upper 16 of each 2-frame group),
+  carries split groups across samples, keeps the first two channels. The demux **strips** the
+  7-byte LPCM packet header (first sample logged; the filter would strip it otherwise). Verified:
+  clean sound, A/V sync test clip spot on.
+- **MPEG-2 program stream stutter (fixed in vcvdec):** the demux delivers video as ~2 KB pack
+  chunks. One MMAL input buffer per chunk (10 in flight = 20 KB, a VCHIQ round trip each) gave
+  10-17 fps for 25 fps DVD video, blocked the demux and starved the audio (`driver is starved!`,
+  `AdjustClock` jumps). `CVcDecoder::SendChunk` packs chunks into one input buffer, sent when a chunk
+  with a time arrives (~one frame per buffer, pts kept), at 64 KB, before EOS or a whole-frame send;
+  flush/close drop it. Verified in a Release build: stable frame rate, no stutter. Checked + KITL
+  adds its own stutter (debug output).
+- Harmless: at stop the MPEG-2 demux logs `ReceiveMultiple returned 80040227` once per queued
+  sample (Checked builds only): downstream pins answer `VFW_E_WRONG_STATE` while it drains.
+- **iTunes `.m4v` (not fixed):** CE 7's MP4 demux drops the video track (`h264dsi.cpp (216)`
+  failure) because Apple's iPod `uuid` box comes **before** `avcC` in the `avc1` sample entry
+  (verified: the same file with the two boxes swapped plays; the SPS/PPS NAL header bytes
+  `0x27`/`0x28` are not the problem). Needs our own MP4 demux (deferred); a remux on the PC that
+  writes `avcC` first is the workaround.
+- **VC-1 in ASF/AVI (dropped, user decision):** ffmpeg-written WVC1 `.wmv` fails in the ASF reader
+  at open (`walker attach failed`, `0xC00D002F`) even with realistic bitrate/max object fields
+  patched in; the AVI remux fails with `E_OUTOFMEMORY` (ffmpeg's 1 ms time base -> "1000 fps").
+- **`.ts`:** confirmed the MPEG-2 demux builds no output pins (needs a PAT/PMT pin mapper); the test
+  file has MPEG-2 video on PID 0x100 and MPEG-1 Layer II audio on PID 0x101 (PMT 0x1000). The demux
+  also registers a `WVC1` output type, so VC-1 in `.ts`/`.m2ts` could follow the mapper.
+
 ## Next steps
-1. Test `vcvdec` with AVI (Xvid + MP3), VCD `.mpg` (MPEG-1 via MP2V), MPEG-2 `.mpg`; check AAC
-   CPU usage in Release / no-KITL.
-2. P4: TS pin mapper, ASF `WVC1`.
-3. P5: further `ceplayer.exe` polish as it comes up.
+1. Pixel aspect ratio: anamorphic video (DVD 4:3/16:9 flags, H.264 SAR) shown at its coded size.
+2. P4: TS pin mapper.
+3. Our own MP4 demux (iTunes files), when worth it.
+4. P5: further `ceplayer.exe` polish as it comes up.

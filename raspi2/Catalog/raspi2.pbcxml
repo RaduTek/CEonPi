@@ -32,9 +32,11 @@
     <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:CePlayer:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DsProbe:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DsProbeExe:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowVcVdec:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowVcVrend:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowAacDec:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowLpcm:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:IdleMon:raspi2">
@@ -115,14 +117,25 @@
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:DsProbe:raspi2">
-    <Title>DirectShow probe (test only)</Title>
-    <Description>dsprobe.exe logs the DirectShow graph built for a media file; dsprobeflt.dll is a logging sink filter with a very high merit that takes every video and audio stream, so NOTHING PLAYS while this item is in the image. For finding out what the demultiplexers deliver and what players ask of a renderer. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE=1.</Description>
+    <Title>DirectShow probe filter (test only)</Title>
+    <Description>dsprobeflt.dll is a logging sink filter with a very high merit that takes every video and audio stream, so NOTHING PLAYS while this item is in the image. For finding out what the demultiplexers deliver and what players ask of a renderer. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_DSPROBE</Variable>
     <Location>Applications</Location>
     <SourceCode>
       <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DsProbeExe:raspi2">
+    <Title>DirectShow graph probe tool (dsprobe.exe only)</Title>
+    <Description>dsprobe.exe without the probe filter: "dsprobe FILE [-t SECONDS]" builds the graph the normal filters make for a media file, logs every filter and pin with its connected media type (and the types offered by pins nothing connected to), runs it and logs its events. Playback is unaffected. Not needed together with "DirectShow probe (test only)", which includes the tool. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE_EXE=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSPROBE_EXE</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\DSPROBE</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:DshowVcVdec:raspi2">
@@ -156,6 +169,17 @@
     <SourceCode>
       <Title>AAC AUDIO DECODER FILTER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\AACDEC</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowLpcm:raspi2">
+    <Title>DVD LPCM audio decoder (DirectShow)</Title>
+    <Description>DirectShow decoder filter (lpcmdec.dll) for DVD-Video LPCM sound (16, 20 or 24 bits, big-endian) as CE 7's MPEG-2 demultiplexer delivers it from .vob and MPEG-2 program stream files, to 16-bit PCM (mono or stereo; the first two channels of multichannel streams). Without it the audio renderer connects to the LPCM stream directly and plays noise. Sysgen adds DirectShow, Waveform Audio and the MPEG-2 demultiplexer. Sets BSP_DSHOW_LPCM=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_LPCM</Variable>
+    <Location>Device Drivers\Multimedia</Location>
+    <SourceCode>
+      <Title>DVD LPCM AUDIO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\LPCMDEC</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:SdRoot:raspi2">
