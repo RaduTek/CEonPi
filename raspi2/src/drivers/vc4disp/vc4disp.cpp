@@ -1162,7 +1162,7 @@ SCODE Vc4GPE::SetPointerShape(
 
     // Hardware cursor: the firmware overlays the shape, the software cursor
     // stays disabled. Falls back to the software cursor if it fails.
-    if (m_fHwCursorEnabled && m_pMode != NULL &&
+    if (m_fHwCursorEnabled && !m_fHwCursorFailed && m_pMode != NULL &&
         HwSetPointerShape(pMask, xHotspot, yHotspot, xSize, ySize)
     ) {
         m_fHwCursorActive = TRUE;

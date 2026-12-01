@@ -62,6 +62,12 @@ video decode (VCHIQ/MMAL) that feeds the overlay: `docs/hwdecode.md`.
   Set cursor state is the hotspot position. AND=1/XOR=1 (invert) pixels are
   drawn black. Registry `HwCursor` (default 1); any rejected call logs and falls back to the software
   cursor. Log: `vc4disp: hardware cursor on (32x32, hotspot 0,0, image at bus 0xc1854000)`.
+  **Hotspot-change fix (2026-12-01, verified on Pi 1 Model B):** `Set cursor info` alone does not
+  reposition the overlay when the hotspot changes, and `Set cursor state` ignores unchanged or
+  same-frame nudged coordinates until a later move. `vc4cursor.cpp` now draws every shape inside a
+  64x64 transparent buffer shifted so its hotspot lands at a fixed `(32, 32)` firmware hotspot
+  (`vc4disp: hardware cursor on (64x64, fixed hotspot 32,32, ...)`), so in-place shape changes align
+  atomically with the new bitmap.
 - **D4 DMA blits (in progress, 2026-11-23):** `vc4dma.cpp`, DMA channel 5 (`DISP_DMA_CHANNEL`,
   `SYSINTR_DISPDMA` = GPU IRQ 21 in the OAL), one control block per row, fills and screen-to-screen
   copies >= `DmaMinPixels`. Firmware "get DMA channels" (tag `0x00060001`) returns **`0x7ff5`** on the
