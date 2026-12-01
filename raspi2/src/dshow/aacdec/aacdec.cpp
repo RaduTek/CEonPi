@@ -84,12 +84,9 @@ private:
     BYTE m_adtsKey[3];          // profile / rate index / channels of the config in use
     BOOL m_fAdtsConfigured;
 
-    // Diagnostics / fallback (2026-11-30: every frame failed with 0x5)
-    BOOL OpenDecoder(BOOL fChannelParams);
+    // Diagnostics
+    BOOL OpenDecoder();
     void LogStreamInfo(const char *pszWhen);
-    BOOL m_fChannelParams;      // min/max output channels set
-    DWORD m_nFailedRun;         // frames failed in a row
-    BOOL m_fFallbackTried;
 
     INT_PCM *m_pcm;
     REFERENCE_TIME m_tNext;
@@ -246,10 +243,8 @@ HRESULT CAacDecoderFilter::DecideBufferSize(IMemAllocator *pAlloc, ALLOCATOR_PRO
 // Streaming
 //
 
-// Opens fdk-aac for raw access units. fChannelParams: always-stereo output
-// through AAC_PCM_MIN/MAX_OUTPUT_CHANNELS (without them mono stays mono and
-// DeliverFrame duplicates it)
-BOOL CAacDecoderFilter::OpenDecoder(BOOL fChannelParams)
+// Opens fdk-aac for raw access units
+BOOL CAacDecoderFilter::OpenDecoder()
 {
     UCHAR *conf[1];
     UINT len[1];
@@ -274,15 +269,12 @@ BOOL CAacDecoderFilter::OpenDecoder(BOOL fChannelParams)
             return FALSE;
         }
     }
-    if (fChannelParams) {
-        e1 = aacDecoder_SetParam(m_h, AAC_PCM_MIN_OUTPUT_CHANNELS, OUT_CHANNELS);
-        e2 = aacDecoder_SetParam(m_h, AAC_PCM_MAX_OUTPUT_CHANNELS, OUT_CHANNELS);
-    }
-    m_fChannelParams = fChannelParams;
-    m_nFailedRun = 0;
-    DsLog("aacdec: decoder open (%s input, channel parameters %s: 0x%x 0x%x)",
-        m_wTag == WAVE_FORMAT_RAW_AAC1_ ? "raw" : "ADTS", fChannelParams ? "set" : "not set",
-        e1, e2);
+    // Always-stereo output (without these mono stays mono and DeliverFrame
+    // duplicates it)
+    e1 = aacDecoder_SetParam(m_h, AAC_PCM_MIN_OUTPUT_CHANNELS, OUT_CHANNELS);
+    e2 = aacDecoder_SetParam(m_h, AAC_PCM_MAX_OUTPUT_CHANNELS, OUT_CHANNELS);
+    DsLog("aacdec: decoder open (%s input, channel parameters 0x%x 0x%x)",
+        m_wTag == WAVE_FORMAT_RAW_AAC1_ ? "raw" : "ADTS", e1, e2);
     return TRUE;
 }
 
@@ -317,8 +309,7 @@ HRESULT CAacDecoderFilter::StartStreaming()
             }
         }
     }
-    if (!OpenDecoder(TRUE)) return E_FAIL;
-    m_fFallbackTried = FALSE;
+    if (!OpenDecoder()) return E_FAIL;
     m_fHaveTime = FALSE;
     m_fDiscontinuity = TRUE;
     m_fRateRefused = FALSE;
@@ -567,19 +558,10 @@ HRESULT CAacDecoderFilter::Receive(IMediaSample *pSample)
                     DsHex("aacdec: sample", pIn, (DWORD)cbIn, 24);
                     LogStreamInfo("after the error");
                 }
-                // Three frames in a row: try once more without the channel
-                // parameters (the next sample configures it again)
-                if (++m_nFailedRun >= 3 && !m_fFallbackTried) {
-                    m_fFallbackTried = TRUE;
-                    DsLog("aacdec: 3 frames failed; reopening without channel parameters");
-                    OpenDecoder(FALSE);
-                    m_nErrors = 0;
-                }
                 break;
             }
             si = aacDecoder_GetStreamInfo(m_h);
             if (si == NULL || si->sampleRate <= 0 || si->frameSize <= 0) break;
-            m_nFailedRun = 0;
             if (m_nFrames == 0) {
                 LogStreamInfo("first frame");
                 DsLog("aacdec: first frame: %d Hz (core %d), %d channels in the stream, "
