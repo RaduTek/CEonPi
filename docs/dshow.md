@@ -9,7 +9,7 @@ Plan file (milestones, decisions): `~/.claude/plans/vc4-dshow.md`. This file is 
 work and what was learned. **Status 2026-12-01: P0-P3 done and committed on branch `vchiq`**
 (`e31c68e` P0/P1/P3, `56bd172` P2, `5f0aa57` vcvrend fixes, `8ad86aa` aacdec fallback removed):
 `ceplayer.exe` plays H.264 + AAC MP4 with the VideoCore decoding zero copy to the HVS overlay.
-P5 (`ceplayer.exe` integration) in progress.
+P5 (`ceplayer.exe` integration) in progress. Tested on the Pi 1 Model B and the Pi Zero W (both work).
 
 ## Milestones
 
@@ -214,7 +214,8 @@ The highest stock CE 7 merit is 0x00800801, the stock MPEG-1 video decoder 0x006
 
 The CE 6 sample, ported for WEC7 (catalog item `BSP_CEPLAYER`). It hosts the Windows Media Player
 ActiveX control (msdxm) **windowless** (`IOleInPlaceObjectWindowless`). Verified 2026-12-01 on the
-Pi 1 Model B (commits `534fd1c` ceplayer, `3cea918`/`07c006c` vcvrend cursor).
+Pi 1 Model B (commits `534fd1c` ceplayer, `3cea918`/`07c006c` vcvrend cursor); the Pi Zero W was
+tested afterwards and works too.
 
 ### How the control and the renderer route messages (from KITL logs)
 - The control sets the video window's **owner** to ceplayer's main window and the **message
@@ -348,6 +349,6 @@ windowed and fullscreen, from the first frame.
   the coded shape (letterboxed inside).
 
 ## Next steps
-1. P4: TS pin mapper.
+1. P4: TS pin mapper (deferred, to be done later). `mpeg2demux.idl` declares `IMpeg2Demultiplexer`/`IMPEG2PIDMap`; whether `mp2demux` implements them and what its pins deliver is still to be probed.
 2. Our own MP4 demux (iTunes files), when worth it.
 3. P5: further `ceplayer.exe` polish as it comes up.
