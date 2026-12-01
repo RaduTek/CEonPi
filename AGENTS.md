@@ -210,7 +210,7 @@ controller so keyboards, mice and USB Ethernet work.
     re-enabled in `platform.reg`, and `ACSuspendTimeout`/`BattSuspendTimeout` are set to 0 so the PM
     never suspends (halts) on idle.
 - **Optional apps** (`src\apps`, always built, put in the image by a `BSP_` variable / BSP catalog
-  item, each with a desktop shortcut through `files\*.lnk` + `platform.dat`):
+  item; only `poweroff.exe` has a desktop shortcut through `files\*.lnk` + `platform.dat`):
   - `idlemon.exe` (`BSP_IDLEMON`): CPU load / idle % / `GetIdleTime()`.
   - `poweroff.exe` (`BSP_POWEROFF`): resource dialog with Restart (`SetSystemPowerState`
     `POWER_STATE_RESET`, falling back to `IOCTL_HAL_REBOOT`) / Power off (`POWER_STATE_SUSPEND`) /

@@ -34,7 +34,7 @@ Verified on a Pi 1 Model B.
   `sysgen_dshow_waveout`).
 - BSP catalog items: **Audio: analog only (PWM, Pi 1 3.5 mm jack)** (`BSP_AUDIO=1`, the driver;
   not together with "Audio: VideoCore (HDMI + analog)") and optionally
-  **Audio test (audiotest.exe)** (`BSP_AUDIOTEST=1`, test app with a desktop shortcut).
+  **Audio test (audiotest.exe)** (`BSP_AUDIOTEST=1`, test app).
 - `platform.reg` changes need **Copy Files to Release Directory** before makeimg, and with
   `BSP_SDROOT` the registry hive on the card must be deleted (`\Windows\Registry`) for new values to
   appear (see `docs/sdroot.md`).
@@ -152,7 +152,7 @@ The arithmetic is in Q16 PWM steps and stays inside 32-bit signed integers for e
 
 - `TestTone=1`: expect `test tone done: ~172 DMA interrupts in ~1000 ms ... ` and
   `PWM status during playback ...: no gaps or errors`.
-- `audiotest.exe` (desktop shortcut "Audio Test") plays: 440 Hz left, 880 Hz right (44.1 kHz
+- `audiotest.exe` (run from \Windows) plays: 440 Hz left, 880 Hz right (44.1 kHz
   stereo), 660 Hz at 22.05 kHz mono, 330 Hz at 11.025 kHz 8-bit mono, 523 Hz with a 0.5 s pause, and a
   5 s 440 Hz fade from -20 dB to -80 dB (to hear requantisation distortion and hiss). It reports the
   time per test and the final `waveOutGetPosition`. `audiotest <file.wav>` plays a file with

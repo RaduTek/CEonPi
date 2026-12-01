@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <CatalogFile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" RequiredVersion="7.00" xmlns="urn:Microsoft.PlatformBuilder/Catalog">
   <FileInformation Id="FileInformation:Boling Consulting Inc.:raspi2">
     <Title>raspi2</Title>
@@ -42,7 +42,7 @@
   </Bsp>
   <Item Id="Item:CEonPi:IdleMon:raspi2">
     <Title>CPU Idle Monitor (demo)</Title>
-    <Description>Small window showing CPU load, idle percentage and GetIdleTime(), with a desktop shortcut. Sets BSP_IDLEMON=1.</Description>
+    <Description>Small window showing CPU load, idle percentage and GetIdleTime(). Sets BSP_IDLEMON=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_IDLEMON</Variable>
     <Location>Applications</Location>
@@ -64,7 +64,7 @@
   </Item>
   <Item Id="Item:CEonPi:GdiBench:raspi2">
     <Title>GDI benchmark (gdibench.exe)</Title>
-    <Description>Full-screen app with a desktop shortcut that times the display driver: solid fills, inverts, scrolling, text, uploads and screen readbacks, about 2 seconds each. Results are shown on screen and in the debug output (lines starting with "gdibench:"). Sets BSP_GDIBENCH=1.</Description>
+    <Description>Full-screen app that times the display driver: solid fills, inverts, scrolling, text, uploads and screen readbacks, about 2 seconds each. Results are shown on screen and in the debug output (lines starting with "gdibench:"). Sets BSP_GDIBENCH=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_GDIBENCH</Variable>
     <Location>Applications</Location>
@@ -75,7 +75,7 @@
   </Item>
   <Item Id="Item:CEonPi:OvlTest:raspi2">
     <Title>Video overlay test (ovltest.exe)</Title>
-    <Description>Full-screen app with a desktop shortcut that animates a YUV image on the vc4disp hardware video overlay (scaled and colour-converted by the VideoCore) in seven phases: YV12 and I420, double and triple buffering, a moving window, clipping, and the ARGB UI plane over the video. Results are shown on screen and in the debug output (lines starting with "ovltest:"). Needs the vc4disp display driver. Sets BSP_OVLTEST=1.</Description>
+    <Description>Full-screen app that animates a YUV image on the vc4disp hardware video overlay (scaled and colour-converted by the VideoCore) in seven phases: YV12 and I420, double and triple buffering, a moving window, clipping, and the ARGB UI plane over the video. Results are shown on screen and in the debug output (lines starting with "ovltest:"). Needs the vc4disp display driver. Sets BSP_OVLTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_OVLTEST</Variable>
     <Location>Applications</Location>
@@ -86,7 +86,7 @@
   </Item>
   <Item Id="Item:CEonPi:OsdTest:raspi2">
     <Title>OSD test (osdtest.exe)</Title>
-    <Description>App with a desktop shortcut that shows a fake media-player OSD (translucent bar, progress bar, fades) on the vc4disp UI plane, above the desktop and any video overlay, until its small control window is closed. Start a video player (TCPMP) with it to see the OSD blended over the video. Needs the vc4disp display driver. Sets BSP_OSDTEST=1.</Description>
+    <Description>App that shows a fake media-player OSD (translucent bar, progress bar, fades) on the vc4disp UI plane, above the desktop and any video overlay, until its small control window is closed. Start a video player (TCPMP) with it to see the OSD blended over the video. Needs the vc4disp display driver. Sets BSP_OSDTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_OSDTEST</Variable>
     <Location>Applications</Location>
@@ -97,7 +97,7 @@
   </Item>
   <Item Id="Item:CEonPi:VdecTest:raspi2">
     <Title>Hardware video decode test (vdectest.exe)</Title>
-    <Description>Test app with a desktop shortcut for the VideoCore hardware video decoder (MMAL over VCHIQ): probes the decoder and logs its ports and accepted formats to the debug output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sets BSP_VDECTEST=1.</Description>
+    <Description>Test app for the VideoCore hardware video decoder (MMAL over VCHIQ): probes the decoder and logs its ports and accepted formats to the debug output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sets BSP_VDECTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_VDECTEST</Variable>
     <Location>Applications</Location>
@@ -242,7 +242,7 @@
   </Item>
   <Item Id="Item:CEonPi:AudioTest:raspi2">
     <Title>Audio test (audiotest.exe)</Title>
-    <Description>waveOut test app with a desktop shortcut: plays left/right test tones in several formats and reports timing and position; "audiotest file.wav" plays a file with PlaySound. Sysgen adds the Waveform Audio component (SYSGEN_AUDIO); needs an audio driver. Sets BSP_AUDIOTEST=1.</Description>
+    <Description>waveOut test app: plays left/right test tones in several formats and reports timing and position; "audiotest file.wav" plays a file with PlaySound. Sysgen adds the Waveform Audio component (SYSGEN_AUDIO); needs an audio driver. Sets BSP_AUDIOTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_AUDIOTEST</Variable>
     <Location>Applications</Location>

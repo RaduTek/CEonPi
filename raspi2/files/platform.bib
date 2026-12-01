@@ -167,7 +167,7 @@ ENDIF BSP_VCHIQ
 
 ; CPU idle monitor demo (src\apps\idlemon): shows CPU load, idle % and
 ; GetIdleTime(). Optional: set BSP_IDLEMON=1 (catalog item "CPU Idle Monitor
-; (demo)") to include it. platform.dat puts a shortcut on the desktop.
+; (demo)") to include it.
 IF BSP_IDLEMON
     idlemon.exe        $(_FLATRELEASEDIR)\idlemon.exe                  NK
 ENDIF BSP_IDLEMON
@@ -181,21 +181,21 @@ ENDIF BSP_POWEROFF
 
 ; GDI benchmark (src\apps\gdibench): times the display driver's fill, scroll,
 ; text and blit paths. Optional: set BSP_GDIBENCH=1 (catalog item "GDI
-; benchmark (gdibench.exe)"). platform.dat puts a shortcut on the desktop.
+; benchmark (gdibench.exe)").
 IF BSP_GDIBENCH
     gdibench.exe       $(_FLATRELEASEDIR)\gdibench.exe                 NK
 ENDIF BSP_GDIBENCH
 
 ; Video overlay test (src\apps\ovltest): animates a YUV image on vc4disp's
 ; hardware overlay plane. Optional: set BSP_OVLTEST=1 (catalog item "Video
-; overlay test (ovltest.exe)"). platform.dat puts a shortcut on the desktop.
+; overlay test (ovltest.exe)").
 IF BSP_OVLTEST
     ovltest.exe        $(_FLATRELEASEDIR)\ovltest.exe                  NK
 ENDIF BSP_OVLTEST
 
 ; OSD test (src\apps\osdtest): a fake OSD on vc4disp's UI plane over the
 ; desktop and any video overlay. Optional: set BSP_OSDTEST=1 (catalog item
-; "OSD test (osdtest.exe)"). platform.dat puts a shortcut on the desktop.
+; "OSD test (osdtest.exe)").
 IF BSP_OSDTEST
     osdtest.exe        $(_FLATRELEASEDIR)\osdtest.exe                  NK
 ENDIF BSP_OSDTEST
@@ -203,7 +203,6 @@ ENDIF BSP_OSDTEST
 ; Hardware video decode test (src\apps\vdectest): the VideoCore's MMAL video
 ; decoder through vchiq.dll. Optional: set BSP_VDECTEST=1 (catalog item
 ; "Hardware video decode test (vdectest.exe)"); needs BSP_VCHIQ=1.
-; platform.dat puts a shortcut on the desktop.
 IF BSP_VDECTEST
     vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
 ENDIF BSP_VDECTEST
@@ -270,7 +269,6 @@ ENDIF BSP_DSHOW_LPCM
 
 ; Audio test (src\apps\audiotest): waveOut tones and PlaySound. Optional:
 ; set BSP_AUDIOTEST=1 (catalog item "Audio test (audiotest.exe)").
-; platform.dat puts a shortcut on the desktop.
 ; @CESYSGEN IF CE_MODULES_WAVEAPI
 IF BSP_NOAUDIO !
 IF BSP_AUDIOTEST
@@ -347,24 +345,9 @@ FILES
     splashsm.bmp $(_FLATRELEASEDIR)\windowsce_rect.bmp		  NK	U
     ldbar.bmp   $(_FLATRELEASEDIR)\loading_bar.bmp		  NK	U
     ldfill.bmp  $(_FLATRELEASEDIR)\loading_bar_fill.bmp		  NK	U
-IF BSP_IDLEMON
-    idlemon.lnk $(_FLATRELEASEDIR)\idlemon.lnk		  NK	SH
-ENDIF BSP_IDLEMON
 IF BSP_POWEROFF
     poweroff.lnk $(_FLATRELEASEDIR)\poweroff.lnk		  NK	SH
 ENDIF BSP_POWEROFF
-IF BSP_GDIBENCH
-    gdibench.lnk $(_FLATRELEASEDIR)\gdibench.lnk		  NK	SH
-ENDIF BSP_GDIBENCH
-IF BSP_OVLTEST
-    ovltest.lnk $(_FLATRELEASEDIR)\ovltest.lnk		  NK	SH
-ENDIF BSP_OVLTEST
-IF BSP_OSDTEST
-    osdtest.lnk $(_FLATRELEASEDIR)\osdtest.lnk		  NK	SH
-ENDIF BSP_OSDTEST
-IF BSP_VDECTEST
-    vdectest.lnk $(_FLATRELEASEDIR)\vdectest.lnk		  NK	SH
-ENDIF BSP_VDECTEST
 ; @CESYSGEN IF DIRECTX_MODULES_MSDXM
 IF BSP_CEPLAYER
     ceplayer.lnk $(_FLATRELEASEDIR)\ceplayer.lnk		  NK	SH
@@ -372,9 +355,6 @@ ENDIF BSP_CEPLAYER
 ; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
 ; @CESYSGEN IF CE_MODULES_WAVEAPI
 IF BSP_NOAUDIO !
-IF BSP_AUDIOTEST
-    audiotest.lnk $(_FLATRELEASEDIR)\audiotest.lnk		  NK	SH
-ENDIF BSP_AUDIOTEST
 IF BSP_VOLTRAY
     voltray.lnk $(_FLATRELEASEDIR)\voltray.lnk		  NK	SH
 ENDIF BSP_VOLTRAY
