@@ -36,6 +36,7 @@
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_mpega" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_avi" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dshow_mpegv" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_ie7_iesample" />
   </FeatureCollection>
   <ConfigurationCollection Name="Configurations" EnforceUniqueItems="False">
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Debug" FriendlyName="raspi2 ARMV6 Debug">
