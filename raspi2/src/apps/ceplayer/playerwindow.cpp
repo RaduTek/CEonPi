@@ -56,6 +56,11 @@
 #define TRACKER_ID       123
 #define TRACKER_TIMEOUT  750
 
+#define HOTKEY_MEDIA_PLAY_PAUSE   0xCE10
+#define HOTKEY_MEDIA_STOP         0xCE11
+#define HOTKEY_MEDIA_NEXT         0xCE12
+#define HOTKEY_MEDIA_PREV         0xCE13
+
 #define MENU_ICON_WIDTH           16
 #define MENU_ITEM_HEIGHT          20
 #define MENU_ITEM_HORZ_MARGIN      2
@@ -92,7 +97,7 @@ m_szPath(NULL),
 m_szFilter(NULL),
 m_bPlayForever(FALSE),
 m_bShuffle(FALSE),
-m_dwZoomLevel(1),
+m_dwZoomLevel(3),
 m_dwMinimumWidth(MINIMUM_PLAYER_WIDTH),
 m_dwMinimumHeight(MINIMUM_PLAYER_HEIGHT),
 m_nFilterIndex(1),
@@ -100,6 +105,11 @@ m_pPlaylist(NULL),
 m_himgLocationList(NULL),
 m_bSwitchingPlaylists(false),
 m_bControlDirty(false),
+m_bDblClickHandled(false),
+m_dwLastFsToggle(0),
+m_dwLastVideoClick(0),
+m_lLastClickX(0),
+m_lLastClickY(0),
 m_hbmBuffer(NULL),
 m_iSkinMargin(0),
 m_fResumeOpen( FALSE ),
@@ -107,6 +117,8 @@ m_bStop( FALSE )
 {
     int i;
     
+    for (i = 0; i < 4; i++) m_bHotKey[i] = false;
+
     // Intialize the properties structure to invalid properties
     m_stats.dFrameRate        = 0.0;
     m_stats.dActualRate       = 0.0;
@@ -516,6 +528,13 @@ bool CPlayerWindow::Init()
     AttachEventSink();
 
     LoadRegState();
+
+    // Register hardware media keys so playback responds whether focused,
+    // in the background, or in fullscreen
+    m_bHotKey[0] = (RegisterHotKey(m_hWnd, HOTKEY_MEDIA_PLAY_PAUSE, 0, VK_MEDIA_PLAY_PAUSE) != FALSE);
+    m_bHotKey[1] = (RegisterHotKey(m_hWnd, HOTKEY_MEDIA_STOP,       0, VK_MEDIA_STOP)       != FALSE);
+    m_bHotKey[2] = (RegisterHotKey(m_hWnd, HOTKEY_MEDIA_NEXT,       0, VK_MEDIA_NEXT_TRACK) != FALSE);
+    m_bHotKey[3] = (RegisterHotKey(m_hWnd, HOTKEY_MEDIA_PREV,       0, VK_MEDIA_PREV_TRACK) != FALSE);
     
     return true;
 }
@@ -566,6 +585,8 @@ bool CPlayerWindow::ResetControl()
     VARIANT_BOOL fMute    = VARIANT_FALSE;
     BOOL         fHaveMut = FALSE;
 
+
+    m_dwLastVideoClick = 0;
 
     if (NULL != m_pMP)
     {
@@ -659,12 +680,19 @@ bool CPlayerWindow::Fini()
         m_hWndCB = NULL;
     }
     
-    // Hide our window (if we have one)
+    // Unregister media hotkeys and hide our window (if we have one)
     if (NULL != m_hWnd)
     {
+        if (m_bHotKey[0]) UnregisterHotKey(m_hWnd, HOTKEY_MEDIA_PLAY_PAUSE);
+        if (m_bHotKey[1]) UnregisterHotKey(m_hWnd, HOTKEY_MEDIA_STOP);
+        if (m_bHotKey[2]) UnregisterHotKey(m_hWnd, HOTKEY_MEDIA_NEXT);
+        if (m_bHotKey[3]) UnregisterHotKey(m_hWnd, HOTKEY_MEDIA_PREV);
+        for (i = 0; i < 4; i++) m_bHotKey[i] = false;
         Show(SW_HIDE);
     }
     
+    m_dwLastVideoClick = 0;
+
     // Shutdown the ActiveX container and the EventSink
     CMPEventSink::Disconnect();
     CMPContainer::DestroyControl();
@@ -1004,9 +1032,9 @@ bool CPlayerWindow::LoadRegState()
             }
             else if (NULL != m_pMP)
             {
-                // If a value couldn't be found in the registry, use a
-                // reasonable default value.
-                m_pMP->put_Volume(AX_HALF_VOLUME);
+                // If a value couldn't be found in the registry, start at
+                // full volume.
+                m_pMP->put_Volume(AX_MAX_VOLUME);
             }
         }
 
@@ -1101,6 +1129,7 @@ bool CPlayerWindow::OnCommand(WORD wID, LPARAM lParam)
     case ID_VIEW_ZOOM_FILL:
         m_dwZoomLevel = 3;
         ApplyZoomLevel();
+        FitWindowToVideoIfFill();
         bResult = true;
         break;
 
@@ -1725,6 +1754,225 @@ void CPlayerWindow::OnSize(int x, int y)
     return;
 }
 
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPlayerWindow::PlaceWindow()
+// Desc: Sizes the window (never larger than the work area) around its
+//       current centre and keeps it inside the work area.
+///////////////////////////////////////////////////////////////////////////////
+void CPlayerWindow::PlaceWindow(int iWidth, int iHeight)
+{
+    RECT rcWork, rcWnd;
+    int  x, y;
+
+    if( !SystemParametersInfo( SPI_GETWORKAREA, 0, &rcWork, 0 ) )
+    {
+        HDC hDC = ::GetDC(NULL);
+        rcWork.left   = 0;
+        rcWork.top    = 0;
+        rcWork.right  = GetDeviceCaps(hDC, HORZRES);
+        rcWork.bottom = GetDeviceCaps(hDC, VERTRES) - GetSystemMetrics(SM_CYMENU);
+        ::ReleaseDC(NULL, hDC);
+    }
+
+    if( iWidth > rcWork.right - rcWork.left )   iWidth  = rcWork.right - rcWork.left;
+    if( iHeight > rcWork.bottom - rcWork.top )  iHeight = rcWork.bottom - rcWork.top;
+
+    // Resize around the current window centre (the window starts centred, so
+    // it stays centred), then keep it inside the work area
+    GetWindowRect(m_hWnd, &rcWnd);
+    x = rcWnd.left + ((rcWnd.right - rcWnd.left) - iWidth) / 2;
+    y = rcWnd.top + ((rcWnd.bottom - rcWnd.top) - iHeight) / 2;
+
+    if( x + iWidth > rcWork.right )   x = rcWork.right - iWidth;
+    if( y + iHeight > rcWork.bottom ) y = rcWork.bottom - iHeight;
+    if( x < rcWork.left ) x = rcWork.left;
+    if( y < rcWork.top )  y = rcWork.top;
+
+    MoveWindow(m_hWnd, x, y, iWidth, iHeight, TRUE);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPlayerWindow::FitWindowToVideo()
+// Desc: Fill zoom does not size the window by itself (AutoSize is off), so
+//       size the window to the video, shrunk (keeping aspect ratio) to fit the
+//       work area. Also measure msdxm's internal chrome (e.g. its status bar
+//       inside m_rcPos) via IVideoWindow so the video fills the pane cleanly
+//       without side or top/bottom black bars.
+///////////////////////////////////////////////////////////////////////////////
+void CPlayerWindow::FitWindowToVideo(long lVideoW, long lVideoH)
+{
+    RECT rcWork, rcWnd, rcClient;
+    long lSkin = 0;
+    long lNcW, lNcH;
+    long lExtraW = 0, lExtraH = 0;
+
+    if( lVideoW <= 0 || lVideoH <= 0 )
+    {
+        return;
+    }
+
+    if( !SystemParametersInfo( SPI_GETWORKAREA, 0, &rcWork, 0 ) )
+    {
+        HDC hDC = ::GetDC(NULL);
+        rcWork.left   = 0;
+        rcWork.top    = 0;
+        rcWork.right  = GetDeviceCaps(hDC, HORZRES);
+        rcWork.bottom = GetDeviceCaps(hDC, VERTRES) - GetSystemMetrics(SM_CYMENU);
+        ::ReleaseDC(NULL, hDC);
+    }
+
+    // If the window is natively maximized (covering the whole work area),
+    // leave it maximized so the video fills it.
+    GetWindowRect(m_hWnd, &rcWnd);
+    if( EqualRect(&rcWnd, &rcWork) )
+    {
+        return;
+    }
+
+#ifdef CEPLAYER_SKIN
+    lSkin = SKIN_HEIGHT;
+#endif /* CEPLAYER_SKIN */
+
+    GetClientRect(m_hWnd, &rcClient);
+    lNcW = (rcWnd.right - rcWnd.left) - (rcClient.right - rcClient.left);
+    lNcH = (rcWnd.bottom - rcWnd.top) - (rcClient.bottom - rcClient.top);
+
+    for( int pass = 0; pass < 3; pass++ )
+    {
+        long lCmdBar = 0;
+#ifdef UNDER_CE
+        if( NULL != m_hWndCB )
+        {
+            lCmdBar = CommandBar_Height(m_hWndCB);
+        }
+#endif // UNDER_CE
+
+        long lMaxW = (rcWork.right - rcWork.left) - lNcW;
+        long lMaxH = (rcWork.bottom - rcWork.top) - lNcH - lCmdBar - lSkin;
+        if( lMaxW < 1 ) lMaxW = 1;
+        if( lMaxH < 1 ) lMaxH = 1;
+
+        long lAvailW = lMaxW - lExtraW;
+        long lAvailH = lMaxH - lExtraH;
+        if( lAvailW < 1 ) lAvailW = 1;
+        if( lAvailH < 1 ) lAvailH = 1;
+
+        long lW = lVideoW;
+        long lH = lVideoH;
+        if( lW > lAvailW )
+        {
+            lH = (long)(((__int64)lH * lAvailW + lW / 2) / lW);
+            lW = lAvailW;
+        }
+        if( lH > lAvailH )
+        {
+            lW = (long)(((__int64)lW * lAvailH + lH / 2) / lH);
+            lH = lAvailH;
+        }
+        if( lW < 1 ) lW = 1;
+        if( lH < 1 ) lH = 1;
+
+        long lClientW = lW + lExtraW;
+        long lClientH = lH + lExtraH + lCmdBar + lSkin;
+        bool bClampedMin = false;
+        if( lClientW < (long)m_dwMinimumWidth )  { lClientW = (long)m_dwMinimumWidth;  bClampedMin = true; }
+        if( lClientH < (long)m_dwMinimumHeight ) { lClientH = (long)m_dwMinimumHeight; bClampedMin = true; }
+
+        PlaceWindow((int)(lClientW + lNcW), (int)(lClientH + lNcH));
+
+        if( bClampedMin )
+        {
+            break;
+        }
+
+        // Measure IVideoWindow inside m_rcPos to account for msdxm's status bar
+        // and any internal border.
+        IVideoWindow *pVW = NULL;
+        long vwL = 0, vwT = 0, vwW = 0, vwH = 0;
+        OAHWND oaOwner = 0;
+        if( FAILED(FindInterfaceOnGraph(IID_IVideoWindow, (void **)&pVW)) || NULL == pVW )
+        {
+            break;
+        }
+        HRESULT hrPos = pVW->GetWindowPosition(&vwL, &vwT, &vwW, &vwH);
+        HRESULT hrOwn = pVW->get_Owner(&oaOwner);
+        pVW->Release();
+        if( FAILED(hrPos) || FAILED(hrOwn) || vwW <= 0 || vwH <= 0 )
+        {
+            break;
+        }
+
+        RECT rcVw;
+        rcVw.left   = vwL;
+        rcVw.top    = vwT;
+        rcVw.right  = vwL + vwW;
+        rcVw.bottom = vwT + vwH;
+        if( NULL != (HWND)oaOwner && (HWND)oaOwner != m_hWnd )
+        {
+            MapWindowPoints((HWND)oaOwner, m_hWnd, (LPPOINT)&rcVw, 2);
+        }
+
+        long ctrlW   = m_rcPos.right - m_rcPos.left;
+        long ctrlH   = m_rcPos.bottom - m_rcPos.top;
+        long leftGap = rcVw.left - m_rcPos.left;
+        long topGap  = rcVw.top - m_rcPos.top;
+        long botGap  = m_rcPos.bottom - rcVw.bottom;
+
+        long barW = (ctrlW - lExtraW) - vwW;
+        long barH = (ctrlH - lExtraH) - vwH;
+        if( barW <= 1 && barH <= 1 )
+        {
+            break;
+        }
+
+        long newExtraW = lExtraW;
+        long newExtraH = lExtraH;
+        // Pillarboxed (left/right black bars): video fills pane height, so
+        // total vertical chrome inside m_rcPos is ctrlH - vwH.
+        // Letterboxed (top/bottom black bars): video fills pane width, so
+        // horizontal chrome is ctrlW - vwW and status bar is botGap - topGap.
+        if( leftGap > topGap + 1 && leftGap > 2 )
+        {
+            newExtraH = ctrlH - vwH;
+        }
+        else
+        {
+            newExtraW = ctrlW - vwW;
+            if( botGap > topGap )
+            {
+                long sbH = botGap - topGap;
+                if( sbH + newExtraW > newExtraH )
+                {
+                    newExtraH = sbH + newExtraW;
+                }
+            }
+        }
+
+        if( newExtraW < 0 || newExtraW >= lMaxW || newExtraH < 0 || newExtraH >= lMaxH )
+        {
+            break;
+        }
+        if( newExtraW == lExtraW && newExtraH == lExtraH )
+        {
+            break;
+        }
+        lExtraW = newExtraW;
+        lExtraH = newExtraH;
+    }
+}
+
+void CPlayerWindow::FitWindowToVideoIfFill( void )
+{
+    long lW = 0, lH = 0;
+
+    if( 3 == m_dwZoomLevel && NULL != m_pMP
+        && SUCCEEDED(m_pMP->get_ImageSourceWidth(&lW))
+        && SUCCEEDED(m_pMP->get_ImageSourceHeight(&lH)) )
+    {
+        FitWindowToVideo(lW, lH);
+    }
+}
+
 void CPlayerWindow::OnMeasureItem(MEASUREITEMSTRUCT * pmis)
 {
     DrawMenuStruct * pMenuStruct;
@@ -2127,43 +2375,11 @@ void CPlayerWindow::OnMouseUp(int x, int y)
                 switch (i)
                 {
                     case SKIN_NEXT:
-                        if (m_pPlaylist)
-                        {
-                            m_pPlaylist->CurrentTrackDonePlaying();
-                            m_pPlaylist->NextTrack(
-                                m_bShuffle ? true : false, true);
-                            OnPlaySong(m_pPlaylist);
-                        }
-                        else
-                        {
-                            if (PAUSE == m_eState)
-                            {
-                                SetState(PLAY);
-                                UpdateMenus();
-                            }
-
-                            if (m_pMP) m_pMP->Next();
-                        }
+                        OnNextTrack();
                     break;
 
                     case SKIN_PREV:
-                        if (m_pPlaylist)
-                        {
-                            m_pPlaylist->CurrentTrackDonePlaying();
-                            m_pPlaylist->PrevTrack(
-                                m_bShuffle ? true : false, true);
-                            OnPlaySong(m_pPlaylist);
-                        }
-                        else
-                        {
-                            if (PAUSE == m_eState)
-                            {
-                                SetState(PLAY);
-                                UpdateMenus();
-                            }
-
-                            if (m_pMP) m_pMP->Previous();
-                        }
+                        OnPrevTrack();
                     break;
 
                     case SKIN_FF:
@@ -2200,22 +2416,7 @@ void CPlayerWindow::OnMouseUp(int x, int y)
                     break;
 
                     case SKIN_STOP:
-                        if (OPENING == m_eState)
-                        {
-                            if (m_pPlaylist)
-                            {
-                                m_pPlaylist->CurrentTrackDonePlaying();
-                            }
-
-                            if (NULL != m_pMP)
-                            {
-                                m_pMP->Cancel();
-                            }
-                        }
-                        else
-                        {
-                            OnStop();
-                        }
+                        OnMediaStop();
                     break;
 
                     case SKIN_PLAY:
@@ -2338,7 +2539,6 @@ bool CPlayerWindow::OnTimer(UINT uID)
 
         bResult = true;
     }
-
     return bResult;
 }
 
@@ -2924,7 +3124,7 @@ bool CPlayerWindow::OnFullScreen()
         return false;
     }
 
-    
+
     // If full screen mode is currently enabled, then switch back to the
     // default display size, otherwise enable full screen mode
     if (mpFullScreen == mpDisplaySize)
@@ -3020,6 +3220,356 @@ bool CPlayerWindow::OnStop()
     m_currentRate = sizeof( ratesArray ) / sizeof( ratesArray[0] ) / 2;
 
     return bResult;
+}
+
+bool CPlayerWindow::OnPlayPause()
+{
+    if (PLAY == m_eState)
+    {
+        return OnPause();
+    }
+    else if (PAUSE == m_eState || STOP == m_eState || (BAD == m_eState && NULL != m_pPlaylist))
+    {
+        return OnPlay();
+    }
+    return false;
+}
+
+bool CPlayerWindow::OnMediaStop()
+{
+    if (OPENING == m_eState)
+    {
+        if (m_pPlaylist)
+        {
+            m_pPlaylist->CurrentTrackDonePlaying();
+        }
+        if (NULL != m_pMP)
+        {
+            m_pMP->Cancel();
+        }
+        return true;
+    }
+    else if (BAD != m_eState)
+    {
+        return OnStop();
+    }
+    return false;
+}
+
+bool CPlayerWindow::OnNextTrack()
+{
+    if (m_pPlaylist)
+    {
+        m_pPlaylist->CurrentTrackDonePlaying();
+        m_pPlaylist->NextTrack(m_bShuffle ? true : false, true);
+        return OnPlaySong(m_pPlaylist);
+    }
+    else if (NULL != m_pMP && BAD != m_eState)
+    {
+        if (PAUSE == m_eState)
+        {
+            SetState(PLAY);
+            UpdateMenus();
+        }
+        return SUCCEEDED(m_pMP->Next());
+    }
+    return false;
+}
+
+bool CPlayerWindow::OnPrevTrack()
+{
+    if (m_pPlaylist)
+    {
+        m_pPlaylist->CurrentTrackDonePlaying();
+        m_pPlaylist->PrevTrack(m_bShuffle ? true : false, true);
+        return OnPlaySong(m_pPlaylist);
+    }
+    else if (NULL != m_pMP && BAD != m_eState)
+    {
+        if (PAUSE == m_eState)
+        {
+            SetState(PLAY);
+            UpdateMenus();
+        }
+        return SUCCEEDED(m_pMP->Previous());
+    }
+    return false;
+}
+
+bool CPlayerWindow::OnHotKey(int iHotKeyId)
+{
+    switch (iHotKeyId)
+    {
+    case HOTKEY_MEDIA_PLAY_PAUSE:
+        OnPlayPause();
+        return true;
+    case HOTKEY_MEDIA_STOP:
+        OnMediaStop();
+        return true;
+    case HOTKEY_MEDIA_NEXT:
+        OnNextTrack();
+        return true;
+    case HOTKEY_MEDIA_PREV:
+        OnPrevTrack();
+        return true;
+    }
+    return false;
+}
+
+bool CPlayerWindow::OnMediaKey(UINT uVk)
+{
+    // Fallback path when a global hotkey could not be registered
+    switch (uVk)
+    {
+    case VK_MEDIA_PLAY_PAUSE:
+        if (!m_bHotKey[0]) { OnPlayPause(); return true; }
+        break;
+    case VK_MEDIA_STOP:
+        if (!m_bHotKey[1]) { OnMediaStop(); return true; }
+        break;
+    case VK_MEDIA_NEXT_TRACK:
+        if (!m_bHotKey[2]) { OnNextTrack(); return true; }
+        break;
+    case VK_MEDIA_PREV_TRACK:
+        if (!m_bHotKey[3]) { OnPrevTrack(); return true; }
+        break;
+    }
+    return false;
+}
+
+bool CPlayerWindow::ToggleFullScreenIfVideo()
+{
+    long  lW = 0, lH = 0;
+    DWORD dwNow = GetTickCount();
+
+    if (NULL == m_pMP)
+    {
+        return false;
+    }
+    if (0 != m_dwLastFsToggle && (dwNow - m_dwLastFsToggle) < 350)
+    {
+        return false;
+    }
+    if (FAILED(m_pMP->get_ImageSourceWidth(&lW))
+        || FAILED(m_pMP->get_ImageSourceHeight(&lH))
+        || (0 == lW && 0 == lH))
+    {
+        return false;
+    }
+
+    m_dwLastFsToggle = dwNow;
+    bool bResult = OnFullScreen();
+    // Restart the guard after the (slow) mode switch so a click that queued
+    // up meanwhile does not switch straight back
+    m_dwLastFsToggle = GetTickCount();
+    if (0 == m_dwLastFsToggle) m_dwLastFsToggle = 1;
+    return bResult;
+}
+
+bool CPlayerWindow::IsFullScreen()
+{
+    MPDisplaySizeConstants mpDisplaySize;
+
+    return (NULL != m_pMP
+            && SUCCEEDED(m_pMP->get_DisplaySize(&mpDisplaySize))
+            && mpFullScreen == mpDisplaySize);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPlayerWindow::OnSeekRelative()
+// Desc: Moves the playback position by dSeconds (negative = back), clamped
+//       to the clip.
+///////////////////////////////////////////////////////////////////////////////
+bool CPlayerWindow::OnSeekRelative(double dSeconds)
+{
+    double dCurrent = 0.0;
+    double dDuration = 0.0;
+
+    if (NULL == m_pMP || !m_fCanSeek
+        || (PLAY != m_eState && PAUSE != m_eState && STOP != m_eState))
+    {
+        return false;
+    }
+    if (FAILED(m_pMP->get_CurrentPosition(&dCurrent)))
+    {
+        return false;
+    }
+    if (FAILED(m_pMP->get_Duration(&dDuration)) || dDuration <= 0.0)
+    {
+        dDuration = m_dDuration;
+    }
+
+    dCurrent += dSeconds;
+    if (dCurrent < 0.0)
+    {
+        dCurrent = 0.0;
+    }
+    if (dDuration > 0.0 && dCurrent > dDuration - 0.5)
+    {
+        dCurrent = dDuration - 0.5;
+        if (dCurrent < 0.0) dCurrent = 0.0;
+    }
+
+    return SUCCEEDED(m_pMP->put_CurrentPosition(dCurrent));
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPlayerWindow::OnVolumeStep()
+// Desc: Changes the volume by iStep on the 0..100 slider scale and unmutes,
+//       like dragging the volume slider. The slider is drawn from
+//       get_Volume, so a repaint updates it.
+///////////////////////////////////////////////////////////////////////////////
+bool CPlayerWindow::OnVolumeStep(int iStep)
+{
+    LONG         lVolume = 0;
+    VARIANT_BOOL fMute   = FALSE;
+
+    if (NULL == m_pMP || FAILED(m_pMP->get_Volume(&lVolume)))
+    {
+        return false;
+    }
+
+    lVolume = VolumeLogToLin(lVolume) + iStep;
+    if (lVolume < MIN_VOLUME_RANGE) lVolume = MIN_VOLUME_RANGE;
+    if (lVolume > MAX_VOLUME_RANGE) lVolume = MAX_VOLUME_RANGE;
+
+    if (MAX_VOLUME_RANGE == lVolume)
+    {
+        m_pMP->put_Volume(AX_MAX_VOLUME);
+    }
+    else if (MIN_VOLUME_RANGE == lVolume)
+    {
+        m_pMP->put_Volume(AX_MIN_VOLUME);
+    }
+    else
+    {
+        m_pMP->put_Volume(VolumeLinToLog((short)lVolume));
+    }
+
+    if (SUCCEEDED(m_pMP->get_Mute(&fMute)) && fMute)
+    {
+        m_pMP->put_Mute(FALSE);
+        UpdateMenus();
+    }
+
+    ::InvalidateRect(m_hWnd, NULL, FALSE);
+    return true;
+}
+
+static bool IsModifierDown()
+{
+    return (GetKeyState(VK_CONTROL) < 0 || GetKeyState(VK_MENU) < 0
+            || GetKeyState(VK_SHIFT) < 0);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPlayerWindow::PreTranslateMessage()
+// Desc: Called from the message loop for every message (after modeless
+//       dialogs, before accelerators). Returns true if the message was
+//       handled and must not be dispatched.
+//       - In fullscreen, a double-click anywhere leaves fullscreen. The
+//         message arrives for the control's message drain window, and the
+//         control itself only raises DblClick inside its windowed rectangle.
+//       - Left/Right arrow seek 10 s back/forward, Up/Down change the volume,
+//         Space plays/pauses (also in fullscreen, where keys arrive for the
+//         drain window too), Alt+Enter / F11 toggle fullscreen, Alt+F4
+//         closes the player.
+///////////////////////////////////////////////////////////////////////////////
+bool CPlayerWindow::PreTranslateMessage(LPMSG pMsg)
+{
+    if (NULL == pMsg)
+    {
+        return false;
+    }
+
+    switch (pMsg->message)
+    {
+    case WM_LBUTTONDBLCLK:
+        if (IsFullScreen())
+        {
+            m_dwLastVideoClick = 0;
+            ToggleFullScreenIfVideo();
+            return true;
+        }
+        break;
+
+    case WM_SYSKEYDOWN:
+    case WM_KEYDOWN:
+        // Alt+F4 closes the player (CE's DefWindowProc does not do this)
+        if (VK_F4 == pMsg->wParam && GetKeyState(VK_MENU) < 0)
+        {
+            ::PostMessage(m_hWnd, WM_CLOSE, 0, 0);
+            return true;
+        }
+        // Alt+Enter (shown in the View menu but never wired up) and F11
+        // toggle fullscreen; auto-repeat is ignored
+        if ((VK_RETURN == pMsg->wParam && GetKeyState(VK_MENU) < 0
+             && GetKeyState(VK_CONTROL) >= 0 && GetKeyState(VK_SHIFT) >= 0)
+            || (VK_F11 == pMsg->wParam && !IsModifierDown()))
+        {
+            if (0 == (pMsg->lParam & 0x40000000))
+            {
+                m_dwLastVideoClick = 0;
+                ToggleFullScreenIfVideo();
+            }
+            return true;
+        }
+        if (WM_SYSKEYDOWN == pMsg->message || IsModifierDown())
+        {
+            break;
+        }
+        // The control handles Space/Up/Down itself only while it has the
+        // focus (after a click on it), so handle them here.
+        switch (pMsg->wParam)
+        {
+        case VK_LEFT:
+            OnSeekRelative(-10.0);
+            return true;
+        case VK_RIGHT:
+            OnSeekRelative(10.0);
+            return true;
+        case VK_UP:
+            OnVolumeStep(5);
+            return true;
+        case VK_DOWN:
+            OnVolumeStep(-5);
+            return true;
+        case VK_SPACE:
+            // Ignore auto-repeat so holding Space does not flicker
+            if (0 == (pMsg->lParam & 0x40000000))
+            {
+                OnPlayPause();
+            }
+            return true;
+        }
+        break;
+
+    case WM_KEYUP:
+        // Swallow the matching key-up so the control does not act on it
+        if (!IsModifierDown()
+            && (VK_LEFT == pMsg->wParam || VK_RIGHT == pMsg->wParam
+                || VK_UP == pMsg->wParam || VK_DOWN == pMsg->wParam
+                || VK_SPACE == pMsg->wParam))
+        {
+            return true;
+        }
+        break;
+    }
+
+    return false;
+}
+
+void CPlayerWindow::OnVideoDblClick(WPARAM wParam, LPARAM lParam)
+{
+    // Main window class does not set CS_DBLCLKS, so WM_LBUTTONDBLCLK arrives
+    // here only when forwarded from a video renderer child window. Pass it to
+    // the ActiveX control first; if it did not fire DblClick, toggle directly.
+    m_bDblClickHandled = false;
+    OnWindowMessage(WM_LBUTTONDBLCLK, wParam, lParam);
+    if (!m_bDblClickHandled)
+    {
+        ToggleFullScreenIfVideo();
+    }
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -3342,11 +3892,8 @@ HRESULT CPlayerWindow::OnPosRectChange(LPCRECT lprcPosRect)
     rcPos.bottom += (lNewClientHeight - rcClient.bottom);
     rcPos.right  += (lNewClientWidth  - rcClient.right);
     
-    MoveWindow(m_hWnd,
-        rcPos.left,
-        rcPos.top,
-        rcPos.right - rcPos.left,
-        rcPos.bottom - rcPos.top, TRUE);
+    // Size the window for the video, keeping it inside the work area
+    PlaceWindow(rcPos.right - rcPos.left, rcPos.bottom - rcPos.top);
     
     // Store the new value for the window size
     GetClientRect(m_hWnd, &m_rcPos);
@@ -3442,8 +3989,9 @@ void CPlayerWindow::EndOfStream(long lValue)
 // Name: CPlayerWindow::KeyDown()
 // Desc: Not implemented.
 ///////////////////////////////////////////////////////////////////////////////
-void CPlayerWindow::KeyDown(short, short)
+void CPlayerWindow::KeyDown(short nKeyCode, short)
 {
+    OnMediaKey((UINT)(WORD)nKeyCode);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -3474,8 +4022,27 @@ void CPlayerWindow::MouseMove(short, short, OLE_XPOS_PIXELS, OLE_YPOS_PIXELS)
 // Name: CPlayerWindow::MouseDown()
 // Desc: Not implemented.
 ///////////////////////////////////////////////////////////////////////////////
-void CPlayerWindow::MouseDown(short, short, OLE_XPOS_PIXELS, OLE_YPOS_PIXELS)
+void CPlayerWindow::MouseDown(short nButton, short, OLE_XPOS_PIXELS x, OLE_YPOS_PIXELS y)
 {
+    if (0 == nButton || (nButton & 1))
+    {
+        DWORD dwNow = GetTickCount();
+        long  dx = (long)x - m_lLastClickX;
+        long  dy = (long)y - m_lLastClickY;
+        if (dx < 0) dx = -dx;
+        if (dy < 0) dy = -dy;
+
+        if (0 != m_dwLastVideoClick && (dwNow - m_dwLastVideoClick) <= 500
+            && dx <= 16 && dy <= 16)
+        {
+            m_dwLastVideoClick = 0;
+            ToggleFullScreenIfVideo();
+            return;
+        }
+        m_dwLastVideoClick = dwNow;
+        m_lLastClickX      = (long)x;
+        m_lLastClickY      = (long)y;
+    }
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -3498,8 +4065,14 @@ void CPlayerWindow::Click(short, short, OLE_XPOS_PIXELS, OLE_YPOS_PIXELS)
 // Name: CPlayerWindow::DblClick()
 // Desc: Not implemented.
 ///////////////////////////////////////////////////////////////////////////////
-void CPlayerWindow::DblClick(short, short, OLE_XPOS_PIXELS, OLE_YPOS_PIXELS)
+void CPlayerWindow::DblClick(short nButton, short, OLE_XPOS_PIXELS, OLE_YPOS_PIXELS)
 {
+    if (0 == nButton || (nButton & 1))
+    {
+        m_dwLastVideoClick = 0;
+        m_bDblClickHandled = true;
+        ToggleFullScreenIfVideo();
+    }
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -3555,6 +4128,10 @@ void CPlayerWindow::OpenStateChange(long lOldState, long lNewState)
             long lW = 0, lH = 0;
             m_pMP->get_ImageSourceWidth(&lW);
             m_pMP->get_ImageSourceHeight(&lH);
+            if (3 == m_dwZoomLevel && lW > 0 && lH > 0)
+            {
+                FitWindowToVideo(lW, lH);
+            }
         }
 
         UpdatePropertyDlg();
@@ -4150,6 +4727,37 @@ void CPlayerWindow::UpdateMenus()
     }
     
     return;
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPlayerWindow::GetFilterGraph()
+// Desc: Returns the control's filter graph (AddRef'd), for the Properties
+//       dialog.
+///////////////////////////////////////////////////////////////////////////////
+HRESULT CPlayerWindow::GetFilterGraph(IFilterGraph **ppFG)
+{
+    IActiveMovie *pAM   = NULL;
+    IUnknown     *pUnk  = NULL;
+    HRESULT       hr    = E_FAIL;
+
+    if (NULL == ppFG)
+    {
+        return E_POINTER;
+    }
+    *ppFG = NULL;
+
+    if (NULL != m_pUnk
+        && SUCCEEDED(m_pUnk->QueryInterface(IID_IActiveMovie, reinterpret_cast<LPVOID*>(&pAM))))
+    {
+        if (SUCCEEDED(pAM->get_FilterGraph(&pUnk)) && NULL != pUnk)
+        {
+            hr = pUnk->QueryInterface(IID_IFilterGraph, reinterpret_cast<LPVOID*>(ppFG));
+            pUnk->Release();
+        }
+        pAM->Release();
+    }
+
+    return hr;
 }
 
 ///////////////////////////////////////////////////////////////////////////////

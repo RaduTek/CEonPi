@@ -27,6 +27,7 @@
 #include "resource.h"
 
 #include "aygshell_helper.h"
+#include "centerdlg.h"
 
 static const int REGKEY_SIZE = 80;
 
@@ -56,6 +57,10 @@ BOOL CALLBACK StatisticsDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARA
             shidi.dwFlags = SHIDIF_SIZEDLGFULLSCREEN | SHIDIF_SIPDOWN | SHIDIF_DONEBUTTON;
             shidi.hDlg = hWndDlg;
             g_AygshellHelper.SHInitDialog( &shidi );
+        }
+        else
+        {
+            CenterWindowOnParent(hWndDlg);
         }
         return TRUE;
         

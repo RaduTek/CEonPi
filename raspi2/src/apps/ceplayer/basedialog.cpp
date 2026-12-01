@@ -19,6 +19,9 @@
 ///////////////////////////////////////////////////////////////////////////////
 
 #include    "BaseDialog.h"
+#include    "centerdlg.h"
+
+extern bool g_bSmallScreen;
 
 HWND g_hwndActiveDlg = NULL;
 
@@ -107,6 +110,13 @@ BOOL CALLBACK CBaseDialog::DlgProc(HWND hwndDlg, UINT msg, WPARAM wParam, LPARAM
     }
     else
     {
-        return  pBaseDlg->DialogProc(msg, wParam, lParam);
+        BOOL fRet = pBaseDlg->DialogProc(msg, wParam, lParam);
+
+        // Centre the dialog on its owner once the subclass has laid it out
+        if (WM_INITDIALOG == msg && !g_bSmallScreen)
+        {
+            CenterWindowOnParent(hwndDlg);
+        }
+        return fRet;
     }
 }

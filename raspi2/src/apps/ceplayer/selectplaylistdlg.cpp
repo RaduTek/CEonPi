@@ -23,6 +23,7 @@
 #include "SelectPlaylistDlg.h"
 
 #include "aygshell_helper.h"
+#include "centerdlg.h"
 
 extern bool g_bSmallScreen;
 
@@ -31,26 +32,12 @@ BOOL CSelectPlaylistDialog::DialogProc(UINT msg, WPARAM wParam, LPARAM lParam)
     BOOL fHandled = FALSE;
     int iCommand = HIWORD(wParam);
     int iControl = LOWORD(wParam);
-    int cxDlg, cyDlg, cxParent, cyParent, xPos, yPos;
-    RECT rcDlg;
-    RECT rcParent;
 
     switch (msg)
     {
         case WM_INITDIALOG:
             // center on the parent window
-            GetWindowRect(m_hwndDlg, &rcDlg);
-            GetClientRect(GetParent(m_hwndDlg), &rcParent);
-
-            cxDlg = rcDlg.right - rcDlg.left;
-            cyDlg = rcDlg.bottom - rcDlg.top;
-            cxParent = rcParent.right - rcParent.left;
-            cyParent = rcParent.bottom - rcParent.top;
-
-            xPos = max(0, (cxParent - cxDlg) / 2);
-            yPos = max(0, (cyParent - cyDlg) / 2);
-
-            SetWindowPos(m_hwndDlg, NULL, xPos, yPos, cxDlg, cyDlg, SWP_NOZORDER);
+            CenterWindowOnParent(m_hwndDlg);
 
             // pre-select All My Music
             SendMessage(GetDlgItem(m_hwndDlg,IDC_SELECT_ALL_MUSIC), BM_SETCHECK,

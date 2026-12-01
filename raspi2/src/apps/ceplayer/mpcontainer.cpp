@@ -1014,6 +1014,7 @@ HRESULT CMPContainer::CreateControl(REFIID rclsid)
         m_pMP->put_AutoStart( TRUE );
         m_pMP->put_AutoSize( TRUE );
         m_pMP->put_AutoRewind( TRUE );
+        m_pMP->put_SendMouseClickEvents( VARIANT_TRUE );
         // Set up the player-control for play-forever
         g_pPlayerWindow->ApplyPlayCount();
 

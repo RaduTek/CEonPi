@@ -25,6 +25,7 @@
 
 #include <windows.h>
 #include <commctrl.h>
+#include <strmif.h>
 #include <control.h>
 
 #include "MPContainer.h"
@@ -86,12 +87,15 @@ class CPlayerWindow : public CMPContainer,
 
    void Show(int iShow);
    bool TranslateAccelerator(LPMSG pMsg);
+   bool PreTranslateMessage(LPMSG pMsg);
+   HRESULT GetFilterGraph(IFilterGraph **ppFG);
    bool DialogMessage(LPMSG pMsg);
    bool SaveRegState();
    bool LoadRegState();
 
    void ApplyPlayCount(void);
    void ApplyZoomLevel(void);
+   void FitWindowToVideoIfFill(void);
    void SetMinimumRect( RECT &rect );
 
    bool OnWindowMessage(UINT uMsg, WPARAM wParam, LPARAM lParam);
@@ -103,6 +107,9 @@ class CPlayerWindow : public CMPContainer,
    void OnMouseMove(int x, int y);
    void OnMouseDown(int x, int y);
    void OnMouseUp(int x, int y);
+   void OnVideoDblClick(WPARAM wParam, LPARAM lParam);
+   bool OnHotKey(int iHotKeyId);
+   bool OnMediaKey(UINT uVk);
    void OnCursorFocusChange();
    bool OnTimer(UINT uID);
    void StatTimer();
@@ -125,6 +132,10 @@ class CPlayerWindow : public CMPContainer,
    bool OnPlay();
    bool OnPause();
    bool OnStop();
+   bool OnPlayPause();
+   bool OnMediaStop();
+   bool OnNextTrack();
+   bool OnPrevTrack();
    bool OnMute();
    bool OnRepeat();
    bool OnShuffle();
@@ -179,6 +190,12 @@ class CPlayerWindow : public CMPContainer,
    BOOL CanSeek();
    bool AttachEventSink();
    bool ResetControl();
+   void PlaceWindow(int iWidth, int iHeight);
+   void FitWindowToVideo(long lVideoW, long lVideoH);
+   bool ToggleFullScreenIfVideo();
+   bool IsFullScreen();
+   bool OnSeekRelative(double dSeconds);
+   bool OnVolumeStep(int iStep);
 
  private:
    UINT                     m_uiStatTimer;
@@ -196,6 +213,12 @@ class CPlayerWindow : public CMPContainer,
    HIMAGELIST               m_himgLocationList;
    bool                     m_bSwitchingPlaylists;
    bool                     m_bControlDirty;
+   bool                     m_bHotKey[4];
+   bool                     m_bDblClickHandled;
+   DWORD                    m_dwLastFsToggle;
+   DWORD                    m_dwLastVideoClick;
+   long                     m_lLastClickX;
+   long                     m_lLastClickY;
    BOOL                     m_fCanSeek;
    BOOL                     m_fCanPause;
    double                   m_dDuration; //   m_pMP->get_Duration(&m_dDuration);

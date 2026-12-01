@@ -137,7 +137,29 @@ HRESULT WINAPI WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
          ::PostQuitMessage(0);
       }
       g_bInit = true;
+
+      // Take keyboard focus when activated (we do not call DefWindowProc,
+      // which would). Without this, keys went nowhere (default beep) until
+      // a click made the control call IOleInPlaceSiteWindowless::SetFocus.
+      if (WA_INACTIVE != LOWORD(wParam) && NULL != g_pPlayerWindow)
+      {
+         ::SetFocus(hWnd);
+      }
       return 0;
+
+    case WM_HOTKEY:
+      if (NULL != g_pPlayerWindow && g_pPlayerWindow->OnHotKey((int)wParam))
+      {
+         return 0;
+      }
+      break;
+
+    case WM_KEYDOWN:
+      if (NULL != g_pPlayerWindow && g_pPlayerWindow->OnMediaKey((UINT)wParam))
+      {
+         return 0;
+      }
+      break;
 
     case WM_KEYUP:
       if (g_pPlayerWindow && (true == g_pPlayerWindow->OnWindowMessage(msg, wParam, lParam)))
@@ -155,6 +177,11 @@ HRESULT WINAPI WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
       break;
 
     case WM_COPYDATA:
+      // A second instance handed us a file: make sure the window is visible
+      // and in front, not just the video overlay
+      ShowWindow(hWnd, SW_SHOW);
+      SetWindowPos(hWnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+      SetForegroundWindow((HWND)(((DWORD)hWnd) | 0x01));
       if( lParam )
       {
           PCOPYDATASTRUCT lpCDS = (PCOPYDATASTRUCT)lParam;
@@ -247,6 +274,14 @@ HRESULT WINAPI WinProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
       if (NULL != g_pPlayerWindow)
       {
          g_pPlayerWindow->OnMouseUp(LOWORD(lParam), HIWORD(lParam));
+      }
+      break;
+
+    case WM_LBUTTONDBLCLK:
+      if (NULL != g_pPlayerWindow)
+      {
+         g_pPlayerWindow->OnVideoDblClick(wParam, lParam);
+         return 0;
       }
       break;
 
@@ -486,7 +521,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR pCmdLine, int i
    else
    {
        dwExStyle = WS_EX_WINDOWEDGE;
-       dwStyle   = WS_CAPTION | WS_SIZEBOX | WS_SYSMENU; //| WS_VISIBLE;
+       dwStyle   = WS_CAPTION | WS_SIZEBOX | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
        iWidth    = CW_USEDEFAULT;
        iHeight   = CW_USEDEFAULT;
    }
@@ -507,6 +542,24 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR pCmdLine, int i
    if (NULL != g_pPlayerWindow)
    {
       g_pPlayerWindow->Show(iCmdShow);
+   }
+
+   // Centre the window on the work area (the stored position is not used)
+   if (NULL != hWnd && !g_bSmallScreen)
+   {
+      RECT rcWork, rcWin;
+
+      if (SystemParametersInfo(SPI_GETWORKAREA, 0, &rcWork, 0) && GetWindowRect(hWnd, &rcWin))
+      {
+         int w = rcWin.right - rcWin.left;
+         int h = rcWin.bottom - rcWin.top;
+         int x = rcWork.left + ((rcWork.right - rcWork.left) - w) / 2;
+         int y = rcWork.top + ((rcWork.bottom - rcWork.top) - h) / 2;
+
+         if (x < rcWork.left) x = rcWork.left;
+         if (y < rcWork.top)  y = rcWork.top;
+         SetWindowPos(hWnd, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+      }
    }
 
    // If we have a command line, open it immediately
@@ -544,9 +597,17 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrev, LPSTR pCmdLine, int i
           // Okay, this is a bit nasty, but the general idea is to first get any
           // app specific accelerator keys.  If there aren't any, try to get any
           // control specific acclerators.  If there aren't any there, just
-          // process the message
+          // process the message. Only keyboard messages go to the control.
+          // The player sees some messages first, whichever of our windows
+          // they are for (in fullscreen they arrive for the control's own
+          // message drain window): fullscreen double-click, seek keys.
+          if (NULL != g_pPlayerWindow && g_pPlayerWindow->PreTranslateMessage(&msg))
+          {
+              continue;
+          }
           if (!TranslateAccelerator (hWnd, hAccel, &msg)
               && (NULL == g_pPlayerWindow
+                  || msg.message < WM_KEYFIRST || msg.message > WM_KEYLAST
                   || !g_pPlayerWindow->TranslateAccelerator(&msg)))
           {
               TranslateMessage(&msg);

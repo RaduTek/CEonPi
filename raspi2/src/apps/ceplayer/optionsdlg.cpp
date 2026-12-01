@@ -26,12 +26,29 @@
 #include "PlaylistMgr.h"
 
 #include "aygshell_helper.h"
+#include "centerdlg.h"
 
 extern bool g_bSmallScreen;
 
+#define BUFFERING_MIN_SEC   5
+#define BUFFERING_MAX_SEC   30
+#define BUFFERING_STEP_SEC  5
+
+// Rounds to the nearest step and clamps to the slider range
+static DWORD SnapBufferingSeconds( DWORD dwSeconds )
+{
+    dwSeconds = ( ( dwSeconds + BUFFERING_STEP_SEC / 2 ) / BUFFERING_STEP_SEC ) * BUFFERING_STEP_SEC;
+    if( dwSeconds < BUFFERING_MIN_SEC )
+        dwSeconds = BUFFERING_MIN_SEC;
+    if( dwSeconds > BUFFERING_MAX_SEC )
+        dwSeconds = BUFFERING_MAX_SEC;
+    return dwSeconds;
+}
+
+// Returns the buffering time in seconds
 static DWORD GetBufferingTime( void )
 {
-    DWORD result = 2;
+    DWORD result = 3;
     DWORD dwType;
     DWORD dwValue;
     DWORD dwCount = sizeof (DWORD);
@@ -42,55 +59,32 @@ static DWORD GetBufferingTime( void )
         if( ( RegQueryValueEx( hkResult, L"Buffering Time", 0, &dwType, (LPBYTE)&dwValue, &dwCount ) == ERROR_SUCCESS ) &&
             ( dwType == REG_DWORD ) )
         {
-            result = ( dwValue / 1000 ) - 1;
+            result = dwValue / 1000;
         }
         RegCloseKey( hkResult );
     }
 
-    return result;
+    return SnapBufferingSeconds( result );
 }
 
-static void SetBufferingTime( LPDWORD dwAmount )
+// Stores the buffering time given in seconds
+static void SetBufferingTime( DWORD dwSeconds )
 {
     HKEY  hkResult = NULL;
     DWORD dwDisp;
+    DWORD dwMs = dwSeconds * 1000;
 
-    *dwAmount *= 1000;
     if( RegCreateKeyEx(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Netshow\\Player\\General", 0, NULL, 0, 0, NULL, &hkResult, &dwDisp ) == ERROR_SUCCESS )
     {
-        RegSetValueEx( hkResult, L"Buffering Time", 0, REG_DWORD, (LPBYTE)dwAmount, sizeof( DWORD ) );
+        RegSetValueEx( hkResult, L"Buffering Time", 0, REG_DWORD, (LPBYTE)&dwMs, sizeof( DWORD ) );
         RegCloseKey( hkResult );
     }
 }
 
-static DWORD GetMaximumBufferingTime( void )
+static void SetBufferingTextValue( HWND hWndDlg, DWORD dwSeconds )
 {
-    DWORD result = 4;
-    DWORD dwType;
-    DWORD dwValue;
-    DWORD dwCount = sizeof (DWORD);
-    HKEY  hkResult = NULL;
-
-    if( RegOpenKeyEx(HKEY_CURRENT_USER, L"SOFTWARE\\Microsoft\\Netshow\\Player\\General", 0, 0, &hkResult) == ERROR_SUCCESS )
-    {
-        if( ( RegQueryValueEx( hkResult, L"Maximum Buffering Time", 0, &dwType, (LPBYTE)&dwValue, &dwCount ) == ERROR_SUCCESS ) &&
-            ( dwType == REG_DWORD ) )
-        {
-            result = ( dwValue / 1000 ) - 1;
-        }
-        RegCloseKey( hkResult );
-    }
-
-    return result;
-}
-
-static void SetBufferingTextValue( HWND hWndDlg, DWORD result )
-{
-    WCHAR szBuffering[ 12 ];
-    if( result )
-        StringCchPrintf(szBuffering, 12, L"%d seconds", result + 1 );      
-    else
-        StringCchCopy(szBuffering, 12, L"1 second");
+    WCHAR szBuffering[ 16 ];
+    StringCchPrintf(szBuffering, 16, L"%d seconds", dwSeconds );
     SetDlgItemText( hWndDlg, IDC_WMBUFFERINGVALUE, szBuffering );
 }
 
@@ -136,8 +130,11 @@ BOOL CALLBACK OptionsDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM l
         SendDlgItemMessage( hWndDlg, IDC_ZOOM, CB_SETCURSEL, (WPARAM)g_pPlayerWindow->m_dwZoomLevel, (LPARAM)0 );
 
         wp = (WPARAM)TRUE;
-        lp = (LPARAM)MAKELONG( 0, GetMaximumBufferingTime() );
+        lp = (LPARAM)MAKELONG( BUFFERING_MIN_SEC, BUFFERING_MAX_SEC );
         SendDlgItemMessage( hWndDlg, IDC_WMBUFFERINGSLIDER, TBM_SETRANGE, wp, lp );
+        SendDlgItemMessage( hWndDlg, IDC_WMBUFFERINGSLIDER, TBM_SETTICFREQ, (WPARAM)BUFFERING_STEP_SEC, (LPARAM)0 );
+        SendDlgItemMessage( hWndDlg, IDC_WMBUFFERINGSLIDER, TBM_SETLINESIZE, (WPARAM)0, (LPARAM)BUFFERING_STEP_SEC );
+        SendDlgItemMessage( hWndDlg, IDC_WMBUFFERINGSLIDER, TBM_SETPAGESIZE, (WPARAM)0, (LPARAM)BUFFERING_STEP_SEC );
 
         wp = (WPARAM)TRUE;
         lp = (LPARAM)GetBufferingTime();
@@ -164,6 +161,10 @@ BOOL CALLBACK OptionsDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM l
             shidi.hDlg = hWndDlg;
             g_AygshellHelper.SHInitDialog( &shidi );
         }
+        else
+        {
+            CenterWindowOnParent( hWndDlg );
+        }
 
         return TRUE;
         
@@ -172,6 +173,8 @@ BOOL CALLBACK OptionsDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM l
         return TRUE;
     case WM_HSCROLL:
         result = SendDlgItemMessage( hWndDlg, IDC_WMBUFFERINGSLIDER, TBM_GETPOS, (WPARAM)0, (LPARAM)0 );
+        result = SnapBufferingSeconds( (DWORD)result );
+        SendDlgItemMessage( hWndDlg, IDC_WMBUFFERINGSLIDER, TBM_SETPOS, (WPARAM)TRUE, (LPARAM)result );
         SetBufferingTextValue( hWndDlg, result );
         return TRUE;
 
@@ -203,9 +206,10 @@ BOOL CALLBACK OptionsDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM l
 
                 g_pPlayerWindow->m_dwZoomLevel = SendDlgItemMessage( hWndDlg, IDC_ZOOM, CB_GETCURSEL, (WPARAM)0, (LPARAM)0 );
                 g_pPlayerWindow->ApplyZoomLevel();
+                g_pPlayerWindow->FitWindowToVideoIfFill();
 
-                result = SendDlgItemMessage( hWndDlg, IDC_WMBUFFERINGSLIDER, TBM_GETPOS, (WPARAM)0, (LPARAM)0 ) + 1;
-                SetBufferingTime( (LPDWORD)&result );
+                result = SendDlgItemMessage( hWndDlg, IDC_WMBUFFERINGSLIDER, TBM_GETPOS, (WPARAM)0, (LPARAM)0 );
+                SetBufferingTime( SnapBufferingSeconds( (DWORD)result ) );
 
                 g_pPlayerWindow->SaveRegState();
 

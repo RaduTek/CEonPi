@@ -30,6 +30,9 @@
 #include "resource.h"
 
 #include "aygshell_helper.h"
+#include "centerdlg.h"
+
+#define TIMER_CENTER_BROWSE 0xCE01
 
 extern bool g_bSmallScreen;
 
@@ -130,6 +133,10 @@ BOOL CALLBACK OpenURLDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM l
                     shidi.hDlg = hWndDlg;
                     g_AygshellHelper.SHInitDialog( &shidi );
                 }
+                else
+                {
+                    CenterWindowOnParent( hWndDlg );
+                }
             }        
         return TRUE;
         
@@ -199,7 +206,15 @@ BOOL CALLBACK OpenURLDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM l
                         ofn.lpstrFile[0] = TEXT('\0');
                     }
 
-                    if (TRUE == ::GetOpenFileName(&ofn))
+                    // GetOpenFileName() runs its own message loop, so a timer on
+                    // this dialog can find the file dialog (owned by us) and
+                    // centre it on the player window
+                    SetTimer( hWndDlg, TIMER_CENTER_BROWSE, 50, NULL );
+
+                    BOOL fPicked = ::GetOpenFileName(&ofn);
+                    KillTimer( hWndDlg, TIMER_CENTER_BROWSE );
+
+                    if (TRUE == fPicked)
                     {
                         // Remember the path for next time...
                         g_pPlayerWindow->m_szPath = new TCHAR[ofn.nFileOffset + 1];
@@ -219,6 +234,38 @@ BOOL CALLBACK OpenURLDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM l
             }
         break;
         
+        case WM_TIMER:
+            if (TIMER_CENTER_BROWSE == wParam)
+            {
+                HWND hWndFile = GetActiveWindow();
+
+                KillTimer( hWndDlg, TIMER_CENTER_BROWSE );
+                if (NULL != hWndFile && hWndFile != hWndDlg)
+                {
+                    HWND hWndPlayer = GetParent( hWndDlg );
+
+                    // Centre on the player window, not on the open dialog
+                    RECT rcFile, rcPlayer;
+                    if (NULL != hWndPlayer && GetWindowRect( hWndFile, &rcFile ) && GetWindowRect( hWndPlayer, &rcPlayer ))
+                    {
+                        int x = rcPlayer.left + ((rcPlayer.right - rcPlayer.left) - (rcFile.right - rcFile.left)) / 2;
+                        int y = rcPlayer.top + ((rcPlayer.bottom - rcPlayer.top) - (rcFile.bottom - rcFile.top)) / 2;
+                        RECT rcWork;
+
+                        if (SystemParametersInfo( SPI_GETWORKAREA, 0, &rcWork, 0 ))
+                        {
+                            if (x + (rcFile.right - rcFile.left) > rcWork.right) x = rcWork.right - (rcFile.right - rcFile.left);
+                            if (y + (rcFile.bottom - rcFile.top) > rcWork.bottom) y = rcWork.bottom - (rcFile.bottom - rcFile.top);
+                            if (x < rcWork.left) x = rcWork.left;
+                            if (y < rcWork.top) y = rcWork.top;
+                        }
+                        SetWindowPos( hWndFile, NULL, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE );
+                    }
+                }
+                return TRUE;
+            }
+        break;
+
         case WM_CLOSE:
             // If the "X" button on the command bar was pressed destroy the dialog
             // and returning ID_DLG_CANCEL  (failure).

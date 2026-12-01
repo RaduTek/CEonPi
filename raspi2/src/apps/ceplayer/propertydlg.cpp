@@ -38,6 +38,7 @@
 #include "qnetwork.h"
 
 #include "aygshell_helper.h"
+#include "centerdlg.h"
 #include <strsafe.h>
 
 extern bool g_bSmallScreen;
@@ -69,6 +70,10 @@ BOOL CALLBACK PropertyDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM 
           shidi.dwFlags = SHIDIF_SIZEDLGFULLSCREEN | SHIDIF_SIPDOWN | SHIDIF_DONEBUTTON;
           shidi.hDlg = hWndDlg;
           g_AygshellHelper.SHInitDialog( &shidi );
+      }
+      else
+      {
+          CenterWindowOnParent(hWndDlg);
       }
 
       return TRUE;
@@ -133,7 +138,10 @@ BOOL CALLBACK PropertyDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM 
 CPropertyDlg::CPropertyDlg() : m_hWnd(NULL),
                                m_hWndParent(NULL),
                                m_hListView(NULL),
-                               m_hFont(NULL)
+                               m_hFont(NULL),
+                               m_hdc(NULL),
+                               m_iItem(0),
+                               m_cx(0)
 {
     LOGFONT logfont;
     memset( &logfont, 0, sizeof( logfont ) );
@@ -310,21 +318,21 @@ bool CPropertyDlg::Show(int iShowCmd)
 static void Time2String( double dTime, __out_ecount (dwcchTime) LPTSTR tszTime, DWORD dwcchTime, BOOL fShowMilliSecs, BOOL fShowZeroHour, LPCTSTR tszTimeSep, LPCTSTR tszDecimalSep )
 {
     LONG lRemainingSecs;  // remaining secons we have to convert
-    
+
     lRemainingSecs = (LONG) dTime;  // ignore fractions of secs for a sec :-)
-    
+
     LONG lHours = lRemainingSecs / 3600;   // 3600 seconds in the hour
     lRemainingSecs  = lRemainingSecs % 3600;
-    
+
     LONG lMinutes = lRemainingSecs / 60;   // 60 seconds in the minute
     lRemainingSecs    = lRemainingSecs % 60;
-    
+
     LONG lSeconds = lRemainingSecs;
-    
+
     // take remaining fraction and scale to millisecs
     if (fShowMilliSecs) {
         LONG lMilliSecs = (LONG) ((dTime - (LONG) dTime) * 1000.0);
-        
+
         if (lHours == 0 && !fShowZeroHour) {
             StringCchPrintf( tszTime, dwcchTime, TEXT("%02lu%s%02lu%s%03lu"), lMinutes, tszTimeSep, lSeconds, tszDecimalSep, lMilliSecs );
         } else {
@@ -339,697 +347,1013 @@ static void Time2String( double dTime, __out_ecount (dwcchTime) LPTSTR tszTime, 
     }
 }
 
-HRESULT CPropertyDlg::VideoInfo( BSTR * videoInfo, IAMNetShowExProps * pnsep )
+///////////////////////////////////////////////////////////////////////////////
+// Media type GUIDs. Defined here so the dialog does not depend on which of
+// them strmiids.lib exports (values from uuids.h and ksuuids.h).
+///////////////////////////////////////////////////////////////////////////////
+static const GUID s_MEDIATYPE_Video =
+    { 0x73646976, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 } };
+static const GUID s_MEDIATYPE_Audio =
+    { 0x73647561, 0x0000, 0x0010, { 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 } };
+static const GUID s_FORMAT_VideoInfo =
+    { 0x05589f80, 0xc356, 0x11ce, { 0xbf, 0x01, 0x00, 0xaa, 0x00, 0x55, 0x59, 0x5a } };
+static const GUID s_FORMAT_WaveFormatEx =
+    { 0x05589f81, 0xc356, 0x11ce, { 0xbf, 0x01, 0x00, 0xaa, 0x00, 0x55, 0x59, 0x5a } };
+static const GUID s_FORMAT_MPEGVideo =
+    { 0x05589f82, 0xc356, 0x11ce, { 0xbf, 0x01, 0x00, 0xaa, 0x00, 0x55, 0x59, 0x5a } };
+static const GUID s_FORMAT_VideoInfo2 =
+    { 0xf72a76a0, 0xeb0a, 0x11d0, { 0xac, 0xe4, 0x00, 0x00, 0xc0, 0xcc, 0x16, 0xba } };
+static const GUID s_FORMAT_MPEG2Video =
+    { 0xe06d80e3, 0xdb46, 0x11cf, { 0xb4, 0xd1, 0x00, 0x80, 0x5f, 0x6c, 0xbb, 0xea } };
+static const GUID s_SUBTYPE_MPEG1Packet =
+    { 0xe436eb80, 0x524f, 0x11ce, { 0x9f, 0x53, 0x00, 0x20, 0xaf, 0x0b, 0xa7, 0x70 } };
+static const GUID s_SUBTYPE_MPEG1Payload =
+    { 0xe436eb81, 0x524f, 0x11ce, { 0x9f, 0x53, 0x00, 0x20, 0xaf, 0x0b, 0xa7, 0x70 } };
+static const GUID s_SUBTYPE_MPEG2_VIDEO =
+    { 0xe06d8026, 0xdb46, 0x11cf, { 0xb4, 0xd1, 0x00, 0x80, 0x5f, 0x6c, 0xbb, 0xea } };
+static const GUID s_SUBTYPE_MPEG2_AUDIO =
+    { 0xe06d802b, 0xdb46, 0x11cf, { 0xb4, 0xd1, 0x00, 0x80, 0x5f, 0x6c, 0xbb, 0xea } };
+static const GUID s_SUBTYPE_DOLBY_AC3 =
+    { 0xe06d802c, 0xdb46, 0x11cf, { 0xb4, 0xd1, 0x00, 0x80, 0x5f, 0x6c, 0xbb, 0xea } };
+
+// FOURCC subtypes are {xxxxxxxx-0000-0010-8000-00AA00389B71}
+static const BYTE s_abFourccTail[8] = { 0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71 };
+
+#define PROP_FILTER_NAME_LEN 128
+
+// One elementary stream as the splitter delivers it: the media type on the
+// splitter -> first filter connection (the compressed format), the first
+// filter (the decoder, or the renderer when nothing needs decoding) and, for
+// a decoder, the media type on its output (the decoded format).
+typedef struct _StreamDesc
 {
-    HRESULT hResult = E_FAIL;
-    *videoInfo = (TCHAR *)L"";
+    bool          fFound;
+    bool          fIsDecoder;
+    AM_MEDIA_TYPE mtIn;
+    AM_MEDIA_TYPE mtOut;
+    WCHAR         szFilter[PROP_FILTER_NAME_LEN];
+} STREAMDESC;
 
-    if (NULL != pnsep)
+static void FreeMediaTypeContents(AM_MEDIA_TYPE *pmt)
+{
+    if (NULL != pmt->pbFormat)
     {
-        long codecCount = 0;
+        CoTaskMemFree(pmt->pbFormat);
+    }
+    pmt->pbFormat = NULL;
+    pmt->cbFormat = 0;
 
-        if (SUCCEEDED(pnsep->get_CodecCount(&codecCount)))
+    if (NULL != pmt->pUnk)
+    {
+        pmt->pUnk->Release();
+        pmt->pUnk = NULL;
+    }
+}
+
+static bool IsSameObject(IUnknown *pA, IUnknown *pB)
+{
+    IUnknown *pUnkA = NULL;
+    IUnknown *pUnkB = NULL;
+    bool      fSame = false;
+
+    if (NULL == pA || NULL == pB)
+    {
+        return false;
+    }
+    if (SUCCEEDED(pA->QueryInterface(IID_IUnknown, (void **)&pUnkA))
+        && SUCCEEDED(pB->QueryInterface(IID_IUnknown, (void **)&pUnkB)))
+    {
+        fSame = (pUnkA == pUnkB);
+    }
+    if (NULL != pUnkA) pUnkA->Release();
+    if (NULL != pUnkB) pUnkB->Release();
+
+    return fSame;
+}
+
+static bool IsAudioVideo(const GUID &majortype)
+{
+    return (majortype == s_MEDIATYPE_Video || majortype == s_MEDIATYPE_Audio);
+}
+
+// Gets the media type of a connected pin (and, optionally, the filter at the
+// other end, AddRef'd). Returns false if the pin is not connected.
+static bool GetPinConnection(IPin *pPin, AM_MEDIA_TYPE *pmt, IBaseFilter **ppPeerFilter)
+{
+    IPin    *pPeer = NULL;
+    PIN_INFO pi;
+
+    memset(pmt, 0, sizeof (*pmt));
+    if (NULL != ppPeerFilter)
+    {
+        *ppPeerFilter = NULL;
+    }
+
+    if (FAILED(pPin->ConnectedTo(&pPeer)) || NULL == pPeer)
+    {
+        return false;
+    }
+
+    if (NULL != ppPeerFilter && SUCCEEDED(pPeer->QueryPinInfo(&pi)))
+    {
+        *ppPeerFilter = pi.pFilter;
+    }
+    pPeer->Release();
+
+    if (FAILED(pPin->ConnectionMediaType(pmt)))
+    {
+        memset(pmt, 0, sizeof (*pmt));
+        if (NULL != ppPeerFilter && NULL != *ppPeerFilter)
         {
-            for (int i = codecCount; i > 0; i--)
+            (*ppPeerFilter)->Release();
+            *ppPeerFilter = NULL;
+        }
+        return false;
+    }
+
+    return true;
+}
+
+static void GetFilterName(IBaseFilter *pFilter, LPWSTR pszName, size_t cchName)
+{
+    FILTER_INFO fi;
+
+    pszName[0] = L'\0';
+    if (SUCCEEDED(pFilter->QueryFilterInfo(&fi)))
+    {
+        StringCchCopy(pszName, cchName, fi.achName);
+        if (NULL != fi.pGraph)
+        {
+            fi.pGraph->Release();
+        }
+    }
+}
+
+// Reports whether a filter has connected audio/video input and output pins.
+static void GetFilterAvPins(IBaseFilter *pFilter, bool *pfAvIn, bool *pfAvOut)
+{
+    IEnumPins    *pEnum = NULL;
+    IPin         *pPin  = NULL;
+    PIN_DIRECTION dir;
+    AM_MEDIA_TYPE mt;
+
+    *pfAvIn  = false;
+    *pfAvOut = false;
+
+    if (FAILED(pFilter->EnumPins(&pEnum)) || NULL == pEnum)
+    {
+        return;
+    }
+
+    while (S_OK == pEnum->Next(1, &pPin, NULL))
+    {
+        if (SUCCEEDED(pPin->QueryDirection(&dir))
+            && GetPinConnection(pPin, &mt, NULL))
+        {
+            if (IsAudioVideo(mt.majortype))
             {
-                BSTR codecDesc;
-
-                if (SUCCEEDED(pnsep->GetCodecDescription(i, &codecDesc))
-                    && !wcsstr(codecDesc, L"Audio"))
+                if (PINDIR_INPUT == dir)
                 {
-                    LPWSTR comma;
-
-                    if (comma = wcsrchr(codecDesc, L'('))
-                    {
-                        *comma = L'\0';
-                    }
-
-                    *videoInfo = codecDesc;
-                    hResult = S_OK;
-                    break;
+                    *pfAvIn = true;
+                }
+                else
+                {
+                    *pfAvOut = true;
                 }
             }
+            FreeMediaTypeContents(&mt);
+        }
+        pPin->Release();
+        pPin = NULL;
+    }
+
+    pEnum->Release();
+}
+
+// Gets the media type on the first connected audio/video output pin.
+static bool GetFilterAvOutput(IBaseFilter *pFilter, AM_MEDIA_TYPE *pmt)
+{
+    IEnumPins    *pEnum  = NULL;
+    IPin         *pPin   = NULL;
+    PIN_DIRECTION dir;
+    bool          fFound = false;
+
+    memset(pmt, 0, sizeof (*pmt));
+
+    if (FAILED(pFilter->EnumPins(&pEnum)) || NULL == pEnum)
+    {
+        return false;
+    }
+
+    while (!fFound && S_OK == pEnum->Next(1, &pPin, NULL))
+    {
+        if (SUCCEEDED(pPin->QueryDirection(&dir)) && PINDIR_OUTPUT == dir
+            && GetPinConnection(pPin, pmt, NULL))
+        {
+            if (IsAudioVideo(pmt->majortype))
+            {
+                fFound = true;
+            }
+            else
+            {
+                FreeMediaTypeContents(pmt);
+            }
+        }
+        pPin->Release();
+        pPin = NULL;
+    }
+
+    pEnum->Release();
+    return fFound;
+}
+
+// Walks the filter graph: finds the splitter (the filter that outputs
+// audio/video but takes none in) and, for the first video and the first audio
+// stream it delivers, the filter that receives that stream.
+static void DescribeGraph(IFilterGraph *pFG, LPWSTR pszSplitter, size_t cchSplitter,
+                          STREAMDESC *pVideo, STREAMDESC *pAudio)
+{
+    IEnumFilters *pEnum     = NULL;
+    IBaseFilter  *pFilter   = NULL;
+    IBaseFilter  *pSplitter = NULL;
+    bool          fAvIn, fAvOut;
+
+    pszSplitter[0] = L'\0';
+    memset(pVideo, 0, sizeof (*pVideo));
+    memset(pAudio, 0, sizeof (*pAudio));
+
+    if (NULL == pFG || FAILED(pFG->EnumFilters(&pEnum)) || NULL == pEnum)
+    {
+        return;
+    }
+
+    // Pass 1: the splitter
+    while (NULL == pSplitter && S_OK == pEnum->Next(1, &pFilter, NULL))
+    {
+        GetFilterAvPins(pFilter, &fAvIn, &fAvOut);
+        if (fAvOut && !fAvIn)
+        {
+            pSplitter = pFilter;
+            pSplitter->AddRef();
+            GetFilterName(pSplitter, pszSplitter, cchSplitter);
+        }
+        pFilter->Release();
+        pFilter = NULL;
+    }
+
+    // Pass 2: the filters connected to the splitter's outputs
+    if (NULL != pSplitter && SUCCEEDED(pEnum->Reset()))
+    {
+        while (S_OK == pEnum->Next(1, &pFilter, NULL))
+        {
+            IEnumPins    *pEnumPins = NULL;
+            IPin         *pPin      = NULL;
+            PIN_DIRECTION dir;
+
+            if (!IsSameObject(pFilter, pSplitter)
+                && SUCCEEDED(pFilter->EnumPins(&pEnumPins)) && NULL != pEnumPins)
+            {
+                while (S_OK == pEnumPins->Next(1, &pPin, NULL))
+                {
+                    AM_MEDIA_TYPE mt;
+                    IBaseFilter  *pPeer   = NULL;
+                    STREAMDESC   *pStream = NULL;
+
+                    if (SUCCEEDED(pPin->QueryDirection(&dir)) && PINDIR_INPUT == dir
+                        && GetPinConnection(pPin, &mt, &pPeer))
+                    {
+                        if (mt.majortype == s_MEDIATYPE_Video)
+                        {
+                            pStream = pVideo;
+                        }
+                        else if (mt.majortype == s_MEDIATYPE_Audio)
+                        {
+                            pStream = pAudio;
+                        }
+
+                        if (NULL != pStream && !pStream->fFound
+                            && IsSameObject(pPeer, pSplitter))
+                        {
+                            pStream->fFound = true;
+                            pStream->mtIn   = mt;   // takes ownership
+                            memset(&mt, 0, sizeof (mt));
+                            GetFilterName(pFilter, pStream->szFilter, PROP_FILTER_NAME_LEN);
+                            pStream->fIsDecoder = GetFilterAvOutput(pFilter, &pStream->mtOut);
+                        }
+
+                        FreeMediaTypeContents(&mt);
+                        if (NULL != pPeer)
+                        {
+                            pPeer->Release();
+                        }
+                    }
+                    pPin->Release();
+                    pPin = NULL;
+                }
+                pEnumPins->Release();
+            }
+
+            pFilter->Release();
+            pFilter = NULL;
         }
     }
 
-    return hResult;
+    if (NULL != pSplitter)
+    {
+        pSplitter->Release();
+    }
+    pEnum->Release();
 }
 
-HRESULT CPropertyDlg::AudioInfo( LPAUDIOINFO           * audioInfo,
-                                 IBasicAudio           * piba,
-                                 IAMNetShowExProps     * pnsep,
-                                 IAMSecureMediaContent * psmc )
+static void FreeStreamDesc(STREAMDESC *pStream)
 {
-    HRESULT hResult = E_FAIL;
+    FreeMediaTypeContents(&pStream->mtIn);
+    FreeMediaTypeContents(&pStream->mtOut);
+    pStream->fFound = false;
+}
 
-    if (NULL == audioInfo)
+static DWORD FourccFromSubtype(const GUID &subtype)
+{
+    if (0 == subtype.Data2 && 0x0010 == subtype.Data3
+        && 0 == memcmp(subtype.Data4, s_abFourccTail, sizeof (s_abFourccTail)))
     {
-        hResult = E_INVALIDARG;
+        return subtype.Data1;
+    }
+    return 0;
+}
+
+// FOURCC as text ("h264"), or in hex if it is not printable
+static void FourccText(DWORD dwFourcc, LPWSTR psz, size_t cch)
+{
+    WCHAR sz[5];
+    int   i;
+
+    for (i = 0; i < 4; i++)
+    {
+        BYTE b = (BYTE)(dwFourcc >> (8 * i));
+        if (b < 0x20 || b > 0x7e)
+        {
+            StringCchPrintf(psz, cch, L"0x%08X", dwFourcc);
+            return;
+        }
+        sz[i] = (WCHAR)b;
+    }
+    sz[4] = L'\0';
+    StringCchCopy(psz, cch, sz);
+}
+
+static void VideoCodecName(const AM_MEDIA_TYPE *pmt, LPWSTR psz, size_t cch)
+{
+    static const struct
+    {
+        LPCWSTR pszFourcc;  // upper case
+        LPCWSTR pszName;
+    } s_map[] =
+    {
+        { L"H264", L"H.264 / AVC" },
+        { L"AVC1", L"H.264 / AVC" },
+        { L"X264", L"H.264 / AVC" },
+        { L"MP4V", L"MPEG-4 Part 2" },
+        { L"FMP4", L"MPEG-4 Part 2" },
+        { L"M4S2", L"MPEG-4 Part 2" },
+        { L"XVID", L"MPEG-4 Part 2 (Xvid)" },
+        { L"DIVX", L"MPEG-4 Part 2 (DivX)" },
+        { L"DX50", L"MPEG-4 Part 2 (DivX 5)" },
+        { L"DIV3", L"DivX 3 (MS MPEG-4 v3)" },
+        { L"MP43", L"MS MPEG-4 v3" },
+        { L"MP42", L"MS MPEG-4 v2" },
+        { L"MPG4", L"MS MPEG-4 v1" },
+        { L"H263", L"H.263" },
+        { L"S263", L"H.263" },
+        { L"WVC1", L"VC-1 Advanced Profile" },
+        { L"WMV3", L"Windows Media Video 9" },
+        { L"WMV2", L"Windows Media Video 8" },
+        { L"WMV1", L"Windows Media Video 7" },
+        { L"MJPG", L"Motion JPEG" },
+        { L"MPG2", L"MPEG-2 Video" },
+        { L"YV12", L"Uncompressed YV12" },
+        { L"I420", L"Uncompressed I420" },
+        { L"IYUV", L"Uncompressed I420" },
+        { L"NV12", L"Uncompressed NV12" },
+        { L"YUY2", L"Uncompressed YUY2" },
+        { L"UYVY", L"Uncompressed UYVY" },
+    };
+    DWORD dwFourcc = FourccFromSubtype(pmt->subtype);
+
+    if (0 != dwFourcc)
+    {
+        WCHAR szFourcc[16];
+        WCHAR szUpper[5];
+        int   i;
+
+        FourccText(dwFourcc, szFourcc, 16);
+        for (i = 0; i < 4; i++)
+        {
+            BYTE b = (BYTE)(dwFourcc >> (8 * i));
+            szUpper[i] = (b >= 'a' && b <= 'z') ? (WCHAR)(b - 'a' + 'A') : (WCHAR)b;
+        }
+        szUpper[4] = L'\0';
+
+        for (i = 0; i < (int)(sizeof (s_map) / sizeof (s_map[0])); i++)
+        {
+            if (0 == wcscmp(szUpper, s_map[i].pszFourcc))
+            {
+                StringCchPrintf(psz, cch, L"%s (%s)", s_map[i].pszName, szFourcc);
+                return;
+            }
+        }
+        StringCchPrintf(psz, cch, L"FOURCC %s", szFourcc);
+        return;
+    }
+
+    if (pmt->subtype == s_SUBTYPE_MPEG1Payload || pmt->subtype == s_SUBTYPE_MPEG1Packet)
+    {
+        // CE 7's MPEG-I Stream Splitter delivers MPEG-2 program streams the same way
+        StringCchCopy(psz, cch, L"MPEG-1/MPEG-2 Video");
+    }
+    else if (pmt->subtype == s_SUBTYPE_MPEG2_VIDEO)
+    {
+        StringCchCopy(psz, cch, L"MPEG-2 Video");
     }
     else
     {
-        audioInfo->wfmtWaveFormat.nSamplesPerSec = 0;
-        audioInfo->wfmtWaveFormat.nChannels = 0;
-        audioInfo->lpwcCodecBitrate = NULL;
-        audioInfo->bstrCodecDescription = L"";
-        audioInfo->bSecure = FALSE;
+        StringCchCopy(psz, cch, L"Unknown");
+    }
+}
 
-        if (NULL != piba)
+static const WAVEFORMATEX *GetWaveFormat(const AM_MEDIA_TYPE *pmt)
+{
+    // The fields we read are all in the 16-byte WAVEFORMAT/PCMWAVEFORMAT part
+    if (pmt->formattype == s_FORMAT_WaveFormatEx && NULL != pmt->pbFormat
+        && pmt->cbFormat >= 16)
+    {
+        return (const WAVEFORMATEX *)pmt->pbFormat;
+    }
+    return NULL;
+}
+
+static void AudioCodecName(const AM_MEDIA_TYPE *pmt, LPWSTR psz, size_t cch)
+{
+    const WAVEFORMATEX *pwfx = GetWaveFormat(pmt);
+    LPCWSTR             pszName = NULL;
+
+    if (pmt->subtype == s_SUBTYPE_MPEG2_AUDIO)
+    {
+        pszName = L"MPEG-2 Audio";
+    }
+    else if (pmt->subtype == s_SUBTYPE_DOLBY_AC3)
+    {
+        pszName = L"Dolby Digital (AC-3)";
+    }
+    else if (NULL != pwfx)
+    {
+        switch (pwfx->wFormatTag)
         {
-            IBaseFilter *pibf = NULL;
-            piba->QueryInterface( IID_IBaseFilter, (void **)&pibf );
-            if ( pibf != NULL )
-            {
-                IEnumPins *piep = NULL;
-                DWORD lFetched;
-            
-                IPin *pp;
-                pibf->EnumPins( &piep );
-                if ( piep != NULL )
-                {
-                    piep->Reset();
-                
-                    while ( (NOERROR == piep->Next( 1, &pp, &lFetched ) ) && ( pp != NULL ) )
-                    {
-                        AM_MEDIA_TYPE mt;
-                        if ( SUCCEEDED( pp->ConnectionMediaType( &mt ) ) )
-                        {
-                            if ( mt.formattype == FORMAT_WaveFormatEx )
-                            {
-                                WAVEFORMATEX *pwfx = ( WAVEFORMATEX * )mt.pbFormat;
-                                if ( pwfx != NULL )
-                                {
-                                    *(&audioInfo->wfmtWaveFormat) = *pwfx;
-                                    hResult = S_OK;
-
-                                    if( mt.cbFormat )
-                                        CoTaskMemFree( mt.pbFormat );
-                                    pp->Release();
-                                    pp = NULL;
-                                    break;
-                                }
-                                else
-                                {
-                                    hResult = E_POINTER;
-                                }
-                            }
-                            else
-                            {
-                                hResult = S_FALSE;
-                            }
-                            // AM_MEDIA_TYPE is a structure on the stack, NOT an object.
-                            // When it goes out of scope, it will not clean up its internal members.
-                            if( mt.cbFormat )
-                                CoTaskMemFree( mt.pbFormat );
-                        }
-
-                        pp->Release();
-                        pp = NULL;
-                    }
-                    piep->Release();
-                }
-                pibf->Release();
-            }
+        case 0x0001: pszName = L"PCM";                            break;
+        case 0x0002: pszName = L"Microsoft ADPCM";                break;
+        case 0x0003: pszName = L"PCM (floating point)";           break;
+        case 0x0006: pszName = L"A-law";                          break;
+        case 0x0007: pszName = L"mu-law";                         break;
+        case 0x0011: pszName = L"IMA ADPCM";                      break;
+        case 0x0031: pszName = L"GSM 6.10";                       break;
+        case 0x0050: pszName = L"MPEG-1 Audio Layer I/II";        break;
+        case 0x0055: pszName = L"MP3 (MPEG Audio Layer III)";     break;
+        case 0x0092: pszName = L"Dolby Digital (AC-3)";           break;
+        case 0x00FF: pszName = L"AAC";                            break;
+        case 0x0160: pszName = L"Windows Media Audio 1";          break;
+        case 0x0161: pszName = L"Windows Media Audio";            break;
+        case 0x0162: pszName = L"Windows Media Audio Pro";        break;
+        case 0x0163: pszName = L"Windows Media Audio Lossless";   break;
+        case 0x1600: pszName = L"AAC (ADTS)";                     break;
+        case 0x1602: pszName = L"AAC (LATM)";                     break;
+        case 0x1610: pszName = L"HE-AAC";                         break;
+        case 0x2000: pszName = L"Dolby Digital (AC-3)";           break;
+        case 0x2001: pszName = L"DTS";                            break;
+        case 0xFFFE: pszName = L"PCM (extensible)";               break;
+        default:
+            StringCchPrintf(psz, cch, L"Format tag 0x%04X", pwfx->wFormatTag);
+            return;
         }
-
-        if (NULL != pnsep)
-        {
-            long codecCount = 0;
-            if( SUCCEEDED( g_pPlayerWindow->m_pMP->get_CodecCount( &codecCount ) ) 
-                && codecCount )
-            {
-                int i;
-                for( i = 1; i <= codecCount; i++ )
-                {
-                    BSTR codecDesc;
-                    if( SUCCEEDED( g_pPlayerWindow->m_pMP->GetCodecDescription( i, &codecDesc ) )
-                        && wcsstr( codecDesc, L"Audio" ) )
-                    {
-                        audioInfo->bstrCodecDescription = codecDesc;
-                        hResult = S_OK;
-                        break;
-                    }
-                } // for each codec, until audio is found
-            } // get_CodecCount succeeded and count > 0
-        } // g_pPlayerWindow->m_pMP is valid
-
-#ifdef UNDER_CE
-        if( NULL != psmc )
-        {
-            psmc->get_IsSecure( &audioInfo->bSecure );
-            hResult = S_OK;
-        }
-#endif /* UNDER_CE */
+    }
+    else if (pmt->subtype == s_SUBTYPE_MPEG1Payload || pmt->subtype == s_SUBTYPE_MPEG1Packet)
+    {
+        pszName = L"MPEG-1 Audio";
+    }
+    else
+    {
+        pszName = L"Unknown";
     }
 
-    return hResult;
+    StringCchCopy(psz, cch, pszName);
+}
+
+// VIDEOINFOHEADER, VIDEOINFOHEADER2, MPEG1VIDEOINFO and MPEG2VIDEOINFO all
+// start with rcSource, rcTarget, dwBitRate (offset 32), dwBitErrorRate and
+// AvgTimePerFrame (offset 40). The BITMAPINFOHEADER follows at offset 48
+// (VIDEOINFOHEADER, MPEG1VIDEOINFO) or 72 (VIDEOINFOHEADER2, MPEG2VIDEOINFO).
+static bool GetVideoFormatInfo(const AM_MEDIA_TYPE *pmt, DWORD *pdwBitRate,
+                               REFERENCE_TIME *ptAvgTimePerFrame, LONG *plWidth, LONG *plHeight)
+{
+    DWORD cbHeader;
+
+    *pdwBitRate        = 0;
+    *ptAvgTimePerFrame = 0;
+    *plWidth           = 0;
+    *plHeight          = 0;
+
+    if (pmt->formattype == s_FORMAT_VideoInfo || pmt->formattype == s_FORMAT_MPEGVideo)
+    {
+        cbHeader = 48;
+    }
+    else if (pmt->formattype == s_FORMAT_VideoInfo2 || pmt->formattype == s_FORMAT_MPEG2Video)
+    {
+        cbHeader = 72;
+    }
+    else
+    {
+        return false;
+    }
+
+    if (NULL == pmt->pbFormat || pmt->cbFormat < 48)
+    {
+        return false;
+    }
+
+    memcpy(pdwBitRate, pmt->pbFormat + 32, sizeof (DWORD));
+    memcpy(ptAvgTimePerFrame, pmt->pbFormat + 40, sizeof (REFERENCE_TIME));
+
+    if (pmt->cbFormat >= cbHeader + sizeof (BITMAPINFOHEADER))
+    {
+        BITMAPINFOHEADER bih;
+
+        memcpy(&bih, pmt->pbFormat + cbHeader, sizeof (bih));
+        *plWidth  = bih.biWidth;
+        *plHeight = (bih.biHeight < 0) ? -bih.biHeight : bih.biHeight;
+    }
+
+    return true;
+}
+
+static void ContainerName(LPCWSTR pszFile, LPWSTR psz, size_t cch)
+{
+    static const struct
+    {
+        LPCWSTR pszExt;     // lower case, with the dot
+        LPCWSTR pszName;
+    } s_map[] =
+    {
+        { L".mp4",  L"MPEG-4 (MP4)" },
+        { L".m4v",  L"MPEG-4 (MP4)" },
+        { L".m4a",  L"MPEG-4 (MP4)" },
+        { L".mov",  L"QuickTime (MOV)" },
+        { L".3gp",  L"3GPP" },
+        { L".avi",  L"AVI" },
+        { L".mpg",  L"MPEG Program Stream" },
+        { L".mpeg", L"MPEG Program Stream" },
+        { L".vob",  L"MPEG Program Stream" },
+        { L".ts",   L"MPEG-2 Transport Stream" },
+        { L".m2ts", L"MPEG-2 Transport Stream" },
+        { L".wmv",  L"Windows Media (ASF)" },
+        { L".wma",  L"Windows Media (ASF)" },
+        { L".asf",  L"Windows Media (ASF)" },
+        { L".mp3",  L"MPEG Audio (MP3)" },
+        { L".mp2",  L"MPEG Audio" },
+        { L".wav",  L"WAVE" },
+        { L".aac",  L"AAC (ADTS)" },
+    };
+    LPCWSTR pszDot = NULL;
+    WCHAR   szExt[16];
+    int     i;
+
+    psz[0] = L'\0';
+    if (NULL == pszFile)
+    {
+        return;
+    }
+
+    pszDot = wcsrchr(pszFile, L'.');
+    if (NULL == pszDot || NULL != wcschr(pszDot, L'\\') || NULL != wcschr(pszDot, L'/')
+        || wcslen(pszDot) >= 16)
+    {
+        return;
+    }
+
+    for (i = 0; pszDot[i] != L'\0'; i++)
+    {
+        WCHAR c = pszDot[i];
+        szExt[i] = (c >= L'A' && c <= L'Z') ? (WCHAR)(c - L'A' + L'a') : c;
+    }
+    szExt[i] = L'\0';
+
+    for (i = 0; i < (int)(sizeof (s_map) / sizeof (s_map[0])); i++)
+    {
+        if (0 == wcscmp(szExt, s_map[i].pszExt))
+        {
+            StringCchCopy(psz, cch, s_map[i].pszName);
+            return;
+        }
+    }
+
+    // Unknown extension: show it in upper case, without the dot
+    for (i = 1; szExt[i] != L'\0'; i++)
+    {
+        WCHAR c = szExt[i];
+        szExt[i] = (c >= L'a' && c <= L'z') ? (WCHAR)(c - L'a' + L'A') : c;
+    }
+    StringCchCopy(psz, cch, szExt + 1);
+}
+
+static void BitrateText(double dBitsPerSec, LPWSTR psz, size_t cch)
+{
+    if (dBitsPerSec >= 10000000.0)
+    {
+        StringCchPrintf(psz, cch, L"%.1f Mbps", dBitsPerSec / 1000000.0);
+    }
+    else
+    {
+        StringCchPrintf(psz, cch, L"%u kbps", (DWORD)(dBitsPerSec / 1000.0 + 0.5));
+    }
 }
 
 ///////////////////////////////////////////////////////////////////////////////
-// Name: CPropertyDlg::Update()
-// Desc: This function is called when the dialog receives a PD_UPDATE message.
-//       It then updates the filename and filters in the dialog.
+// List view rows. Each property is two items: the label (drawn bold by
+// HandleNotifyMsg) and the value.
 ///////////////////////////////////////////////////////////////////////////////
-void CPropertyDlg::Update(TCHAR *szFilename)
+void CPropertyDlg::BeginList()
 {
-    IBasicAudio           * piba  = NULL;
-    IAMNetShowExProps     * pnsep = NULL;
-    IAMSecureMediaContent * psmc  = NULL;
+    SendMessage(m_hListView, WM_SETREDRAW, FALSE, 0);
+    ListView_DeleteAllItems(m_hListView);
+    m_iItem = 0;
+    m_cx    = 0;
+    m_hdc   = ::GetDC(m_hListView);
+}
 
-    SIZE size;
-    LONG cx = 0;;
-    HDC  hdc;
-
-    hdc = ::GetDC(m_hListView);
-
-    g_pPlayerWindow->FindInterfaceOnGraph(IID_IBasicAudio,           (void**)&piba);
-    g_pPlayerWindow->FindInterfaceOnGraph(IID_IAMNetShowExProps,     (void**)&pnsep);
-    g_pPlayerWindow->FindInterfaceOnGraph(IID_IAMSecureMediaContent, (void**)&psmc);
-
-    ListView_DeleteAllItems( m_hListView );
-
-    int itemNumber = 0;
-    BSTR property = NULL;
+void CPropertyDlg::AddLine(LPCWSTR pszText)
+{
     LVITEM item;
-    item.mask = LVIF_TEXT;
-    item.iSubItem = 0;
-    item.state = 0;
-    item.stateMask = 0;
+    SIZE   size;
 
-    // Fill in our Show Title
-    g_pPlayerWindow->m_pMP->GetMediaInfoString( mpShowTitle, &property );
-    if( property )
+    memset(&item, 0, sizeof (item));
+    item.mask    = LVIF_TEXT;
+    item.iItem   = m_iItem;
+    item.pszText = const_cast<LPWSTR>(pszText);
+    if (-1 != ListView_InsertItem(m_hListView, &item))
     {
-        if( *property )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Show Title:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = property;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-        SysFreeString(property);
-        property = NULL;
+        m_iItem++;
     }
 
-    // Fill in our Show Author
-    g_pPlayerWindow->m_pMP->GetMediaInfoString( mpShowAuthor, &property );
-    if( property )
+    if (NULL != m_hdc
+        && GetTextExtentExPoint(m_hdc, pszText, wcslen(pszText), 0, NULL, NULL, &size)
+        && size.cx > m_cx)
     {
-        if( *property )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Show Author:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = property;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-        SysFreeString(property);
-        property = NULL;
+        m_cx = size.cx;
     }
+}
 
-    // Fill in our Show Copyright
-    g_pPlayerWindow->m_pMP->GetMediaInfoString( mpShowCopyright, &property );
-    if( property )
+void CPropertyDlg::AddRow(LPCWSTR pszLabel, LPCWSTR pszValue)
+{
+    if (NULL == pszValue || L'\0' == *pszValue)
     {
-        if( *property )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Show Copyright:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = property;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-        SysFreeString(property);
-        property = NULL;
+        return;
     }
+    AddLine(pszLabel);
+    AddLine(pszValue);
+}
 
-    // Fill in our Clip Title
-    g_pPlayerWindow->m_pMP->GetMediaInfoString( mpClipTitle, &property );
-    if( property )
-    {
-        if( *property )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Clip Title:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = property;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-        SysFreeString(property);
-        property = NULL;
-    }
-
-    // Fill in our Clip Artist
-    g_pPlayerWindow->m_pMP->GetMediaInfoString( mpClipAuthor, &property );
-    if( property )
-    {
-        if( *property )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Clip Artist:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = property;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-        SysFreeString(property);
-        property = NULL;
-    }
-
-    // Fill in our Clip Description
-    g_pPlayerWindow->m_pMP->GetMediaInfoString( mpClipDescription, &property );
-    if( property )
-    {
-        if( *property )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Clip Album:"; // The mpClipDescription maps to IAMMediaContent internally.  On CE 4.2, we override
-                                        // the "description" field to be Album information (from ID3 or ASF metadata).  So
-                                        // let's call this what it usually is - Clip Album, not Clip Description.
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = property;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-        SysFreeString(property);
-        property = NULL;
-    }
-
-    // Fill in our Clip Copyright
-    g_pPlayerWindow->m_pMP->GetMediaInfoString( mpClipCopyright, &property );
-    if( property )
-    {
-        if( *property )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Clip Copyright:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = property;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-        SysFreeString(property);
-        property = NULL;
-    }
-
-    g_pPlayerWindow->m_pMP->get_FileName( &property );
-    if( property )
-    {
-        if( *property )
-        {
-            // Fill in our filename
-            item.iItem = itemNumber;
-            item.pszText = L"Filename:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            TCHAR *slash = wcsrchr( property, L'\\' );
-            item.iItem = itemNumber;
-            item.pszText = slash ? ++slash : property;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-    }
-    // Fill in our duration
-    double duration = 0.0;
-    VARIANT_BOOL fDurationValid;
-
-    g_pPlayerWindow->m_pMP->get_Duration( &duration );
-   	g_pPlayerWindow->m_pMP->get_IsDurationValid(&fDurationValid);
-
-    if( fDurationValid && duration != 0.0 )
-    {
-        WCHAR durationText[10] = L"";
-        Time2String( duration, durationText, 10, FALSE, FALSE, L":", L"." );
-
-        item.iItem = itemNumber;
-        item.pszText = L"Duration:";
-        if( ListView_InsertItem( m_hListView, &item ) != -1 )
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem = itemNumber;
-        item.pszText = durationText;
-        if( ListView_InsertItem( m_hListView, &item ) != -1 )
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-    }
-
-    // Fill in our audio-specific information
-    AUDIOINFO audioInfo;
-	memset( &audioInfo, 0, sizeof( AUDIOINFO ) );
-    if( SUCCEEDED( AudioInfo( &audioInfo, piba, pnsep, psmc ) ) )
-    {
-        // Codec description
-        if( audioInfo.bstrCodecDescription && *audioInfo.bstrCodecDescription )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Audio Codec:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = audioInfo.bstrCodecDescription;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            SysFreeString(audioInfo.bstrCodecDescription);
-        }
-
-        // audio bitrate
-        if( audioInfo.lpwcCodecBitrate && *audioInfo.lpwcCodecBitrate )
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Audio Bitrate:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = audioInfo.lpwcCodecBitrate;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            delete [] audioInfo.lpwcCodecBitrate;
-        }
-
-        // What's the frequency, Kenneth?
-        WCHAR frequency[8];
-        if( audioInfo.wfmtWaveFormat.nSamplesPerSec )
-        {
-            StringCchPrintf(frequency, 8, L"%2.1fKHz", (float)(audioInfo.wfmtWaveFormat.nSamplesPerSec) / 1000.0 );
-
-            item.iItem = itemNumber;
-            item.pszText = L"Audio Frequency:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = frequency;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-
-        // stereo or mono sound?
-        WCHAR stereo[4];
-        if( audioInfo.wfmtWaveFormat.nChannels )
-        {
-            StringCchCopy(stereo, 4, audioInfo.wfmtWaveFormat.nChannels > 1 ? L"Yes" : L"No" );
-
-            item.iItem = itemNumber;
-            item.pszText = L"Stereo:";
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = stereo;
-            if( ListView_InsertItem( m_hListView, &item ) != -1 )
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-    }
-
-    // Fill in our video-codec information
-    BSTR videoCodec = NULL;
-    if( SUCCEEDED( VideoInfo( &videoCodec, pnsep ) ) )
-    {
-        item.iItem = itemNumber;
-        item.pszText = L"Video Codec:";
-        if( ListView_InsertItem( m_hListView, &item ) != -1 )
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem = itemNumber;
-        item.pszText = videoCodec;
-        if( ListView_InsertItem( m_hListView, &item ) != -1 )
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        SysFreeString(videoCodec);
-    }
-
-    // Fill in our video resolution
-    long lWidth, lHeight;
-    WCHAR resolution[10] = L"";
-    if( SUCCEEDED( g_pPlayerWindow->m_pMP->get_ImageSourceWidth( &lWidth ) ) &&
-        SUCCEEDED( g_pPlayerWindow->m_pMP->get_ImageSourceHeight( &lHeight ) ) &&
-        lWidth && lHeight )
-    {
-        StringCchPrintf(resolution, 10, L"%d x %d", lWidth, lHeight );
-
-        item.iItem = itemNumber;
-        item.pszText = L"Video Size:";
-        if( ListView_InsertItem( m_hListView, &item ) != -1 )
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem = itemNumber;
-        item.pszText = resolution;
-        if( ListView_InsertItem( m_hListView, &item ) != -1 )
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-    }
-
-    // Fill in our "protected" information
-    item.iItem = itemNumber;
-    item.pszText = L"Protected:";
-    if( ListView_InsertItem( m_hListView, &item ) != -1 )
-        itemNumber++;
-
-    if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-        && size.cx > cx)
-        cx = size.cx;
-
-    item.iItem = itemNumber;
-    item.pszText = audioInfo.bSecure ? L"Yes" : L"No";
-    if( ListView_InsertItem( m_hListView, &item ) != -1 )
-        itemNumber++;
-
-    if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-        && size.cx > cx)
-        cx = size.cx;
-
-    // Tidy up the ListView...
-    if (hdc)
-    {
-        ::ReleaseDC(m_hListView, hdc);
-    }
-
-    // First, check if our ListView is too tall...
+void CPropertyDlg::EndList()
+{
     RECT rc;
     LONG width;
+    LONG cx = m_cx + 8;     // margin: the labels are measured in the normal font
 
+    if (NULL != m_hdc)
+    {
+        ::ReleaseDC(m_hListView, m_hdc);
+        m_hdc = NULL;
+    }
+
+    // Leave room for the scroll bar if the list is taller than the view
     GetClientRect(m_hListView, &rc);
-
     width = rc.right - rc.left;
-
     if (ListView_GetCountPerPage(m_hListView) < ListView_GetItemCount(m_hListView))
     {
         width -= GetSystemMetrics(SM_CXVSCROLL);
     }
-
     if (cx < width)
     {
         cx = width;
     }
 
     ListView_SetColumnWidth(m_hListView, 0, cx);
-
     SendMessage(m_hListView, WM_SETREDRAW, TRUE, 0);
-
     InvalidateRect(m_hListView, NULL, TRUE);
+}
 
-    if (NULL != piba)
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPropertyDlg::AddMediaDetails()
+// Desc: Adds the rows shared by Update() and UpdateAndRender(): container,
+//       file size, overall bitrate, and the video and audio streams as the
+//       filter graph sees them. lWidth/lHeight are the video size from the
+//       player (0 if unknown; the format blocks are the fallback).
+///////////////////////////////////////////////////////////////////////////////
+void CPropertyDlg::AddMediaDetails(IFilterGraph *pFG, LPCWSTR pszFile, double dDuration,
+                                   LONG lWidth, LONG lHeight)
+{
+    WCHAR          szSplitter[PROP_FILTER_NAME_LEN];
+    WCHAR          szText[160];
+    WCHAR          szName[64];
+    STREAMDESC     video, audio;
+    WIN32_FILE_ATTRIBUTE_DATA fad;
+    double         dFileBytes = 0.0;
+
+    DescribeGraph(pFG, szSplitter, PROP_FILTER_NAME_LEN, &video, &audio);
+
+    // Container: from the file extension, plus the splitter that read it
+    ContainerName(pszFile, szName, 64);
+    if (L'\0' != szName[0] && L'\0' != szSplitter[0])
     {
-        piba->Release();
-        piba = NULL;
+        StringCchPrintf(szText, 160, L"%s - %s", szName, szSplitter);
+    }
+    else if (L'\0' != szName[0])
+    {
+        StringCchCopy(szText, 160, szName);
+    }
+    else
+    {
+        StringCchCopy(szText, 160, szSplitter);
+    }
+    AddRow(L"Container:", szText);
+
+    // File size and overall bitrate (local files only)
+    if (NULL != pszFile && L'\\' == pszFile[0]
+        && GetFileAttributesEx(pszFile, GetFileExInfoStandard, &fad))
+    {
+        dFileBytes = (double)fad.nFileSizeHigh * 4294967296.0 + (double)fad.nFileSizeLow;
+
+        if (dFileBytes >= 1073741824.0)
+        {
+            StringCchPrintf(szText, 160, L"%.2f GB", dFileBytes / 1073741824.0);
+        }
+        else if (dFileBytes >= 1048576.0)
+        {
+            StringCchPrintf(szText, 160, L"%.1f MB", dFileBytes / 1048576.0);
+        }
+        else
+        {
+            StringCchPrintf(szText, 160, L"%u KB", (DWORD)((dFileBytes + 1023.0) / 1024.0));
+        }
+        AddRow(L"File Size:", szText);
+
+        if (dDuration > 0.0)
+        {
+            BitrateText(dFileBytes * 8.0 / dDuration, szText, 160);
+            AddRow(L"Overall Bitrate:", szText);
+        }
     }
 
-    if (NULL != pnsep)
+    // Video stream
+    if (video.fFound)
     {
-        pnsep->Release();
-        pnsep = NULL;
+        DWORD          dwBitRate = 0, dwBitRateOut = 0;
+        REFERENCE_TIME tAvg = 0, tAvgOut = 0;
+        LONG           lW = 0, lH = 0, lWOut = 0, lHOut = 0;
+
+        VideoCodecName(&video.mtIn, szText, 160);
+        AddRow(L"Video Codec:", szText);
+        if (video.fIsDecoder)
+        {
+            AddRow(L"Video Decoder:", video.szFilter);
+        }
+
+        GetVideoFormatInfo(&video.mtIn, &dwBitRate, &tAvg, &lW, &lH);
+        if (video.fIsDecoder)
+        {
+            GetVideoFormatInfo(&video.mtOut, &dwBitRateOut, &tAvgOut, &lWOut, &lHOut);
+        }
+
+        if (lWidth <= 0 || lHeight <= 0)
+        {
+            lWidth  = (lWOut > 0 && lHOut > 0) ? lWOut : lW;
+            lHeight = (lWOut > 0 && lHOut > 0) ? lHOut : lH;
+        }
+        if (lWidth > 0 && lHeight > 0)
+        {
+            StringCchPrintf(szText, 160, L"%d x %d", lWidth, lHeight);
+            AddRow(L"Video Size:", szText);
+        }
+
+        // Splitters that do not know the frame rate report 0 or a bogus 1 s
+        if (tAvg <= 0 || tAvg >= 10000000)
+        {
+            tAvg = tAvgOut;
+        }
+        if (tAvg > 0 && tAvg < 10000000)
+        {
+            StringCchPrintf(szText, 160, L"%.2f fps", 10000000.0 / (double)tAvg);
+            AddRow(L"Frame Rate:", szText);
+        }
+
+        if (0 != dwBitRate)
+        {
+            BitrateText((double)dwBitRate, szText, 160);
+            AddRow(L"Video Bitrate:", szText);
+        }
     }
+
+    // Audio stream
+    if (audio.fFound)
+    {
+        const WAVEFORMATEX *pwfxIn  = GetWaveFormat(&audio.mtIn);
+        const WAVEFORMATEX *pwfxOut = audio.fIsDecoder ? GetWaveFormat(&audio.mtOut) : pwfxIn;
+
+        if (NULL == pwfxOut)
+        {
+            pwfxOut = pwfxIn;
+        }
+
+        AudioCodecName(&audio.mtIn, szText, 160);
+        AddRow(L"Audio Codec:", szText);
+        if (audio.fIsDecoder)
+        {
+            AddRow(L"Audio Decoder:", audio.szFilter);
+        }
+
+        if (NULL != pwfxIn && 0 != pwfxIn->nAvgBytesPerSec)
+        {
+            BitrateText((double)pwfxIn->nAvgBytesPerSec * 8.0, szText, 160);
+            AddRow(L"Audio Bitrate:", szText);
+        }
+
+        if (NULL != pwfxOut && 0 != pwfxOut->nSamplesPerSec)
+        {
+            StringCchPrintf(szText, 160, L"%.1f kHz", (double)pwfxOut->nSamplesPerSec / 1000.0);
+            AddRow(L"Sample Rate:", szText);
+        }
+
+        if (NULL != pwfxOut && 0 != pwfxOut->nChannels)
+        {
+            switch (pwfxOut->nChannels)
+            {
+            case 1:  StringCchCopy(szText, 160, L"1 (mono)");   break;
+            case 2:  StringCchCopy(szText, 160, L"2 (stereo)"); break;
+            case 6:  StringCchCopy(szText, 160, L"6 (5.1)");    break;
+            case 8:  StringCchCopy(szText, 160, L"8 (7.1)");    break;
+            default: StringCchPrintf(szText, 160, L"%u", pwfxOut->nChannels); break;
+            }
+            AddRow(L"Channels:", szText);
+        }
+
+        if (NULL != pwfxOut && 0 != pwfxOut->wBitsPerSample
+            && (0x0001 == pwfxOut->wFormatTag || 0x0003 == pwfxOut->wFormatTag
+                || 0xFFFE == pwfxOut->wFormatTag))
+        {
+            StringCchPrintf(szText, 160, L"%u", pwfxOut->wBitsPerSample);
+            AddRow(L"Bits per Sample:", szText);
+        }
+    }
+
+    FreeStreamDesc(&video);
+    FreeStreamDesc(&audio);
+}
+
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPropertyDlg::Update()
+// Desc: This function is called when the dialog receives a PD_UPDATE message.
+//       It shows the properties of the clip that is open in the player.
+///////////////////////////////////////////////////////////////////////////////
+void CPropertyDlg::Update(TCHAR *szFilename)
+{
+    static const struct
+    {
+        MPMediaInfoType type;
+        LPCWSTR         pszLabel;
+    } s_info[] =
+    {
+        { mpShowTitle,       L"Show Title:" },
+        { mpShowAuthor,      L"Show Author:" },
+        { mpShowCopyright,   L"Show Copyright:" },
+        { mpClipTitle,       L"Clip Title:" },
+        { mpClipAuthor,      L"Clip Artist:" },
+        // mpClipDescription maps to IAMMediaContent internally. On CE 4.2 and
+        // later the "description" field carries the album (ID3 or ASF
+        // metadata), so call it what it usually is.
+        { mpClipDescription, L"Clip Album:" },
+        { mpClipCopyright,   L"Clip Copyright:" },
+    };
+    IMediaPlayer          * pMP      = g_pPlayerWindow->m_pMP;
+    IFilterGraph          * pFG      = NULL;
+    IAMSecureMediaContent * psmc     = NULL;
+    BSTR                    property = NULL;
+    BSTR                    bstrFile = NULL;
+    double                  duration = 0.0;
+    VARIANT_BOOL            fDurationValid = VARIANT_FALSE;
+    VARIANT_BOOL            fSecure  = VARIANT_FALSE;
+    long                    lWidth   = 0, lHeight = 0;
+    int                     i;
+
+    if (NULL == pMP)
+    {
+        return;
+    }
+
+    BeginList();
+
+    for (i = 0; i < (int)(sizeof (s_info) / sizeof (s_info[0])); i++)
+    {
+        property = NULL;
+        if (SUCCEEDED(pMP->GetMediaInfoString(s_info[i].type, &property)) && NULL != property)
+        {
+            AddRow(s_info[i].pszLabel, property);
+            SysFreeString(property);
+        }
+    }
+
+    // Filename (without the path)
+    if (SUCCEEDED(pMP->get_FileName(&bstrFile)) && NULL != bstrFile && L'\0' != *bstrFile)
+    {
+        TCHAR *slash = wcsrchr(bstrFile, L'\\');
+        AddRow(L"Filename:", slash ? slash + 1 : bstrFile);
+    }
+
+    // Duration
+    pMP->get_Duration(&duration);
+    pMP->get_IsDurationValid(&fDurationValid);
+    if (fDurationValid && duration > 0.0)
+    {
+        WCHAR durationText[16] = L"";
+        Time2String(duration, durationText, 16, FALSE, FALSE, L":", L".");
+        AddRow(L"Duration:", durationText);
+    }
+    else
+    {
+        duration = 0.0;
+    }
+
+    // Container, bitrate and streams
+    if (FAILED(pMP->get_ImageSourceWidth(&lWidth))
+        || FAILED(pMP->get_ImageSourceHeight(&lHeight)))
+    {
+        lWidth  = 0;
+        lHeight = 0;
+    }
+    g_pPlayerWindow->GetFilterGraph(&pFG);
+    AddMediaDetails(pFG, bstrFile, duration, lWidth, lHeight);
+
+    // Protected
+    g_pPlayerWindow->FindInterfaceOnGraph(IID_IAMSecureMediaContent, (void**)&psmc);
+    if (NULL != psmc)
+    {
+        psmc->get_IsSecure(&fSecure);
+    }
+    AddRow(L"Protected:", fSecure ? L"Yes" : L"No");
+
+    EndList();
 
     if (NULL != psmc)
     {
         psmc->Release();
-        psmc = NULL;
+    }
+    if (NULL != pFG)
+    {
+        pFG->Release();
+    }
+    if (NULL != bstrFile)
+    {
+        SysFreeString(bstrFile);
     }
 }
 
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPropertyDlg::UpdateAndRender()
+// Desc: Shows the properties of a file that is not open in the player (a
+//       playlist entry): builds a private filter graph for it.
+///////////////////////////////////////////////////////////////////////////////
 void CPropertyDlg::UpdateAndRender(TCHAR * szFilename)
 {
-    IGraphBuilder   * pGraphBuilder = NULL;
-    IAMMediaContent * pMediaContent = NULL;
-    IEnumFilters    * pEnum         = NULL;
-    IBaseFilter     * pFilter       = NULL;
-    IBasicAudio           * piba    = NULL;
-    IBasicVideo           * pibv    = NULL;
-    IAMNetShowExProps     * pnsep   = NULL;
-    IAMSecureMediaContent * psmc    = NULL;
-    IMediaSeeking         * pims    = NULL;
-    BSTR              property      = ::SysAllocString(L"");
-    int               itemNumber    = 0;
-    LVITEM            item;
-    HRESULT           hr            = S_OK;
+    IGraphBuilder         * pGraphBuilder = NULL;
+    IAMMediaContent       * pMediaContent = NULL;
+    IEnumFilters          * pEnum         = NULL;
+    IBaseFilter           * pFilter       = NULL;
+    IBasicVideo           * pibv          = NULL;
+    IAMSecureMediaContent * psmc          = NULL;
+    IMediaSeeking         * pims          = NULL;
+    BSTR                    property      = NULL;
+    VARIANT_BOOL            fSecure       = VARIANT_FALSE;
+    double                  dDuration     = 0.0;
+    long                    lWidth        = 0, lHeight = 0;
+    HRESULT                 hr            = S_OK;
+    HCURSOR                 hPrevCursor;
 
-    SIZE size;
-    LONG cx = 0;
-    HDC  hdc;
+    if (NULL == szFilename)
+    {
+        return;
+    }
 
-    hdc = ::GetDC(m_hListView);
-
-    item.mask      = LVIF_TEXT;
-    item.iSubItem  = 0;
-    item.state     = 0;
-    item.stateMask = 0;
-
-    ListView_DeleteAllItems(m_hListView);
+    BeginList();
 
     //
     // Render file
     //
-
-    HCURSOR hPrevCursor;
 
     // Display an hour glass while rendering the file
     hPrevCursor = SetCursor(LoadCursor(NULL, IDC_WAIT));
@@ -1045,480 +1369,130 @@ void CPropertyDlg::UpdateAndRender(TCHAR * szFilename)
         hr = pGraphBuilder->RenderFile(szFilename, NULL);
     }
 
-    //
-    // Get IAMMediaContent interface
-    //
-
     if (SUCCEEDED(hr))
     {
-         hr = pGraphBuilder->EnumFilters(&pEnum);
-    }
+        // The graph manager forwards these to the right filters
+        pGraphBuilder->QueryInterface(IID_IMediaSeeking, (void**)&pims);
+        pGraphBuilder->QueryInterface(IID_IBasicVideo,   (void**)&pibv);
 
-    if (NULL != pEnum)
-    {
-        hr = E_NOINTERFACE;
-
-        while ( ( NULL == pMediaContent
-                  || NULL == piba
-                  || NULL == pnsep
-                  || NULL == psmc )
-               && S_OK == pEnum->Next(1, &pFilter, NULL))
+        if (SUCCEEDED(pGraphBuilder->EnumFilters(&pEnum)) && NULL != pEnum)
         {
-            if (NULL == pMediaContent)
-                pFilter->QueryInterface(IID_IAMMediaContent,       (void**)&pMediaContent);
-            if (NULL == piba)
-                pFilter->QueryInterface(IID_IBasicAudio,           (void**)&piba);
-            if (NULL == pibv)
-                pFilter->QueryInterface(IID_IBasicVideo,           (void**)&pibv);
-            if (NULL == pnsep)
-                pFilter->QueryInterface(IID_IAMNetShowExProps,     (void**)&pnsep);
-            if (NULL == psmc)
-                pFilter->QueryInterface(IID_IAMSecureMediaContent, (void**)&psmc);
-            if (NULL == pims)
-                pFilter->QueryInterface(IID_IMediaSeeking,         (void**)&pims);
+            while ((NULL == pMediaContent || NULL == psmc)
+                   && S_OK == pEnum->Next(1, &pFilter, NULL))
+            {
+                if (NULL == pMediaContent)
+                    pFilter->QueryInterface(IID_IAMMediaContent,       (void**)&pMediaContent);
+                if (NULL == psmc)
+                    pFilter->QueryInterface(IID_IAMSecureMediaContent, (void**)&psmc);
 
-            pFilter->Release();
-            pFilter = NULL;
+                pFilter->Release();
+                pFilter = NULL;
+            }
+
+            pEnum->Release();
+            pEnum = NULL;
         }
-
-        pEnum->Release();
-        pEnum = NULL;
     }
 
     // Restore the old cursor
     SetCursor(hPrevCursor);
- 
+
     //
     // Display info
     //
 
-    // Clip Title
-    if (pMediaContent)
+    if (NULL != pMediaContent)
     {
-        pMediaContent->get_Title(&property);
+        property = NULL;
+        if (SUCCEEDED(pMediaContent->get_Title(&property)) && NULL != property)
+        {
+            AddRow(L"Clip Title:", property);
+            SysFreeString(property);
+        }
+
+        property = NULL;
+        if (SUCCEEDED(pMediaContent->get_AuthorName(&property)) && NULL != property)
+        {
+            AddRow(L"Clip Artist:", property);
+            SysFreeString(property);
+        }
+
+        property = NULL;
+        if (SUCCEEDED(pMediaContent->get_Description(&property)) && NULL != property)
+        {
+            AddRow(L"Clip Album:", property);
+            SysFreeString(property);
+        }
+
+        property = NULL;
+        if (SUCCEEDED(pMediaContent->get_Copyright(&property)) && NULL != property)
+        {
+            AddRow(L"Clip Copyright:", property);
+            SysFreeString(property);
+        }
     }
 
-    if (*property)
+    // Filename (without the path)
     {
-        item.iItem   = itemNumber;
-        item.pszText = L"Clip Title:";
-        if (ListView_InsertItem(m_hListView, &item) != -1)
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem   = itemNumber;
-        item.pszText = property;
-        if (ListView_InsertItem(m_hListView, &item) != -1)
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        SysFreeString(property);
-    }
- 
-    // Clip Author
-    if (pMediaContent)
-    {
-        property = (TCHAR *)L"";
-        pMediaContent->get_AuthorName(&property);
+        TCHAR *slash = wcsrchr(szFilename, L'\\');
+        AddRow(L"Filename:", slash ? slash + 1 : szFilename);
     }
 
-    if (*property)
-    {
-        item.iItem   = itemNumber;
-        item.pszText = L"Clip Artist:";
-        if (ListView_InsertItem(m_hListView, &item) != -1)
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem   = itemNumber;
-        item.pszText = property;
-        if (ListView_InsertItem(m_hListView, &item) != -1)
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        SysFreeString(property);
-    }
-
-    // Clip Description
-    if (pMediaContent)
-    {
-        property = (TCHAR *)L"";
-        pMediaContent->get_Description(&property);
-    }
-
-    if (*property)
-    {
-        item.iItem   = itemNumber;
-        item.pszText = L"Clip Album:";
-
-        if (ListView_InsertItem(m_hListView, &item) != -1)
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem   = itemNumber;
-        item.pszText = property;
-        if (ListView_InsertItem(m_hListView, &item) != -1)
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        SysFreeString(property);
-    }
-
-    // Clip Copyright
-    if (pMediaContent)
-    {
-        property = (TCHAR *)L"";
-        pMediaContent->get_Copyright(&property);
-    }
-
-    if (*property)
-    {
-        item.iItem   = itemNumber;
-        item.pszText = L"Clip Copyright:";
-        if (ListView_InsertItem(m_hListView, &item) != -1)
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem   = itemNumber;
-        item.pszText = property;
-        if (ListView_InsertItem(m_hListView, &item) != -1)
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        SysFreeString(property);
-    }
-
-    // Filename
-    item.iItem   = itemNumber;
-    item.pszText = L"Filename:";
-    if (ListView_InsertItem(m_hListView, &item) != -1)
-        itemNumber++;
-
-    if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-        && size.cx > cx)
-        cx = size.cx;
-
-    TCHAR * slash = wcsrchr(szFilename, L'\\');
-    item.iItem   = itemNumber;
-    item.pszText = slash ? ++slash : szFilename;
-    if (ListView_InsertItem(m_hListView, &item) != -1)
-        itemNumber++;
-
-    if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-        && size.cx > cx)
-        cx = size.cx;
-
-    // duration
+    // Duration
     if (NULL != pims)
     {
-        double   dDuration  = 0.0;
         LONGLONG llDuration = 0;
 
-        pims->GetDuration(&llDuration);
-
-        if (llDuration)
+        if (SUCCEEDED(pims->GetDuration(&llDuration)) && llDuration > 0)
         {
-            WCHAR durationText[10] = L"";
+            WCHAR durationText[16] = L"";
 
             dDuration = llDuration / 1E7;
-
-            Time2String(dDuration, durationText, 10, FALSE, FALSE, L":", L".");
-
-            item.iItem = itemNumber;
-            item.pszText = L"Duration:";
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = durationText;
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
+            Time2String(dDuration, durationText, 16, FALSE, FALSE, L":", L".");
+            AddRow(L"Duration:", durationText);
         }
     }
 
-    // audio info
-    AUDIOINFO audioInfo;
-    memset(&audioInfo, 0, sizeof (AUDIOINFO));
-    if (SUCCEEDED(AudioInfo(&audioInfo, piba, pnsep, psmc)))
+    // Container, bitrate and streams
+    if (NULL == pibv
+        || FAILED(pibv->get_VideoWidth(&lWidth))
+        || FAILED(pibv->get_VideoHeight(&lHeight)))
     {
-        // codec description
-        if (audioInfo.bstrCodecDescription && *audioInfo.bstrCodecDescription)
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Audio Codec:";
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = audioInfo.bstrCodecDescription;
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            SysFreeString(audioInfo.bstrCodecDescription);
-        }
-
-        // audio bitrate
-        if (audioInfo.lpwcCodecBitrate && *audioInfo.lpwcCodecBitrate)
-        {
-            item.iItem = itemNumber;
-            item.pszText = L"Audio Bitrate:";
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = audioInfo.lpwcCodecBitrate;
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            delete [] audioInfo.lpwcCodecBitrate;
-        }
-
-        // What's the frequency, Kenneth?
-        WCHAR frequency[8];
-        if (audioInfo.wfmtWaveFormat.nSamplesPerSec)
-        {
-            StringCchPrintf( frequency, 8, L"%2.1fKHz", (float)(audioInfo.wfmtWaveFormat.nSamplesPerSec) / 1000.0);
-
-            item.iItem = itemNumber;
-            item.pszText = L"Audio Frequency:";
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = frequency;
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
-
-        // stero or mono sound?
-        WCHAR stereo[4];
-        if (audioInfo.wfmtWaveFormat.nChannels)
-        {
-            if(audioInfo.wfmtWaveFormat.nChannels > 1)
-                StringCchPrintf( stereo, 4, L"Yes");
-            else
-                StringCchPrintf( stereo, 4, L"No");
-
-            item.iItem = itemNumber;
-            item.pszText = L"Stereo:";
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-
-            item.iItem = itemNumber;
-            item.pszText = stereo;
-            if (-1 != ListView_InsertItem(m_hListView, &item))
-                itemNumber++;
-
-            if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-                && size.cx > cx)
-                cx = size.cx;
-        }
+        lWidth  = 0;
+        lHeight = 0;
     }
+    AddMediaDetails(pGraphBuilder, szFilename, dDuration, lWidth, lHeight);
 
-    // video info
-    BSTR videoCodec = NULL;
-    if (SUCCEEDED(VideoInfo(&videoCodec, pnsep)))
+    // Protected
+    if (NULL != psmc)
     {
-        item.iItem = itemNumber;
-        item.pszText = L"Video Codec:";
-        if (-1 != ListView_InsertItem(m_hListView, &item))
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem = itemNumber;
-        item.pszText = videoCodec;
-        if (-1 != ListView_InsertItem(m_hListView, &item))
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        SysFreeString(videoCodec);
+        psmc->get_IsSecure(&fSecure);
     }
+    AddRow(L"Protected:", fSecure ? L"Yes" : L"No");
 
-    // video resolution
-    long lWidth, lHeight;
-    WCHAR resolution[10] = L"";
-    if (NULL != pibv
-        && SUCCEEDED(pibv->get_VideoWidth(&lWidth))
-        && SUCCEEDED(pibv->get_VideoHeight(&lHeight))
-        && lWidth && lHeight)
-    {
-        StringCchPrintf( resolution, 10, L"%d x %d", lWidth, lHeight);
-
-        item.iItem = itemNumber;
-        item.pszText = L"Video Size:";
-        if (-1 != ListView_InsertItem(m_hListView, &item))
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-
-        item.iItem = itemNumber;
-        item.pszText = resolution;
-        if (-1 != ListView_InsertItem(m_hListView, &item))
-            itemNumber++;
-
-        if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-            && size.cx > cx)
-            cx = size.cx;
-    }
-
-    // protected
-    item.iItem = itemNumber;
-    item.pszText = L"Protected:";
-    if (-1 != ListView_InsertItem(m_hListView, &item))
-        itemNumber++;
-
-    if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-        && size.cx > cx)
-        cx = size.cx;
-
-    item.iItem = itemNumber;
-    item.pszText = audioInfo.bSecure ? L"Yes" : L"No";
-    if (-1 != ListView_InsertItem(m_hListView, &item))
-        itemNumber++;
-
-    if (GetTextExtentExPoint(hdc, item.pszText, _tcslen(item.pszText), 0, NULL, NULL, &size)
-        && size.cx > cx)
-        cx = size.cx;
-
-    if (hdc)
-    {
-        ::ReleaseDC(m_hListView, hdc);
-    }
-
-    // Clean up list view
-    RECT rc;
-    LONG width;
-
-    GetClientRect(m_hListView, &rc);
-
-    width = rc.right - rc.left;
-
-    if (ListView_GetCountPerPage(m_hListView) < ListView_GetItemCount(m_hListView))
-    {
-        width -= GetSystemMetrics(SM_CXVSCROLL);
-    }
-
-    if (cx < width)
-    {
-        cx = width;
-    }
-
-    ListView_SetColumnWidth(m_hListView, 0, cx);
-
-    SendMessage(m_hListView, WM_SETREDRAW, TRUE, 0);
-
-    InvalidateRect(m_hListView, NULL, TRUE);
+    EndList();
 
     // Release filter interfaces
     if (NULL != pMediaContent)
     {
         pMediaContent->Release();
-        pMediaContent = NULL;
     }
-
-    if (NULL != piba)
-    {
-        piba->Release();
-        piba = NULL;
-    }
-
     if (NULL != pibv)
     {
         pibv->Release();
-        pibv = NULL;
     }
-
-    if (NULL != pnsep)
-    {
-        pnsep->Release();
-        pnsep = NULL;
-    }
-
     if (NULL != psmc)
     {
         psmc->Release();
-        psmc = NULL;
     }
-
     if (NULL != pims)
     {
         pims->Release();
-        pims = NULL;
     }
 
     // Release IGraphBuilder
     if (NULL != pGraphBuilder)
     {
-         pGraphBuilder->Release();
-         pGraphBuilder = NULL;
+        pGraphBuilder->Release();
     }
-    ::SysFreeString( property );
 }

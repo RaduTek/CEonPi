@@ -35,15 +35,6 @@
 
 BOOL CALLBACK PropertyDialogProc(HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
-typedef struct _AudioInfo
-{
-    WAVEFORMATEX wfmtWaveFormat;
-    BSTR         bstrCodecDescription;
-    LPWSTR       lpwcCodecBitrate;
-    BOOL         bStereo;   
-    VARIANT_BOOL bSecure;
-} AUDIOINFO, LPAUDIOINFO;
-
 class CPropertyDlg
 {
  public:
@@ -59,16 +50,20 @@ class CPropertyDlg
     BOOL HandleNotifyMsg( HWND hWndDlg, UINT uMsg, WPARAM wParam, LPARAM lParam );
 
  private:
-    HRESULT AudioInfo( LPAUDIOINFO           * audioInfo,
-                       IBasicAudio           * piba,
-                       IAMNetShowExProps     * pnsep,
-                       IAMSecureMediaContent * psmc );
-    HRESULT VideoInfo( BSTR              * videoInfo,
-                       IAMNetShowExProps * psnep );
+    void BeginList();
+    void AddLine(LPCWSTR pszText);
+    void AddRow(LPCWSTR pszLabel, LPCWSTR pszValue);
+    void EndList();
+    void AddMediaDetails(IFilterGraph *pFG, LPCWSTR pszFile, double dDuration,
+                         LONG lWidth, LONG lHeight);
+
     HWND   m_hWnd;
     HWND   m_hWndParent;
     HWND   m_hListView;
     HFONT  m_hFont;
+    HDC    m_hdc;       // list view DC while the list is being filled
+    int    m_iItem;     // next list view item
+    LONG   m_cx;        // widest text so far
 };
 
 #endif /* _PROPERTYDLG_H_ */
