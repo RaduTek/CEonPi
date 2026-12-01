@@ -320,7 +320,6 @@ void CVcVideoWindow::EnsureCursorTimer(HWND hwnd)
         m_dwCursorMoveMs = GetTickCount();
         if (SetTimer(hwnd, TIMER_CURSOR_HIDE, TIMER_CURSOR_MS, NULL) != 0) {
             m_fCursorTimer = TRUE;
-            DsLog("vcvrend: cursor timer on");
         }
     }
 }
@@ -534,10 +533,8 @@ LRESULT CVcVideoWindow::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LP
                 (GetTickCount() - m_dwCursorMoveMs) >= CURSOR_HIDE_TIMEOUT_MS) {
                 EnsureBlankCursor();
                 if (m_hBlankCursor != NULL) {
-                    HCURSOR hPrev;
                     m_fAutoHideCursor = TRUE;
-                    hPrev = SetCursor(m_hBlankCursor);
-                    DsLog("vcvrend: cursor hide (blank=%p prev=%p)", m_hBlankCursor, hPrev);
+                    SetCursor(m_hBlankCursor);
                 }
             }
             return 0;
