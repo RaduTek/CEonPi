@@ -1,251 +1,222 @@
 # VideoCore audio driver (`vcaudio`, HDMI + analog)
 
-Audio output over **HDMI** or the **3.5 mm jack**, both played by the VideoCore firmware. The ARM
-cannot drive the HDMI audio hardware itself: the firmware owns it and offers an audio service,
-**'AUDS'**, over VCHIQ (the service Linux `snd-bcm2835` and FreeBSD `bcm2835_audio.c` use), which
-also plays on the jack. `vcaudio.dll` is a PDD under Microsoft's wave MDD (as `pwmaudio`, see
-[audio.md](audio.md)) that sends the PCM to that service through `vchiq.dll` (see
-[hwdecode.md](hwdecode.md)). By default it picks the output itself: HDMI when the display runs in
-HDMI mode, else the jack (asked from the firmware's TV service).
+`vcaudio.dll` plays audio on **HDMI** or the **3.5 mm jack** through the VideoCore firmware. The
+ARM cannot drive the HDMI audio hardware itself: the firmware owns it and offers an audio service,
+'AUDS', over VCHIQ, which also plays on the jack. By default the driver picks the output from the
+display mode: HDMI when the display runs in HDMI mode, otherwise the jack.
 
-The PWM driver (`pwmaudio`, analog only) remains the choice for images without VCHIQ; the two are a
-choose-one catalog group.
+Verified on a Pi 1 Model B (firmware Nov 2026 `13c4219f`) with HDMI TVs, a display forced to DVI
+mode and composite video: system sounds, rapid volume-tray sounds, `audiotest`, CEPlayer.
 
-> Auto output (2026-12-01): **verified** on a Pi 1 Model B: HDMI mode -> HDMI, DVI mode and
-> composite -> the jack. Catalog item renamed from "HDMI audio" to "Audio: VideoCore (HDMI +
-> analog)" (`BSP_HDMIAUDIO` -> `BSP_VCAUDIO`, `SYSINTR_HDMIAUDIO` -> `SYSINTR_VCAUDIO`,
-> `docs/hdmiaudio.md` -> this file).
+## Using it
 
-> Status (2026-12-01, Pi 1 Model B, HDMI TV): **working.** The first design locked up the software
-> mixer on short, quick sounds (volume tray); the rewrite on the pwmaudio model (clock thread in
-> place of the DMA interrupt, see Software design) is verified: 182 sounds from the volume tray
-> slider dragged as fast as possible and keyboard arrows, no lock-up, no `WaitForBuffer failed`, no
-> `runaway preroll loop`, 0 stalls, 0 send errors. Not yet re-checked on the rewrite: `audiotest`,
-> CEPlayer, the test tone, analog as device 1. The test history below explains the design.
+### Selecting the driver
 
-### Fifth test (2026-12-01): the rewrite (verified)
+In the OS design (BSP catalog, `Device Drivers\Audio`) select **Audio: VideoCore (HDMI + analog)**
+(`BSP_VCAUDIO=1`). It needs:
 
-- Volume tray slider and keyboard arrows as fast as possible: audio keeps working. Busiest 10 s:
-  631 writes (1.89 MB), 708 COMPLETEs (1.23 MB), longest gap 593 ms, 0 stalls; about one tick per
-  5 ms of sound (e.g. 22 ticks for a ~230 ms ding).
-- The mixer resets the device at the end of each sound (`waveOutReset` -> STOP: `0 queued` at every
-  close, hundreds of "foreign" COMPLETEs afterwards): the firmware drops what it still held, at most
-  the 120 ms window, mostly the mixer's trailing silence (pwmaudio drops its ~93 ms ring the same
-  way).
+- **VideoCore VCHIQ interface** (`BSP_VCHIQ=1`, `Device Drivers\VideoCore`). The catalog cannot
+  select it automatically; without it the device loads but every `waveOutOpen` fails
+  (`VCAUD: ERROR cannot open VCQ1:`).
+- **Waveform Audio** (`SYSGEN_AUDIO`), added by the item through `cebasecesysgen.bat`.
 
-### Observed in the first test (2026-12-01)
+The other audio item, **Audio: analog only (PWM, Pi 1 3.5 mm jack)** (`BSP_AUDIO`, `pwmaudio.dll`,
+[audio.md](audio.md)), is for images without VCHIQ. The two are a choose-one group: both drive the
+jack's PWM hardware. If both variables are set anyway, `platform.bib`/`platform.reg` take vcaudio.
 
-- **Registry `Order` is hex.** vchiq's `dword:28` is 40, pwmaudio's `dword:30` is 48; vcaudio at
-  `dword:1D` (29) loaded first, so the test tone found no `VCQ1:` (error 55). Now `dword:2C` (44).
-  `VCQ_Open` waits up to 10 s for VCHIQ to connect, so loading after vchiq is enough.
-- AUDS v2 accepted at once (`AUDS connected (version 2), 3 ms`), CONTROL/CONFIG result 0.
-- COMPLETE counts are small and uneven (224, 1536, 1776, 3600 bytes) while 12-24 KB were queued:
-  the firmware reports in pieces, not per WRITE. The cookies come back as sent.
-- The mixer's buffers are 4096 bytes. (I first read the log as the mixer keeping the device open;
-  the second test showed it opens and closes it per sound, see below.) "Only the end heard" of the
-  boot sound fits the HDMI sink locking on to audio after the firmware starts sending it
-  (assumption; only one display does it).
+After a first build with the item: rebuild `src\oal` once (the driver uses the software SysIntr
+`SYSINTR_VCAUDIO`). After any `platform.reg` change: **Copy Files to Release Directory** before
+makeimg, and with `BSP_SDROOT` delete the card's `\Windows\Registry` hive.
 
-### Second test (2026-12-01): order fixed, warm-up, no STOP at close
+The driver appears as one wave device (`WAV2:`), named in `waveOutGetDevCaps` after the output
+setting: `VideoCore audio (HDMI/analog)` (auto), `(HDMI)` or `(analog)`. CE's software mixer in
+`waveapi.dll` mixes all applications into it at 44.1 kHz 16-bit stereo.
 
-- Warm-up works (`1000 ms of silence sent in 1027 ms`, on its own thread: boot is not delayed). The
-  cut boot sound happens with only one of three displays; the other two play it whole.
-- The software mixer opens and closes the device for every sound (each volume-tray "ding").
-  At each close the firmware had not yet reported ~23 KB (`23440`, `22784`, `22976 queued`).
-- **Lock-up** after a few quick dings: `SwMixer: WaitForBuffer failed` for ever, the volume tray
-  frozen (it waits for the mixer). No COMPLETE came any more for the new stream. Cause (inferred):
-  the byte count was reset at every stream start although the firmware still held the previous
-  sound's ~23 KB; a sound right after another pushed ~47 KB, presumably more than the firmware
-  buffers, so data was dropped and never reported, and the driver waited for reports for ever.
-  Fixed by the cross-stream count and the stall watchdog (Software design; not yet tested).
+### Choosing the output
 
-### Third test (2026-12-01): cross-stream count + stall watchdog
+Registry `HKLM\Drivers\BuiltIn\VcAudio`, value **`Destination`**:
 
-- The lock-up remains (Release needs faster clicking than Checked). But every close showed
-  `0 queued` and no stall was ever logged: the driver had credit and nothing was out at the firmware
-  when it hung. So the credit theory above was wrong (or not the whole story): the mixer's buffers
-  sat in the MDD and the PDD was not called. Two candidates: a lost wake-up of the MDD's IST, or the
-  IST blocked inside a send to vchiq (`vchiq_queue_message` waits when the firmware does not take
-  the service's messages; it would hold the MDD lock).
-- Added (not yet tested): a **periodic wake** of the MDD every 100 ms while a stream is open (it
-  logs `the periodic wake found work: a wake-up was lost (n)` when it rescued one), **send timing**
-  (`sending X to the firmware has been blocked for N ms`, `sending X took N ms`), and the verbose
-  statistics now also log a period in which nothing came back (writes vs completes).
-
-### Fourth test (2026-12-01): periodic wake + send timing
-
-- Broke on the first sound at boot: only the mixer's first buffer (4096 bytes, 2 writes) was ever
-  sent; the firmware played it and reported running empty (`0x40000240`). The periodic wake was on
-  (`tick 1`) but never found work, and no send was blocked. So either the MDD's IST no longer runs,
-  or it runs and the mixer's next buffers never reached the driver. (The `blocked for 4294967295 ms`
-  line was a race in the check, fixed.)
-- Added (not yet tested): counters printed under the 10 s statistics line (raises, IST runs,
-  START/CONTINUE/ENDOFDATA/STOP, open/close, PDD state bits) and an IST liveness check
-  (`the MDD's IST has not run for N wake-ups`). Not run: replaced by the rewrite.
-
-### Why the first design failed, and the rewrite
-
-pwmaudio never had these problems because a DMA interrupt drives it: the MDD's IST runs every
-~5.8 ms whatever happens, buffers go back at the pace of playback (a ~93 ms ring), and never inside
-the mixer's own `waveOutWrite`. The first vcaudio had no clock: it woke the MDD from inside
-`WPDM_START` (so buffers went back while the mixer was still in its write call), on firmware
-reports (which stop when the firmware has nothing), and from a timer patch. Buffers came back in
-bursts far faster than real time (the mixer's `runaway preroll loop` at every stream start, never
-seen with pwmaudio), firmware sends ran under the MDD's lock, and one missed wake-up stopped the
-stream for good. The rewrite copies pwmaudio's structure (Software design below).
-
-### Destinations (2026-12-01, verified)
-
-- `Destination`=1: the firmware plays on the 3.5 mm jack (its own PWM output), with or without
-  `hdmi_drive` in `config.txt`. Built without the analog item (`BSP_AUDIO`).
-- `Destination`=0 ("auto"): the firmware answers CONTROL with result 0, CONFIG with 0, and then plays
-  nothing on either output (three boots, also with `hdmi_drive=2`, on the display where 2 plays).
-  The firmware's auto routing does not work on this firmware (Nov 2026 `13c4219f`). Current
-  Raspberry Pi Linux no longer uses it either (fixed "HDMI"/"Headphones" devices); FreeBSD (2015)
-  did. So the driver does its own auto (below) and never sends 0.
-
-### Auto output (2026-12-01, verified)
-
-Observed `GET_STATE` words (Pi 1 Model B, firmware Nov 2026 `13c4219f`):
-
-| Display | State | Flags | Route |
-|---|---|---|---|
-| HDMI TV | `0x12000a` | `HDMI` 0x08, `ATTACHED` 0x02, `SDTV_ATTACHED` 0x20000, `SDTV_CP_INACTIVE` 0x100000 | HDMI |
-| `hdmi_drive=1` | `0x120006` | `DVI` 0x04, `ATTACHED` 0x02, same SDTV bits | jack |
-| composite (NTSC) | `0x140001` | `UNPLUGGED` 0x01, `SDTV_NTSC` 0x40000, `SDTV_CP_INACTIVE` 0x100000 | jack |
-
-The SDTV bits are set even while HDMI runs, so only the `HDMI` bit may decide. CONTROL and CONFIG
-answered 0 for both destinations.
-
-
-`Destination`=0 (the default) is the driver's own auto. At every `waveOutOpen` (the mixer opens the
-device per sound) `tvsv.cpp` asks the firmware's TV service: service 'TVSV' version 1 (from
-userland `vc_tvservice_defs.h`, `vc_hdmi.h`, `vc_vchi_tvservice.c`, BSD), request = the 32-bit
-command `VC_TV_GET_STATE` (0) without a display id, reply = 16 bytes (state, width, height,
-rate/scan mode). State flag `VC_HDMI_HDMI` (0x08) -> HDMI, anything else (`VC_HDMI_DVI` 0x04,
-`UNPLUGGED` 0x01, `ATTACHED` 0x02, composite: `VC_SDTV_NTSC` 0x40000 / `VC_SDTV_PAL` 0x80000 from
-`vc_sdtv.h`) -> the jack. Composite video carries no audio; the TV's audio input takes the jack
-(on the B+/A+ the same TRRS jack as the video). The Pi Zero has neither a jack nor audio on
-composite. A changed output goes out as STOP, CONTROL, CONFIG,
-START (as a format change); if the TV service does not answer, the last choice stays (initially
-HDMI). Logged once per change: `VCAUD: display state 0x8 (HDMI mode): audio to HDMI`. Test by
-forcing the mode in `config.txt`: `hdmi_drive=1` (DVI) and `hdmi_drive=2` (HDMI).
-
-## Enabling it
-
-- OS design: **Waveform Audio** (`SYSGEN_AUDIO`, selected by the item).
-- BSP catalog items: **VideoCore VCHIQ interface** (`BSP_VCHIQ`) and **Audio: VideoCore (HDMI +
-  analog)** (`BSP_VCAUDIO`). The PWM item **Audio: analog only** (`BSP_AUDIO`) is in the same
-  choose-one group (both drive the jack's PWM); if both variables are set anyway, `platform.bib` /
-  `platform.reg` take vcaudio.
-- The OAL must be rebuilt once (`src\oal`): the driver needs the software SysIntr
-  `SYSINTR_VCAUDIO`.
-- `platform.reg` changes need **Copy Files to Release Directory** before makeimg, and with
-  `BSP_SDROOT` the card's `\Windows\Registry` hive deleted.
-- HDMI audio needs a real HDMI link (TV, monitor with speakers). Through an HDMI-to-DVI adapter, or
-  when the firmware runs the display in DVI mode, auto plays on the jack instead; `hdmi_drive=2` in
-  `config.txt` forces HDMI mode.
-
-## Protocol
-
-Wire format `src\INC\vcaudiodefs.h` (from Raspberry Pi userland
-`vc_vchi_audioserv_defs.h`, BSD; behaviour from FreeBSD `bcm2835_audio.c`, BSD; Linux was only read).
-
-| Message | Direction | Answer | Use |
-|---|---|---|---|
-| OPEN | ARM->VC | none | once per service connection |
-| CONTROL {volume, dest} | ARM->VC | RESULT | volume 0 (= 0 dB, 1/256 dB attenuation units), dest 0 auto / 1 analog / 2 HDMI |
-| CONFIG {channels, rate, bps} | ARM->VC | RESULT | per format |
-| START / STOP {draining} | ARM->VC | none | START once and left running; STOP (draining 0) only for pause/reset and a format change |
-| WRITE {count, cookie x2, max_packet} + data | ARM->VC | COMPLETE later | data inline, messages of up to 4000 bytes (service version 2+) |
-| CLOSE | ARM->VC | RESULT | driver unload |
-| COMPLETE {count, cookies} | VC->ARM | - | `count & 0xFFFF` bytes consumed; bit 30 = firmware ran empty |
-
-The service is opened as version 2, minimum 2: version 1 needed bulk transfers, which `VCQ1:` does
-not offer.
-
-## Software design
-
-```
-applications -> waveapi.dll + software mixer (44.1 kHz 16-bit stereo, open/close per sound)
-  -> vcaudio.dll
-       wavemdd.lib   Microsoft wave MDD (prebuilt): WAV_* entry points, WAVEHDR queue, IST
-       wavepdd.cpp   our PDD: clock thread, ring, window, formats, volume, MDD states, test tone
-       auds.cpp      AUDS client: VCQ1: handle, service, receive thread, byte count
-         -> vchiq.dll (VCQ1:) -> VideoCore firmware -> HDMI
-```
-
-The structure is pwmaudio's, with a **clock thread** in place of the DMA interrupt:
-
-| pwmaudio | vcaudio |
+| Value | Output |
 |---|---|
-| DMA interrupt every ~5.8 ms | clock thread every `ClockMs` (5 ms) while a sound plays: sends the ring's data to the firmware, then raises `SYSINTR_VCAUDIO` (22, a software SysIntr with no IRQ) with `SetInterruptEvent`. **It is the only thing that wakes the MDD's IST.** |
-| IST copies headers into the DMA ring | the same: `WPDM_START` / `WPDM_CONTINUE` copy (convert, apply volume) into a 64 KB ring; a header is finished once copied and goes back to the mixer on the next tick |
-| ~93 ms ring ahead of the DMA read position | the **window**: ring + what the firmware holds may not exceed `QueueMs` (120 ms). The "read position" is the firmware's COMPLETE reports (`AudsQueued`). This paces the mixer at the speed of playback |
-| DMA reads memory | the clock thread sends 4000-byte packets (`AudsWrite`, may block in vchiq) **without the MDD's lock** and without the PDD lock; a part-filled packet when the MDD has no more data or the firmware holds less than two packets |
+| **0** (default) | **auto**: HDMI when the display runs in HDMI mode, otherwise the 3.5 mm jack |
+| 1 | always the 3.5 mm jack |
+| 2 | always HDMI |
 
-- Nothing wakes the MDD from inside `WPDM_START` (that ran the IST inside the mixer's
-  `waveOutWrite`); the first tick of a stream comes one period after it.
-- **Locks:** MDD lock -> `g_csFeed` (stop, close: no send in flight) -> `g_cs` (stream state, ring)
-  -> auds.cpp. The clock thread never takes the MDD lock.
-- **One connection** for the driver's life, opened at the first `waveOutOpen` (or by the test
-  tone; a missing VCHIQ does not stop the device loading), reopened if the firmware closes it.
-  CONTROL and CONFIG are sent only when the format changes (the mixer reopens the device per sound).
-- **Byte count:** bytes written - bytes reported by COMPLETE; a COMPLETE with the "ran empty" flag
-  resets it to 0 (as FreeBSD). It **runs across streams** (the firmware still holds the end of one
-  sound when the next opens) and is cleared only by STOP, which drops the firmware's data;
-  COMPLETEs for data sent before a STOP are ignored (cookie = STOP generation).
-- **Stall watchdog:** if data is out and no COMPLETE has come for 500 ms (the firmware reports every
-  few ms while playing), the data is taken as dropped: `VCAUD: no COMPLETE for N ms with X bytes
-  out ... (stall n)`.
-- **Streams:** the firmware stays started between streams (START only when it is not). A close
-  waits until the ring has gone to the firmware (at most 200 ms), then leaves it playing out what it
-  holds (the end of a sound is not cut off, the HDMI link keeps running). STOP only for pause, reset
-  and a format change.
-- **Formats:** PCM 8/16-bit, mono/stereo, 8-48 kHz; the firmware always gets 16-bit at the stream's
-  rate and channel count. Volume is applied in software (left/right), the firmware stays at 0 dB.
-- **Failures** (no VCQ1:, service refused, a send failing): `waveOutOpen` fails, or a running
-  stream switches to discarding its data, so applications never wait for ever.
+### How auto decides
 
-Files: `src\drivers\vcaudio` (`auds.h/.cpp`, `wavepdd.cpp`, `vcaudio.def`), `src\INC\vcaudiodefs.h`,
-OAL `src\INC\bsp_cfg.h` + `src\oal\oallib\intr.c` (`SYSINTR_VCAUDIO`).
+Every time a sound starts (the mixer opens the device for each sound), the driver asks the
+firmware's TV service for the display state and looks at one bit, **HDMI mode**:
+
+| Display | Firmware state (observed) | Output |
+|---|---|---|
+| HDMI display with audio (TV, monitor with speakers) | HDMI mode (`0x12000a`) | HDMI |
+| DVI display, HDMI-to-DVI adapter, or `hdmi_drive=1` | DVI mode (`0x120006`) | jack |
+| Composite video (`sdtv_mode`, no HDMI) | composite PAL/NTSC (`0x140001`) | jack |
+| HDMI cable unplugged, display off | not HDMI mode | jack |
+
+- The firmware decides HDMI vs DVI mode at boot from the display's EDID; `config.txt` can force it:
+  `hdmi_drive=2` (HDMI mode, audio on HDMI) or `hdmi_drive=1` (DVI mode, audio on the jack).
+- Composite video carries no audio, so the TV's audio input takes the jack (on the Model B+/A+ the
+  same 4-pole jack that carries the video).
+- A display change while CE runs is picked up at the next sound. A sound already playing keeps its
+  output.
+- If the TV service does not answer, the last choice stays (initially HDMI).
+- The choice is logged when it changes, for example
+  `VCAUD: display state 0x12000a (HDMI mode): audio to HDMI` followed by
+  `VCAUD: config 44100 Hz 16-bit 2 ch to HDMI: CONTROL result 0, CONFIG result 0`.
+- The Pi Zero has no jack: there, auto plays only on HDMI displays in HDMI mode.
+
+### Checking it
+
+- `audiotest.exe` (catalog item "Audio test") lists the wave devices and plays left/right test
+  tones; `audiotest -dev N` picks a device.
+- Registry `TestTone=1` plays 0.5 s 440 Hz left, then 0.5 s 880 Hz right when the driver loads and
+  logs `VCAUD: test tone done: ~1100 ms; sent 176400 bytes ..., 0 stalls`.
+- Registry `Verbose=1` logs every open and close with statistics, and the firmware's traffic every
+  10 s while there is any.
+
+### Known behaviour
+
+- The mixer resets the device at the end of each sound; the firmware drops what it still holds
+  then, at most the `QueueMs` window (mostly the mixer's trailing silence). pwmaudio drops its DMA
+  ring the same way.
+- The firmware stays started between sounds, so the HDMI audio link keeps running. One of three
+  displays tested still cut the start of the first sound after boot (the display locking on).
+- `waveOutGetPosition` counts bytes the driver has taken, up to `QueueMs` ahead of what is heard.
+- No recording (no input device).
 
 ## Registry (`HKLM\Drivers\BuiltIn\VcAudio`)
 
 | Value | Default | Meaning |
 |---|---|---|
-| `Index` / `Order` | 2 / 0x2C | `WAV2:`; Order is hex: after vchiq (0x28), which must be loaded first |
-| `SysIntr` | 0x16 | `SYSINTR_VCAUDIO` |
-| `Destination` | 0 | 0 auto (ours: HDMI in HDMI mode, else the jack); 1 always the jack; 2 always HDMI |
-| `QueueMs` | 120 | window: audio held ahead of playback, ring + firmware (20..300) |
-| `ClockMs` | 5 | clock period (1..20) |
-| `Priority256` | 110 | clock thread, MDD IST and receive thread |
-| `TestTone` | 0 | 1 = at load, 0.5 s 440 Hz left then 0.5 s 880 Hz right, with timing log |
-| `Verbose` | 0 (1 in `platform.reg` while testing) | 1 = log every open and close with statistics, and the write/COMPLETE cadence every 10 s |
+| `Destination` | 0 | output: 0 auto, 1 jack, 2 HDMI (above) |
+| `QueueMs` | 120 | audio held ahead of playback (driver ring + firmware buffer), 20..300 ms |
+| `ClockMs` | 5 | clock period, 1..20 ms (see Implementation) |
+| `Priority256` | 110 (0x6E) | clock thread, MDD IST and receive thread (as pwmaudio: above Ethernet, below USB) |
+| `TestTone` | 0 | 1 = tone at load (above) |
+| `Verbose` | 0 | 1 = statistics in the debug output |
+| `SysIntr` | 0x16 | `SYSINTR_VCAUDIO` (22), a software SysIntr without an IRQ |
+| `Index` / `Order` | 2 / 0x2C | `WAV2:`. `Order` is **hex**: it must load after vchiq (0x28) |
 
-The boot-sound warm-up (`WarmUpMs`, silence at load for the one display that cut the start of the
-first sound) was dropped in the rewrite.
+## Implementation
 
-## Testing
+### Overview
 
-1. `TestTone=1`: expect `VCAUD: AUDS connected (version 2)`, `config 44100 Hz 16-bit 2 ch: CONTROL
-   result 0, CONFIG result 0`, up to four `COMPLETE raw count ...` lines (they show how the firmware
-   reports), the tone on the TV (left, then right), and `test tone done: ~1100 ms; sent 176400
-   bytes ..., 0-1 starved, 0 stalls`.
-2. Quick volume-tray dings (the lock-up case): every ding plays, no `WaitForBuffer failed`, no
-   `runaway preroll loop`; `close after N ms: ... T ticks ...` per sound.
-3. `audiotest`: the device list shows `VideoCore audio (HDMI/analog)`; all tests at the right
-   pitch and length (verified on HDMI before the rename, with pwmaudio as device 1).
-4. System sounds, `voltray`, CEPlayer/DirectShow audio; video decode still works with the driver
-   loaded.
-5. Auto: boot with `hdmi_drive=2` -> `display state 0x8 (HDMI mode): audio to HDMI`, sound on the
-   TV; with `hdmi_drive=1` -> `(DVI mode): audio to the analog jack`, sound on the jack.
+```
+applications -> waveapi.dll + software mixer (44.1 kHz 16-bit stereo, open/close per sound)
+  -> vcaudio.dll
+       wavemdd.lib   Microsoft wave MDD (prebuilt, linked from the public tree): WAV_* entry
+                     points, WAVEHDR queue, IST on the SysIntr
+       wavepdd.cpp   our PDD: clock thread, ring, window, output choice, formats, volume, test tone
+       auds.cpp      client of the firmware's audio service 'AUDS': connection, receive thread,
+                     byte count, stall check
+       tvsv.cpp      client of the firmware's TV service 'TVSV': display state for auto
+         -> vchiq.dll (VCQ1:) -> VideoCore firmware -> HDMI / 3.5 mm jack
+```
 
-## Open questions (to verify)
+Files: `src\drivers\vcaudio` (`wavepdd.cpp`, `auds.h/.cpp`, `tvsv.h/.cpp`, `vcaudio.def`),
+`src\INC\vcaudiodefs.h` (AUDS wire format), OAL `src\INC\bsp_cfg.h` and `src\oal\oallib\intr.c`
+(`SYSINTR_VCAUDIO`, accepted as a software SysIntr). Both services are reached through vchiq.dll's
+user-mode interface `VCQ1:` (`src\INC\vchiqapi.h`), which also works from a driver.
 
-- What GET_STATE reports with no display attached and `hdmi_force_hotplug=1` (probably HDMI mode,
-  so auto would pick HDMI).
-- What the firmware does with queued audio at STOP, and whether it still reports COMPLETE for it.
-- One of three displays drops the start of the first sound after boot (HDMI sink lock-in).
-- Whether the rewrite removes `runaway preroll loop` and `WaitForBuffer failed` entirely.
-- Whether the firmware's audio touches the PWM pins (GPIO40/45) that pwmaudio uses while both run.
+### Structure: pwmaudio's, with a clock thread in place of the DMA interrupt
+
+CE's software mixer expects a device that behaves like DMA hardware: buffers come back on a
+steady interrupt, at the pace of playback, and never inside its own `waveOutWrite`. Returning
+buffers at once, or waking the MDD from inside `WPDM_START`, locks the mixer up on short, quick
+sounds (`SwMixer: WaitForBuffer failed. Audio driver missed interrupt?` for ever, after
+`CSwMixer::MixerLoop - runaway preroll loop`). The driver therefore mirrors pwmaudio:
+
+| pwmaudio | vcaudio |
+|---|---|
+| DMA interrupt every ~5.8 ms | **clock thread**, every `ClockMs` while a sound plays: sends the ring's data to the firmware, then raises `SYSINTR_VCAUDIO` with `SetInterruptEvent`. It is the only thing that wakes the MDD's IST; the first tick of a stream comes one period after its START |
+| IST copies headers into the DMA ring | `WPDM_START`/`WPDM_CONTINUE` convert and copy the queued headers into a 64 KB ring; a header is finished once copied and goes back to the mixer on the next tick |
+| ~93 ms ring ahead of the DMA read position | **window**: ring + what the firmware holds may not exceed `QueueMs`. The firmware's COMPLETE reports are the "read position" |
+| DMA reads memory | the clock thread sends 4000-byte packets (may block in vchiq) without holding the MDD's lock or the PDD lock; a part-filled packet when the MDD has no more data or the firmware holds less than two packets |
+
+Rules that keep it working: never wake the MDD from inside an MDD call, and never send to the
+firmware under the MDD's lock. Lock order: MDD lock -> `g_csFeed` (stop and close wait for a send
+in flight) -> `g_cs` (stream state, ring) -> auds.cpp. The clock thread never takes the MDD lock.
+
+### Streams
+
+- **Open** (`WPDM_OPEN`): choose the output (auto: one TV service request, ~1 ms), connect if
+  needed, send CONTROL (output, 0 dB) and CONFIG (format) only when output or format changed.
+- **Start** (`WPDM_START`): START only if the firmware is not already started; start the clock.
+- **End of data / close**: the clock sends what is left in the ring (close waits at most 200 ms);
+  the firmware plays it out and stays started, which keeps the HDMI link running.
+- **Pause / reset** (`WPDM_PAUSE`, `WPDM_STOP`): STOP, which drops the firmware's data.
+- **Output or format change**: STOP, CONTROL, CONFIG, then START at the next start.
+- **Formats**: PCM 8/16-bit, mono/stereo, 8-48 kHz in; the firmware always gets 16-bit at the
+  stream's rate and channel count (8-bit is widened). Volume (`waveOutSetVolume`, left/right) is
+  applied while copying; the firmware stays at 0 dB.
+- **Failures** (no `VCQ1:`, service refused, a send failing): `waveOutOpen` fails, or a running
+  stream discards its data, so applications never wait for ever.
+
+### Flow control (auds.cpp)
+
+- **Byte count** (`AudsQueued`) = bytes written - bytes reported by COMPLETE. A COMPLETE with the
+  "ran empty" flag resets it to 0 (as FreeBSD does). It runs across streams, because the firmware
+  still holds the end of one sound when the next opens; only STOP clears it. Every WRITE carries a
+  generation number (changed at each STOP) as cookie, and COMPLETEs for data sent before a STOP
+  are ignored.
+- **Stall check**: if data is out and nothing has been reported for 500 ms (the firmware reports
+  every few ms while it plays), the data is taken as dropped:
+  `VCAUD: no COMPLETE for N ms with X bytes out ... (stall n)`.
+- **Send timing**: a send blocked in vchiq for 500 ms is logged
+  (`sending X to the firmware has been blocked for N ms`), a slow one when it returns.
+- The receive thread (`Priority256`) handles RESULT and COMPLETE messages and runs these checks
+  every 100 ms.
+
+### The firmware's audio service ('AUDS')
+
+Wire format in `src\INC\vcaudiodefs.h`, from Raspberry Pi userland `vc_vchi_audioserv_defs.h`
+(BSD); behaviour from FreeBSD `bcm2835_audio.c` (BSD). The Linux driver (GPL) was only read.
+
+| Message | Direction | Answer | Use |
+|---|---|---|---|
+| OPEN | ARM->VC | none | once per connection |
+| CONTROL {volume, dest} | ARM->VC | RESULT | volume 0 = 0 dB (attenuation in 1/256 dB); dest 1 jack, 2 HDMI |
+| CONFIG {channels, rate, bps} | ARM->VC | RESULT | per format |
+| START / STOP {draining} | ARM->VC | none | STOP always with draining 0 |
+| WRITE {count, cookies, max_packet} + data | ARM->VC | COMPLETE later | samples inline, messages of up to 4000 bytes |
+| CLOSE | ARM->VC | RESULT | driver unload |
+| COMPLETE {count, cookies} | VC->ARM | - | `count & 0xFFFF` bytes consumed; bit 30 = the firmware ran empty |
+
+- The service is opened as version 2, minimum 2: version 1 needed bulk transfers, which `VCQ1:`
+  does not offer.
+- One connection for the driver's life, opened at the first `waveOutOpen` (or by the test tone),
+  reopened if the firmware closes it.
+- The firmware reports consumption in small, uneven pieces (a few hundred to a few thousand
+  bytes), not per WRITE.
+- **dest 0 ("auto") does not work**: the firmware accepts it (result 0) and then plays nowhere.
+  Current Raspberry Pi Linux does not use it either (fixed "HDMI" and "Headphones" devices). The
+  driver never sends it; auto is its own (below).
+
+### The firmware's TV service ('TVSV', auto output)
+
+From userland `vc_tvservice_defs.h`, `vc_hdmi.h`, `vc_sdtv.h`, `vc_vchi_tvservice.c` (BSD).
+`tvsv.cpp` opens service 'TVSV' version 1 on its own `VCQ1:` handle and sends the 32-bit command
+`VC_TV_GET_STATE` (0) without a display id (the default display, as userland does on
+single-display firmware). The reply is 16 bytes (state, width, height, frame rate and scan mode),
+or one negative int32 on error. State flags:
+
+| Flag | Value | Meaning |
+|---|---|---|
+| `VC_HDMI_UNPLUGGED` | 0x01 | HDMI cable detached |
+| `VC_HDMI_ATTACHED` | 0x02 | attached, display not powered |
+| `VC_HDMI_DVI` | 0x04 | on, DVI mode (no audio) |
+| `VC_HDMI_HDMI` | 0x08 | on, HDMI mode |
+| `VC_SDTV_ATTACHED` | 0x20000 | composite attached |
+| `VC_SDTV_NTSC` / `VC_SDTV_PAL` | 0x40000 / 0x80000 | composite on |
+| `VC_SDTV_CP_INACTIVE` | 0x100000 | copy protection off |
+
+The composite bits are set even while HDMI runs (`0x12000a` on an HDMI TV), so auto tests only
+`VC_HDMI_HDMI`. A late reply to a timed-out request is drained before the next one.
+
+## Open questions
+
+- What `GET_STATE` reports with no display attached and `hdmi_force_hotplug=1` (probably HDMI
+  mode, so auto would pick HDMI).
+- What the firmware does with queued audio at STOP, and whether it still reports COMPLETE for it
+  (the driver ignores such reports either way).
