@@ -46,7 +46,7 @@ These are hardware features that are functional
 | Feature | Driver State | Comments |
 |-|-|-|
 | UART | Basic | Used for KITL debugger connection with Visual Studio |
-| [Audio](docs/audio.md) | Complete | Support PWM audio output on the Pi 1 Model B with dithering enhancements for quality |
+| [Audio](docs/vcaudio.md) | Complete | Support HDMI and analog audio through the VideoCore firmware, as well as [audio through PWM directly](docs/audio.md) |
 | Display | Accelerated (CPU/DMA/GPU) | HDMI or composite TV output at the native display resolution (from the firmware, or set in `config.txt`), 16 bpp. Faster software drawing (cached framebuffer, optimized blits), DMA fills, VideoCore hardware cursor, direct framebuffer access for video players. DirectDraw with a hardware video overlay[^3]: YV12 video scaled and colour-converted by the VideoCore. See [catalog items](docs/catalog_items.md) |
 | [Hardware video decode](docs/hwdecode.md) | Working | VideoCore H.264, MPEG-4 Part 2, H.263, MPEG-2 and VC-1 (WVC1) decoding through VCHIQ/MMAL, shown zero copy on the HVS overlay[^4] |
 | [DirectShow](docs/dshow.md) | Working | VideoCore video decoder, zero-copy overlay renderer and AAC/DVD LPCM decoder filters, with the Media Player (`ceplayer.exe`) playing MP4, AVI, MPG and VOB files |
@@ -85,4 +85,4 @@ These are features I don't have much hope at implementing
 |-|-|
 | SDIO Wi-Fi | Support for the built-in Wi-Fi of the Pi Zero W |
 | Bluetooth | Support for the built-in Bluetooth of the Pi Zero W |
-| 3D GPU Acceleration | OpenGL ES on the VideoCore IV 3D core. I just know that the driver situation on Linux is not the greatest, with Broadcom obviously being at fault |
+| 3D GPU Acceleration | OpenGL ES on the VideoCore IV 3D core |
