@@ -23,6 +23,13 @@ controller so keyboards, mice and USB Ethernet work.
   reports a successful test, then commit when asked (feature work goes on a branch, e.g. `vc4-gpu`).
 - Never claim hardware behaviour you have not verified. State assumptions plainly and say how to
   test them. If a register or bit is uncertain, say so.
+- **Keep documentation on point.** `docs/*.md` describe the current state: how to use a feature
+  (catalog items, registry, configuration), then how it works, plus verified facts, traps and open
+  questions. They are not development logs: no test-by-test history, abandoned designs or dated
+  progress notes; when a feature changes, rewrite the affected text instead of appending. Keep a
+  piece of history only as a short "why" that stops a future change from repeating a mistake. The
+  same goes for the sections of this file: facts and traps, no narrative. Progress tracking belongs
+  in plan files and commit messages.
 
 ## File rules (the build tools are old and fragile)
 - Build-system and source files must use **CRLF** line endings and plain ASCII, with a trailing
@@ -69,7 +76,9 @@ controller so keyboards, mice and USB Ethernet work.
   (drops the whole USB stack), so keep it as an outer gate, never repurpose it. The sample design
   `RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in all three configurations.
   Video/media items: `BSP_VCHIQ`, `BSP_VDECTEST`, `BSP_VID32`, the DirectShow items
-  `BSP_DSPROBE`, `BSP_DSHOW_VCVDEC`, `BSP_DSHOW_AACDEC` (see the sections below and
+  `BSP_DSPROBE`, `BSP_DSHOW_VCVDEC`, `BSP_DSHOW_AACDEC`; audio is a choose-one group (`Device Drivers\Audio`):
+  `BSP_VCAUDIO` (VideoCore, HDMI + analog) or `BSP_AUDIO` (PWM, analog only, no VCHIQ) (see the
+  sections below and
   `docs/catalog_items.md`).
   Core OS dependencies live in `raspi2/cebasecesysgen.bat` (`if "%BSP_X%"=="1" set SYSGEN_Y=1`,
   the stock IMX313DS pattern; cesysgen.bat calls it first in each pass). Tested 2026-11-23: a
@@ -239,10 +248,11 @@ controller so keyboards, mice and USB Ethernet work.
 - **Do not use the Microchip WinCE LAN95xx driver source or binaries**: its licence makes the
   source confidential and forbids reverse engineering. FreeBSD `if_smsc.c` (BSD) is the reference.
 
-## Analog audio (Pi 1 3.5 mm jack) - working (2026-11-22)
+## Analog audio (Pi 1 3.5 mm jack, PWM) - working (2026-11-22)
 - **Read `docs/audio.md` first.** Source `src\drivers\pwmaudio` (`pwmaudio.dll`): our PDD
   (`wavepdd.cpp`) and PWM/DMA engine (`pwmhw.cpp`) under Microsoft's prebuilt wave MDD
-  (`wavemdd.lib`, linked from the public tree, not copied). Catalog items `BSP_AUDIO` (driver) and
+  (`wavemdd.lib`, linked from the public tree, not copied). Catalog items "Audio: analog only (PWM,
+  Pi 1 3.5 mm jack)" (`BSP_AUDIO`, for images without VCHIQ; choose-one with VideoCore audio) and
   `BSP_AUDIOTEST` (`src\apps\audiotest`); the OS design needs Waveform Audio (`SYSGEN_AUDIO`).
 - Hardware (verified on a Pi 1 Model B): GPIO40 = PWM0 = **left**, GPIO45 = PWM1 = right (ALT0); PWM
   clock PLLD/2 = 250 MHz (**PLLD/1 = 500 MHz does not work**: FIFO never drains, jack buzzes); DMA
@@ -255,6 +265,26 @@ controller so keyboards, mice and USB Ethernet work.
   silence made playback choppy.
 - IST priority 110 (`Priority256`); at 251 KITL output during boot starved it. Registry `Dither`
   (0/1/2, default 2 = TPDF + noise shaping).
+
+## VideoCore audio (`vcaudio`, HDMI + analog) - working (2026-12-01)
+- **Read `docs/vcaudio.md` first.** Source `src\drivers\vcaudio`, catalog item "Audio: VideoCore
+  (HDMI + analog)" (`BSP_VCAUDIO`, needs `BSP_VCHIQ`), choose-one with the PWM driver `BSP_AUDIO`
+  (both drive the jack's PWM). Wave PDD over `wavemdd.lib` feeding the firmware's 'AUDS' service
+  through `VCQ1:`; wire format `src\INC\vcaudiodefs.h` (BSD userland header).
+- Output: registry `Destination` 0 = our auto (default), 1 jack, 2 HDMI, re-read at every open;
+  the control panel applet `src\apps\vcaudiocpl` (`vcaudiocpl.cpl`, shipped with the driver item)
+  writes it. Auto asks the firmware's
+  TV service (`tvsv.cpp`, 'TVSV' `GET_STATE`) at every open and tests only `VC_HDMI_HDMI` (0x08):
+  the composite (SDTV) bits are set even while HDMI runs. The firmware's own dest 0 "auto" plays
+  nowhere; never send it.
+- Structure mirrors pwmaudio: a clock thread (`ClockMs`, 5 ms) replaces the DMA interrupt, raising
+  the software SysIntr `SYSINTR_VCAUDIO` = 22 (no IRQ; accepted as a no-op in the OAL's `intr.c`).
+  Traps: **never wake the MDD from inside an MDD call** (`WPDM_START` runs inside the mixer's
+  `waveOutWrite`) and **never send to the firmware under the MDD lock**: CE's software mixer
+  expects DMA-like, real-time-paced buffer returns and locks up otherwise (`SwMixer: WaitForBuffer
+  failed` for ever). The firmware's byte count must run across streams (it still holds ~`QueueMs`
+  of the previous sound).
+- **Registry `Order` is hex** (vchiq `dword:28` = 40): vcaudio `dword:2C` loads after vchiq.
 
 ## Reference code
 CSUD (Chadderz's Simple USB Driver), Linux dwc2, FreeBSD dwc_otg and the USPi and Circle

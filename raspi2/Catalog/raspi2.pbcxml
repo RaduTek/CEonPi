@@ -17,6 +17,7 @@
     <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdOffload:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Audio:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:VcAudio:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vchiq:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:AudioTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VolTray:raspi2</BspItemId>
@@ -205,14 +206,27 @@
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:Audio:raspi2">
-    <Title>Analog audio (Pi 1 3.5 mm jack)</Title>
-    <Description>PWM audio driver (pwmaudio.dll) for the 3.5 mm jack of the Pi 1 Model B/B+/A+ (GPIO40/45 PWM fed by DMA). The Pi Zero has no jack. Sysgen adds the Waveform Audio component (SYSGEN_AUDIO). Sets BSP_AUDIO=1.</Description>
+    <Title>Audio: analog only (PWM, Pi 1 3.5 mm jack)</Title>
+    <Description>PWM audio driver (pwmaudio.dll) for the 3.5 mm jack of the Pi 1 Model B/B+/A+ (GPIO40/45 PWM fed by DMA), for images without VCHIQ. No HDMI audio. The Pi Zero has no jack. Choose one audio driver: this or "Audio: VideoCore (HDMI + analog)". Sysgen adds the Waveform Audio component (SYSGEN_AUDIO). Sets BSP_AUDIO=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_AUDIO</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
     <Location>Device Drivers\Audio</Location>
     <SourceCode>
       <Title>PWM AUDIO DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\PWMAUDIO</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:VcAudio:raspi2">
+    <Title>Audio: VideoCore (HDMI + analog)</Title>
+    <Description>VideoCore audio driver (vcaudio.dll): sends PCM to the VideoCore firmware's audio service over VCHIQ. By default it plays on HDMI when the display runs in HDMI mode and on the 3.5 mm jack otherwise (DVI display, none attached); registry Destination, or the "VideoCore Audio" control panel applet (vcaudiocpl.cpl, included), can fix one output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Choose one audio driver: this or "Audio: analog only (PWM)". Sysgen adds the Waveform Audio component (SYSGEN_AUDIO). Sets BSP_VCAUDIO=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VCAUDIO</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
+    <Location>Device Drivers\Audio</Location>
+    <SourceCode>
+      <Title>VIDEOCORE AUDIO DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\VCAUDIO</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:Vchiq:raspi2">

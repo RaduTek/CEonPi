@@ -1,0 +1,7 @@
+;
+; Control panel applet "VideoCore Audio" (src\apps\vcaudiocpl).
+;
+LIBRARY         VCAUDIOCPL
+
+EXPORTS
+                CPlApplet

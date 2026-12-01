@@ -1,0 +1,32 @@
+//
+// vcaudiocpl.rc - resources for vcaudiocpl.cpl (src\apps\vcaudiocpl)
+//
+// The applet icon is the first icon resource, so the shell uses it for the
+// file as well.
+//
+#include <windows.h>
+#include "resource.h"
+
+IDI_VCAUDIOCPL  ICON    "vcaudiocpl.ico"
+
+// CE style: OK in the title bar (WS_EX_CAPTIONOKBTN) applies, X cancels.
+// No FONT statement: the system dialog font, as the stock control panel
+// applets (an explicit FONT 8 came out smaller than theirs).
+IDD_VCAUDIO DIALOG 0, 0, 140, 70
+STYLE DS_MODALFRAME | DS_CENTER | DS_SETFOREGROUND | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_CAPTIONOKBTN
+CAPTION "VideoCore Audio"
+BEGIN
+    LTEXT           "Select the audio destination:", IDC_STATIC, 7, 6, 126, 10
+    AUTORADIOBUTTON "&Auto", IDC_AUTO, 14, 20, 110, 12, WS_GROUP | WS_TABSTOP
+    AUTORADIOBUTTON "A&nalog", IDC_ANALOG, 14, 35, 110, 12
+    AUTORADIOBUTTON "&HDMI", IDC_HDMI, 14, 50, 110, 12
+END
+
+STRINGTABLE
+BEGIN
+    IDS_NAME        "VideoCore Audio"
+    IDS_INFO        "Selects the audio output: HDMI or the analog jack."
+    IDS_NODRIVER    "The VideoCore audio driver (vcaudio.dll) is not part of this image."
+    IDS_SAVEFAILED  "The setting could not be saved."
+END

@@ -27,8 +27,12 @@ DWORD OALRtcCheckAlarm(void);
 // SYSINTR_RTC_ALARM 13, ...). The kernel enables some of them, e.g.
 // SYSINTR_IST_BGT at boot; SYSINTR_RTC_ALARM is raised by the tick ISR from
 // the software RTC. Accept them as no-ops instead of logging an error.
+// SYSINTR_VCAUDIO (bsp_cfg.h) is ours and has no IRQ either: vcaudio.dll
+// raises it with SetInterruptEvent to wake the wave MDD's IST.
 static BOOL IsSoftwareSysIntr(DWORD dwSysIntr)
 {
+    if (dwSysIntr == SYSINTR_VCAUDIO)
+        return TRUE;
     return (dwSysIntr != SYSINTR_RESCHED) && (dwSysIntr < SYSINTR_FIRMWARE);
 }
 //------------------------------------------------------------------------------

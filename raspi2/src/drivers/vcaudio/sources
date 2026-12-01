@@ -1,0 +1,25 @@
+# VideoCore audio driver, HDMI + analog (src\drivers\vcaudio): wave PDD
+# feeding the VideoCore firmware's audio service 'AUDS' through vchiq.dll
+# (VCQ1:).
+#
+# Our PDD (wavepdd.cpp), AUDS client (auds.cpp) and TV service client
+# (tvsv.cpp, HDMI or DVI mode) over the Microsoft wave MDD. Opt-in: the image only gets it with BSP_VCAUDIO=1; needs BSP_VCHIQ=1
+# and the Waveform Audio catalog item (SYSGEN_AUDIO). See docs\vcaudio.md.
+
+TARGETNAME=vcaudio
+TARGETTYPE=DYNLINK
+
+# wavemdd.lib defines DllEntry; _DllEntryCRTStartup calls it.
+DLLENTRY=_DllEntryCRTStartup
+
+# wavemdd.lib must be whole-archive linked (SOURCELIBS) so the WAV_* stream
+# entry points it defines are pulled in for the .def to export (as pwmaudio).
+SOURCELIBS=$(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\wavemdd.lib
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+
+SOURCES= \
+    auds.cpp \
+    tvsv.cpp \
+    wavepdd.cpp

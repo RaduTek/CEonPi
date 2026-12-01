@@ -6,6 +6,7 @@ DIRS= \
     poweroff \
     audiotest \
     voltray \
+    vcaudiocpl \
     gdibench \
     ovltest \
     osdtest \

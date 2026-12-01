@@ -359,12 +359,16 @@ IF BSP_SDHOST
 ENDIF BSP_SDHOST
 ENDIF BSP_SDROOT
 
-; Analog audio - Pi 1 3.5 mm jack (src\drivers\pwmaudio). PWM on GPIO40/45
-; fed by DMA channel 4. Optional: catalog item "Analog audio (Pi 1 3.5 mm
-; jack)" sets BSP_AUDIO=1; needs the Waveform Audio catalog item. See
-; docs\audio.md.
+; Audio: one of two drivers (catalog choose-one group "Device Drivers\Audio");
+; if both variables are set, the VideoCore driver wins (both drive the jack's
+; PWM). Both need the Waveform Audio catalog item.
+;
+; Analog only - Pi 1 3.5 mm jack (src\drivers\pwmaudio), for images without
+; VCHIQ. PWM on GPIO40/45 fed by DMA channel 4. Catalog item "Audio: analog
+; only (PWM, Pi 1 3.5 mm jack)" sets BSP_AUDIO=1. See docs\audio.md.
 ; @CESYSGEN IF CE_MODULES_WAVEAPI
 IF BSP_NOAUDIO !
+IF BSP_VCAUDIO !
 IF BSP_AUDIO
 [HKEY_LOCAL_MACHINE\Drivers\BuiltIn\PwmAudio]
    "Prefix"="WAV"
@@ -391,6 +395,49 @@ IF BSP_AUDIO
    ; Publish the audio device interface for waveapi.
    "IClass"=multi_sz:"{37168569-61C4-45fd-BD54-9442C7DBA46F}"
 ENDIF BSP_AUDIO
+ENDIF BSP_VCAUDIO !
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
+; VideoCore audio, HDMI + analog (src\drivers\vcaudio): PCM to the VideoCore
+; firmware's audio service 'AUDS' over vchiq.dll (VCQ1:). Catalog item "Audio:
+; VideoCore (HDMI + analog)" sets BSP_VCAUDIO=1; needs BSP_VCHIQ=1. Order is
+; hex: 0x2C (44), after vchiq (0x28 = 40), which must be loaded first. See
+; docs\vcaudio.md.
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VCAUDIO
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\VcAudio]
+   "Prefix"="WAV"
+   "Dll"="vcaudio.dll"
+   "Index"=dword:2
+   "Order"=dword:2C
+   ; Software SysIntr (no IRQ), SYSINTR_VCAUDIO (= 22) in the OAL: the
+   ; driver's clock thread raises it with SetInterruptEvent to wake the
+   ; MDD's IST, like a DMA interrupt.
+   "SysIntr"=dword:16
+   ; Output: 0 = auto (the driver asks the firmware's TV service at every
+   ; sound: HDMI when the display runs in HDMI mode, else the 3.5 mm jack),
+   ; 1 = always the jack, 2 = always HDMI. (The firmware's own "auto" plays
+   ; nowhere, so the driver never sends it.)
+   "Destination"=dword:0
+   ; Audio held ahead of playback (the driver's ring plus the firmware's
+   ; buffer), in ms (20..300).
+   "QueueMs"=dword:78
+   ; Clock period in ms (1..20): the driver sends to the firmware and wakes
+   ; the MDD this often while a sound plays (pwmaudio's DMA: ~5.8 ms).
+   "ClockMs"=dword:5
+   ; 1 = at load, play 0.5 s 440 Hz on the left, then 0.5 s 880 Hz on the
+   ; right, and log the firmware's COMPLETE messages (bring-up test).
+   "TestTone"=dword:0
+   ; 1 = log every open and close with statistics, and the write/COMPLETE
+   ; cadence every 10 s while there is traffic.
+   "Verbose"=dword:0
+   ; Clock, MDD IST and receive thread priority (110), as pwmaudio.
+   "Priority256"=dword:6E
+   ; Publish the audio device interface for waveapi.
+   "IClass"=multi_sz:"{37168569-61C4-45fd-BD54-9442C7DBA46F}"
+ENDIF BSP_VCAUDIO
 ENDIF BSP_NOAUDIO !
 ; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
 

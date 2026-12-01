@@ -1,11 +1,14 @@
 //
 // audiotest.cpp
 //
-// waveOut test for the Pi 1 analog audio driver (pwmaudio.dll).
+// waveOut test for the audio drivers (pwmaudio.dll analog, vcaudio.dll HDMI).
 //
-//   audiotest              plays the built-in tests (below), then shows a
-//                          summary; each line also goes to the debug output
-//   audiotest <file.wav>   plays the file with PlaySound
+//   audiotest              lists the output devices, plays the built-in
+//                          tests (below) on the default device (WAVE_MAPPER),
+//                          then shows a summary; each line also goes to the
+//                          debug output
+//   audiotest -dev N       the same on output device N (0 = first)
+//   audiotest <file.wav>   plays the file with PlaySound (default device)
 //
 // Built-in tests (each tone is split over 4 wave headers so the driver has
 // to chain them):
@@ -29,6 +32,7 @@
 #define TWO_PI          6.283185307179586
 
 static WCHAR g_szSummary[2048];
+static UINT  g_uDevice = WAVE_MAPPER;
 
 static void Report(LPCWSTR pszFormat, ...)
 {
@@ -110,7 +114,7 @@ static BOOL PlayTone(LPCWSTR pszName, DWORD nRate, WORD nBits, WORD nChannels,
         }
     }
 
-    mmr = waveOutOpen(&hwo, WAVE_MAPPER, &wfx, 0, 0, CALLBACK_NULL);
+    mmr = waveOutOpen(&hwo, g_uDevice, &wfx, 0, 0, CALLBACK_NULL);
     if (mmr != MMSYSERR_NOERROR) {
         Report(L"%s: waveOutOpen failed (%u)", pszName, mmr);
         LocalFree(pData);
@@ -166,7 +170,14 @@ static BOOL PlayTone(LPCWSTR pszName, DWORD nRate, WORD nBits, WORD nChannels,
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow)
 {
+    UINT nDevs, u;
+
     g_szSummary[0] = 0;
+
+    if (lpCmdLine && wcsncmp(lpCmdLine, L"-dev ", 5) == 0) {
+        g_uDevice = (UINT)_wtoi(lpCmdLine + 5);
+        lpCmdLine = NULL;
+    }
 
     if (lpCmdLine && lpCmdLine[0]) {
         DWORD dwStart = GetTickCount();
@@ -177,7 +188,17 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
         return 0;
     }
 
-    Report(L"%u output device(s)", waveOutGetNumDevs());
+    nDevs = waveOutGetNumDevs();
+    Report(L"%u output device(s)", nDevs);
+    for (u = 0; u < nDevs; u++) {
+        WAVEOUTCAPS caps;
+        if (waveOutGetDevCaps(u, &caps, sizeof(caps)) == MMSYSERR_NOERROR)
+            Report(L"  device %u: %s", u, caps.szPname);
+    }
+    if (g_uDevice == WAVE_MAPPER)
+        Report(L"playing on the default device");
+    else
+        Report(L"playing on device %u", g_uDevice);
     PlayTone(L"1: 44.1k 16-bit stereo, 440 Hz LEFT",  44100, 16, 2, 440.0, 0.0,   1000, 0, FALSE);
     PlayTone(L"2: 44.1k 16-bit stereo, 880 Hz RIGHT", 44100, 16, 2, 0.0,   880.0, 1000, 0, FALSE);
     PlayTone(L"3: 22.05k 16-bit mono, 660 Hz",        22050, 16, 1, 660.0, 0.0,   1000, 0, FALSE);
