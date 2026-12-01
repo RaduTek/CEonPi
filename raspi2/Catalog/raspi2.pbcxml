@@ -219,7 +219,7 @@
   </Item>
   <Item Id="Item:CEonPi:VcAudio:raspi2">
     <Title>Audio: VideoCore (HDMI + analog)</Title>
-    <Description>VideoCore audio driver (vcaudio.dll): sends PCM to the VideoCore firmware's audio service over VCHIQ. By default it plays on HDMI when the display runs in HDMI mode and on the 3.5 mm jack otherwise (DVI display, none attached); registry Destination can fix one output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Choose one audio driver: this or "Audio: analog only (PWM)". Sysgen adds the Waveform Audio component (SYSGEN_AUDIO). Sets BSP_VCAUDIO=1.</Description>
+    <Description>VideoCore audio driver (vcaudio.dll): sends PCM to the VideoCore firmware's audio service over VCHIQ. By default it plays on HDMI when the display runs in HDMI mode and on the 3.5 mm jack otherwise (DVI display, none attached); registry Destination, or the "VideoCore Audio" control panel applet (vcaudiocpl.cpl, included), can fix one output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Choose one audio driver: this or "Audio: analog only (PWM)". Sysgen adds the Waveform Audio component (SYSGEN_AUDIO). Sets BSP_VCAUDIO=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_VCAUDIO</Variable>
     <ChooseOneGroup>true</ChooseOneGroup>

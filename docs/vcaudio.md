@@ -34,13 +34,22 @@ setting: `VideoCore audio (HDMI/analog)` (auto), `(HDMI)` or `(analog)`. CE's so
 
 ### Choosing the output
 
-Registry `HKLM\Drivers\BuiltIn\VcAudio`, value **`Destination`**:
+**Control panel > VideoCore Audio** (`vcaudiocpl.cpl`, in the image with the driver item): select
+**Auto**, **Analog** or **HDMI**, then OK in the title bar (X cancels). The change applies from the
+next sound and is saved in the registry (it survives a reboot when the registry is hive-based,
+for example on the SD card with `BSP_SDROOT`).
+
+The applet writes registry `HKLM\Drivers\BuiltIn\VcAudio`, value **`Destination`**, which can also
+be set in `platform.reg`:
 
 | Value | Output |
 |---|---|
 | **0** (default) | **auto**: HDMI when the display runs in HDMI mode, otherwise the 3.5 mm jack |
-| 1 | always the 3.5 mm jack |
+| 1 | always the 3.5 mm jack ("Analog") |
 | 2 | always HDMI |
+
+The driver reads `Destination` at every sound start and logs a change
+(`VCAUD: Destination changed to 1 (analog jack)`).
 
 ### How auto decides
 
@@ -114,7 +123,8 @@ applications -> waveapi.dll + software mixer (44.1 kHz 16-bit stereo, open/close
          -> vchiq.dll (VCQ1:) -> VideoCore firmware -> HDMI / 3.5 mm jack
 ```
 
-Files: `src\drivers\vcaudio` (`wavepdd.cpp`, `auds.h/.cpp`, `tvsv.h/.cpp`, `vcaudio.def`),
+Files: `src\drivers\vcaudio` (`wavepdd.cpp`, `auds.h/.cpp`, `tvsv.h/.cpp`, `vcaudio.def`), the
+control panel applet `src\apps\vcaudiocpl` (`CPlApplet`, one dialog, writes `Destination`),
 `src\INC\vcaudiodefs.h` (AUDS wire format), OAL `src\INC\bsp_cfg.h` and `src\oal\oallib\intr.c`
 (`SYSINTR_VCAUDIO`, accepted as a software SysIntr). Both services are reached through vchiq.dll's
 user-mode interface `VCQ1:` (`src\INC\vchiqapi.h`), which also works from a driver.
@@ -140,7 +150,8 @@ in flight) -> `g_cs` (stream state, ring) -> auds.cpp. The clock thread never ta
 
 ### Streams
 
-- **Open** (`WPDM_OPEN`): choose the output (auto: one TV service request, ~1 ms), connect if
+- **Open** (`WPDM_OPEN`): read `Destination` from the driver's registry key (kept open), choose
+  the output (auto: one TV service request, ~1 ms), connect if
   needed, send CONTROL (output, 0 dB) and CONFIG (format) only when output or format changed.
 - **Start** (`WPDM_START`): START only if the firmware is not already started; start the clock.
 - **End of data / close**: the clock sends what is left in the ring (close waits at most 200 ms);

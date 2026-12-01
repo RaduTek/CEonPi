@@ -9,8 +9,10 @@
 // 0 = auto (default): at every waveOutOpen the driver asks the firmware's TV
 // service (tvsv.cpp) whether the display runs in HDMI mode; then HDMI, else
 // (DVI mode, unplugged, off) the jack. The firmware's own "auto" destination
-// plays nowhere, so it is never sent. A change of output takes effect at the
-// next sound (the mixer opens the device per sound).
+// plays nowhere, so it is never sent. Destination is re-read from the
+// registry at every open (the control panel applet vcaudiocpl.cpl writes
+// it), so a changed setting or display takes effect at the next sound (the
+// mixer opens the device per sound).
 //
 // Playback: one output stream at a time (the MDD keeps a single stream
 // state); no input device. Accepted: PCM, 8 or 16 bit, mono or stereo,
@@ -89,6 +91,7 @@ static CRITICAL_SECTION g_cs;               // g_out, the ring
 static BOOL             g_fInit;
 static ULONG            g_ulVolume = 0xFFFFFFFF;   // low word left, high word right
 static DWORD            g_dwDest = DEFAULT_DEST;
+static HKEY             g_hDevKey;          // the driver's registry key (Destination)
 static DWORD            g_dwQueueMs = DEFAULT_QUEUE_MS;
 static DWORD            g_dwClockMs = DEFAULT_CLOCK_MS;
 static BOOL             g_fVerbose;
@@ -162,7 +165,20 @@ static DWORD ResolveDest(void)
 {
     static DWORD s_dwRoute = VC_AUDIO_DEST_HDMI;
     static DWORD s_dwLastState = 0xFFFFFFFF;
-    DWORD dwState, dwRoute;
+    DWORD dwState, dwRoute, dwDest;
+
+    // Destination is read again at every open, so a change (for example from
+    // the control panel applet, vcaudiocpl.cpl) applies from the next sound
+    dwDest = RegReadDword(g_hDevKey, REG_DEST, g_dwDest);
+    if (dwDest > VC_AUDIO_DEST_HDMI)
+        dwDest = DEFAULT_DEST;
+    if (dwDest != g_dwDest) {
+        RETAILMSG(1, (L"VCAUD: Destination changed to %u (%s)\r\n", dwDest,
+                      (dwDest == VC_AUDIO_DEST_AUTO) ? L"auto" :
+                      (dwDest == VC_AUDIO_DEST_HDMI) ? L"HDMI" : L"analog jack"));
+        g_dwDest = dwDest;
+        s_dwLastState = 0xFFFFFFFF;         // log the auto choice again
+    }
 
     if (g_dwDest != VC_AUDIO_DEST_AUTO)
         return g_dwDest;
@@ -603,8 +619,9 @@ BOOL PDD_AudioInitialize(DWORD dwIndex)
     dwTestTone  = RegReadDword(hKey, REG_TEST_TONE, 0);
     g_fVerbose  = RegReadDword(hKey, REG_VERBOSE, 0) != 0;
     dwPriority  = RegReadDword(hKey, REG_PRIORITY, DEFAULT_PRIORITY);
-    if (hKey)
-        RegCloseKey(hKey);
+    if (g_dwDest > VC_AUDIO_DEST_HDMI)
+        g_dwDest = DEFAULT_DEST;
+    g_hDevKey = hKey;                       // kept open: Destination is re-read per open
     if (g_dwQueueMs < 20)
         g_dwQueueMs = 20;
     else if (g_dwQueueMs > 300)
@@ -646,6 +663,10 @@ BOOL PDD_AudioInitialize(DWORD dwIndex)
 fail:
     if (g_hClockEvent)
         CloseHandle(g_hClockEvent);
+    if (g_hDevKey) {
+        RegCloseKey(g_hDevKey);
+        g_hDevKey = NULL;
+    }
     DeleteCriticalSection(&g_cs);
     DeleteCriticalSection(&g_csFeed);
     return FALSE;
@@ -663,6 +684,10 @@ VOID PDD_AudioDeinitialize(VOID)
     CloseHandle(g_hClockEvent);
     TvsvClose();
     AudsDeinit();
+    if (g_hDevKey) {
+        RegCloseKey(g_hDevKey);
+        g_hDevKey = NULL;
+    }
     DeleteCriticalSection(&g_cs);
     DeleteCriticalSection(&g_csFeed);
     g_fInit = FALSE;

@@ -1,0 +1,19 @@
+# Control panel applet "VideoCore Audio" (src\apps\vcaudiocpl, vcaudiocpl.cpl).
+#
+# Chooses the VideoCore audio driver's output (Auto / Analog / HDMI) by
+# writing HKLM\Drivers\BuiltIn\VcAudio\Destination. Goes into the image with
+# the driver (BSP_VCAUDIO=1, catalog item "Audio: VideoCore (HDMI + analog)");
+# the control panel lists every \Windows\*.cpl. See docs\vcaudio.md.
+
+TARGETNAME=vcaudiocpl
+TARGETTYPE=DYNLINK
+# CPL=1: the DLL is named vcaudiocpl.cpl
+CPL=1
+DLLENTRY=_DllEntryCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+
+SOURCES= \
+    vcaudiocpl.cpp \
+    vcaudiocpl.rc

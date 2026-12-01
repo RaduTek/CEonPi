@@ -25,7 +25,7 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
     - **DVD LPCM audio decoder (DirectShow)** (`BSP_DSHOW_LPCM`) - `lpcmdec.dll`: DVD-Video LPCM sound from `.vob` and MPEG-2 program streams to 16-bit PCM (first two channels). Without it the audio renderer plays the big-endian samples as noise <br> Selects DirectShow, Waveform Audio and the MPEG-2 demultiplexer
 - **Device Drivers\Audio**
     - Choose one audio driver:
-    - **Audio: VideoCore (HDMI + analog)** (`BSP_VCAUDIO`) - `vcaudio.dll`: sends PCM to the VideoCore firmware's audio service over VCHIQ. Plays on HDMI when the display runs in HDMI mode, on the 3.5 mm jack otherwise (registry `Destination` can fix one output). See [vcaudio.md](vcaudio.md) <br> Selects Waveform Audio. Needs the "VideoCore VCHIQ interface" item
+    - **Audio: VideoCore (HDMI + analog)** (`BSP_VCAUDIO`) - `vcaudio.dll`: sends PCM to the VideoCore firmware's audio service over VCHIQ. Plays on HDMI when the display runs in HDMI mode, on the 3.5 mm jack otherwise; the included control panel applet "VideoCore Audio" (or registry `Destination`) can fix one output. See [vcaudio.md](vcaudio.md) <br> Selects Waveform Audio. Needs the "VideoCore VCHIQ interface" item
     - **Audio: analog only (PWM, Pi 1 3.5 mm jack)** (`BSP_AUDIO`) - PWM audio driver for the 3.5 mm jack of the Pi 1 (the Pi Zero has no jack), for images without VCHIQ; no HDMI audio. See [audio.md](audio.md) <br> Selects Waveform Audio
 - **Device Drivers\Display Options**
     - **32 bpp desktop (ARGB framebuffer)** (`BSP_VID32`) - boots with a 32 bpp ARGB framebuffer instead of 16 bpp RGB565 (OAL, boot console and splash; vc4disp follows). Experimental. Rebuild `src\oal` and `src\Common` after changing it

@@ -271,7 +271,9 @@ controller so keyboards, mice and USB Ethernet work.
   (HDMI + analog)" (`BSP_VCAUDIO`, needs `BSP_VCHIQ`), choose-one with the PWM driver `BSP_AUDIO`
   (both drive the jack's PWM). Wave PDD over `wavemdd.lib` feeding the firmware's 'AUDS' service
   through `VCQ1:`; wire format `src\INC\vcaudiodefs.h` (BSD userland header).
-- Output: registry `Destination` 0 = our auto (default), 1 jack, 2 HDMI. Auto asks the firmware's
+- Output: registry `Destination` 0 = our auto (default), 1 jack, 2 HDMI, re-read at every open;
+  the control panel applet `src\apps\vcaudiocpl` (`vcaudiocpl.cpl`, shipped with the driver item)
+  writes it. Auto asks the firmware's
   TV service (`tvsv.cpp`, 'TVSV' `GET_STATE`) at every open and tests only `VC_HDMI_HDMI` (0x08):
   the composite (SDTV) bits are set even while HDMI runs. The firmware's own dest 0 "auto" plays
   nowhere; never send it.

@@ -149,6 +149,9 @@ ENDIF BSP_NOAUDIO !
 IF BSP_NOAUDIO !
 IF BSP_VCAUDIO
     vcaudio.dll        $(_FLATRELEASEDIR)\vcaudio.dll                  NK     SHK
+    ; Control panel applet "VideoCore Audio" (src\apps\vcaudiocpl): Auto /
+    ; Analog / HDMI. The control panel lists every \Windows\*.cpl.
+    vcaudiocpl.cpl     $(_FLATRELEASEDIR)\vcaudiocpl.cpl               NK     SH
 ENDIF BSP_VCAUDIO
 ENDIF BSP_NOAUDIO !
 ; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
