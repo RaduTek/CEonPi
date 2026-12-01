@@ -50,9 +50,8 @@ static BOOL             g_fVerbose;
 static HANDLE           g_hResult;      // auto-reset: a RESULT arrived
 static volatile LONG    g_lResult;
 
-static DWORD            g_dwDest;
 static DWORD            g_dwPriority;
-static DWORD            g_dwConfig[3];  // channels, rate, bits sent last (0 = none)
+static DWORD            g_dwConfig[4];  // channels, rate, bits, dest sent last (0 = none)
 
 // Byte count (g_csCnt). g_dwGen changes at every STOP and goes out as
 // WRITE.cookie: COMPLETEs of data sent before a STOP no longer count.
@@ -353,16 +352,15 @@ static void Disconnect(BOOL fSendClose)
     DroppedByStop();                        // a new connection starts empty
     g_fDead = FALSE;
     g_fStopThread = FALSE;
-    g_dwConfig[0] = g_dwConfig[1] = g_dwConfig[2] = 0;
+    g_dwConfig[0] = g_dwConfig[1] = g_dwConfig[2] = g_dwConfig[3] = 0;
 }
 
 // ---------------------------------------------------------------------------
 // Interface
 // ---------------------------------------------------------------------------
-BOOL AudsInit(DWORD dwDest, DWORD dwPriority, BOOL fVerbose)
+BOOL AudsInit(DWORD dwPriority, BOOL fVerbose)
 {
     g_fVerbose = fVerbose;
-    g_dwDest = dwDest;
     g_dwPriority = dwPriority;
     g_hResult = CreateEvent(NULL, FALSE, FALSE, NULL);
     if (g_hResult == NULL)
@@ -452,15 +450,15 @@ BOOL AudsConnect(void)
     }
     g_fConnected = TRUE;
     fOk = TRUE;
-    RETAILMSG(1, (L"VCAUD: AUDS connected (version %u), dest %u, %u ms\r\n",
-                  VC_AUDIOSERV_VER, g_dwDest, GetTickCount() - dwStart));
+    RETAILMSG(1, (L"VCAUD: AUDS connected (version %u), %u ms\r\n",
+                  VC_AUDIOSERV_VER, GetTickCount() - dwStart));
 
 done:
     LeaveCriticalSection(&g_csSend);
     return fOk;
 }
 
-BOOL AudsConfig(DWORD dwChannels, DWORD dwRate, DWORD dwBits)
+BOOL AudsConfig(DWORD dwChannels, DWORD dwRate, DWORD dwBits, DWORD dwDest)
 {
     LONG lCtl, lCfg;
     BOOL fOk = TRUE;
@@ -470,10 +468,11 @@ BOOL AudsConfig(DWORD dwChannels, DWORD dwRate, DWORD dwBits)
         LeaveCriticalSection(&g_csSend);
         return FALSE;
     }
-    if (g_dwConfig[0] != dwChannels || g_dwConfig[1] != dwRate || g_dwConfig[2] != dwBits) {
-        // A new format while the firmware is still playing (it stays started
-        // between streams): stop it first, as Linux configures a stopped
-        // stream. The caller's AudsStart starts it again.
+    if (g_dwConfig[0] != dwChannels || g_dwConfig[1] != dwRate || g_dwConfig[2] != dwBits ||
+        g_dwConfig[3] != dwDest) {
+        // A new format or output while the firmware is still playing (it
+        // stays started between streams): stop it first, as Linux configures
+        // a stopped stream. The caller's AudsStart starts it again.
         if (g_fStarted) {
             SetMsg(VC_AUDIO_MSG_TYPE_STOP);
             SendCtrl();
@@ -483,7 +482,7 @@ BOOL AudsConfig(DWORD dwChannels, DWORD dwRate, DWORD dwBits)
 
         SetMsg(VC_AUDIO_MSG_TYPE_CONTROL);
         g_ctrl.msg.u.control.volume = 0;            // 0 dB; volume is applied in software
-        g_ctrl.msg.u.control.dest = g_dwDest;
+        g_ctrl.msg.u.control.dest = dwDest;
         lCtl = Request();
 
         SetMsg(VC_AUDIO_MSG_TYPE_CONFIG);
@@ -492,12 +491,16 @@ BOOL AudsConfig(DWORD dwChannels, DWORD dwRate, DWORD dwBits)
         g_ctrl.msg.u.config.bps = dwBits;
         lCfg = Request();
 
-        RETAILMSG(1, (L"VCAUD: config %u Hz %u-bit %u ch: CONTROL result %d, CONFIG result %d\r\n",
-                      dwRate, dwBits, dwChannels, lCtl, lCfg));
+        RETAILMSG(1, (L"VCAUD: config %u Hz %u-bit %u ch to %s: CONTROL result %d, CONFIG result %d\r\n",
+                      dwRate, dwBits, dwChannels,
+                      (dwDest == VC_AUDIO_DEST_HDMI) ? L"HDMI" :
+                      (dwDest == VC_AUDIO_DEST_HEADPHONES) ? L"the analog jack" : L"auto",
+                      lCtl, lCfg));
         if (lCtl == 0 && lCfg == 0) {
             g_dwConfig[0] = dwChannels;
             g_dwConfig[1] = dwRate;
             g_dwConfig[2] = dwBits;
+            g_dwConfig[3] = dwDest;
         } else {
             fOk = FALSE;
         }

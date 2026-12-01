@@ -1,9 +1,10 @@
-# HDMI audio driver (src\drivers\vcaudio): wave PDD feeding the VideoCore
-# firmware's audio service 'AUDS' through vchiq.dll (VCQ1:).
+# VideoCore audio driver, HDMI + analog (src\drivers\vcaudio): wave PDD
+# feeding the VideoCore firmware's audio service 'AUDS' through vchiq.dll
+# (VCQ1:).
 #
-# Our PDD (wavepdd.cpp) and AUDS client (auds.cpp) over the Microsoft wave
-# MDD. Opt-in: the image only gets it with BSP_HDMIAUDIO=1; needs BSP_VCHIQ=1
-# and the Waveform Audio catalog item (SYSGEN_AUDIO). See docs\hdmiaudio.md.
+# Our PDD (wavepdd.cpp), AUDS client (auds.cpp) and TV service client
+# (tvsv.cpp, HDMI or DVI mode) over the Microsoft wave MDD. Opt-in: the image only gets it with BSP_VCAUDIO=1; needs BSP_VCHIQ=1
+# and the Waveform Audio catalog item (SYSGEN_AUDIO). See docs\vcaudio.md.
 
 TARGETNAME=vcaudio
 TARGETTYPE=DYNLINK
@@ -20,4 +21,5 @@ TARGETLIBS= \
 
 SOURCES= \
     auds.cpp \
+    tvsv.cpp \
     wavepdd.cpp

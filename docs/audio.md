@@ -7,9 +7,10 @@ The driver is `pwmaudio.dll`, a PDD under Microsoft's wave MDD; CE 7's wave API 
 sits on top and mixes all applications' streams in software.
 
 > Build/boot mechanics for the whole BSP live in `CLAUDE.md`. The Pi Zero has no jack (see Future
-> work). HDMI audio is a separate driver (`vcaudio.dll`, through the firmware): see
-> [hdmiaudio.md](hdmiaudio.md). With both in the image HDMI is the default device and this one is
-> device 1 (`audiotest -dev 1`).
+> work). This is the analog-only driver for images without VCHIQ. The alternative is VideoCore
+> audio (`vcaudio.dll`, HDMI + analog through the firmware, [vcaudio.md](vcaudio.md)); the two
+> are a choose-one catalog group, because both drive the jack's PWM. (Both in one image worked as
+> devices 0 and 1 while vcaudio was HDMI only, 2026-12-01.)
 
 ## Current state
 
@@ -31,7 +32,8 @@ Verified on a Pi 1 Model B.
 
 - OS design: **Waveform Audio** (`SYSGEN_AUDIO`; the sample design also has DirectShow
   `sysgen_dshow_waveout`).
-- BSP catalog items: **Analog audio (Pi 1 3.5 mm jack)** (`BSP_AUDIO=1`, the driver) and optionally
+- BSP catalog items: **Audio: analog only (PWM, Pi 1 3.5 mm jack)** (`BSP_AUDIO=1`, the driver;
+  not together with "Audio: VideoCore (HDMI + analog)") and optionally
   **Audio test (audiotest.exe)** (`BSP_AUDIOTEST=1`, test app with a desktop shortcut).
 - `platform.reg` changes need **Copy Files to Release Directory** before makeimg, and with
   `BSP_SDROOT` the registry hive on the card must be deleted (`\Windows\Registry`) for new values to

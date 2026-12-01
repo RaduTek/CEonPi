@@ -127,25 +127,29 @@ IF BSP_SDHOST
     sdhcbcm.dll        $(_FLATRELEASEDIR)\sdhcbcm.dll                  NK     SHK
 ENDIF BSP_SDHOST
 
-; Analog audio driver (src\drivers\pwmaudio) for the Pi 1 3.5 mm jack.
-; Optional: set BSP_AUDIO=1 (catalog item "Analog audio (Pi 1 3.5 mm jack)").
-; Needs the Waveform Audio catalog item (waveapi.dll).
+; Audio: one of two drivers (catalog choose-one group "Device Drivers\Audio");
+; if both variables are set, the VideoCore driver wins. Both need the Waveform
+; Audio catalog item (waveapi.dll).
+; Analog only (src\drivers\pwmaudio), Pi 1 3.5 mm jack, for images without
+; VCHIQ: BSP_AUDIO=1 (catalog item "Audio: analog only (PWM, ...)").
 ; @CESYSGEN IF CE_MODULES_WAVEAPI
 IF BSP_NOAUDIO !
+IF BSP_VCAUDIO !
 IF BSP_AUDIO
     pwmaudio.dll       $(_FLATRELEASEDIR)\pwmaudio.dll                 NK     SHK
 ENDIF BSP_AUDIO
+ENDIF BSP_VCAUDIO !
 ENDIF BSP_NOAUDIO !
 ; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
 
-; HDMI audio driver (src\drivers\vcaudio): PCM to the VideoCore firmware's
-; audio service over VCHIQ. Optional: set BSP_HDMIAUDIO=1 (catalog item
-; "HDMI audio (VideoCore)"); needs BSP_VCHIQ=1 and the Waveform Audio item.
+; VideoCore audio (src\drivers\vcaudio), HDMI + analog: PCM to the VideoCore
+; firmware's audio service over VCHIQ. BSP_VCAUDIO=1 (catalog item "Audio:
+; VideoCore (HDMI + analog)"); needs BSP_VCHIQ=1.
 ; @CESYSGEN IF CE_MODULES_WAVEAPI
 IF BSP_NOAUDIO !
-IF BSP_HDMIAUDIO
+IF BSP_VCAUDIO
     vcaudio.dll        $(_FLATRELEASEDIR)\vcaudio.dll                  NK     SHK
-ENDIF BSP_HDMIAUDIO
+ENDIF BSP_VCAUDIO
 ENDIF BSP_NOAUDIO !
 ; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
 

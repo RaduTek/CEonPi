@@ -36,15 +36,17 @@ typedef struct {
 } AUDS_STATS;
 
 // fVerbose: log the write/COMPLETE cadence every 10 s while there is traffic.
-BOOL  AudsInit(DWORD dwDest, DWORD dwPriority, BOOL fVerbose);
+BOOL  AudsInit(DWORD dwPriority, BOOL fVerbose);
 void  AudsDeinit(void);
 
 // Opens VCQ1:, the service, the receive thread; sends OPEN. TRUE if connected.
 BOOL  AudsConnect(void);
 
-// CONTROL (dest, 0 dB) + CONFIG, only when the format changed or after a
-// reconnect (a running firmware stream is stopped first). bps = 16.
-BOOL  AudsConfig(DWORD dwChannels, DWORD dwRate, DWORD dwBits);
+// CONTROL (dest, 0 dB) + CONFIG, only when the format or the output changed
+// or after a reconnect (a running firmware stream is stopped first).
+// bps = 16; dwDest = VC_AUDIO_DEST_HDMI or _HEADPHONES (the firmware's own
+// _AUTO plays nowhere).
+BOOL  AudsConfig(DWORD dwChannels, DWORD dwRate, DWORD dwBits, DWORD dwDest);
 
 // New stream: statistics reset; START unless the firmware is still started.
 BOOL  AudsStart(void);

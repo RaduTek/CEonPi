@@ -3,7 +3,14 @@
 //
 // PDD for the Microsoft wave MDD (wavemdd.lib, linked from the public tree)
 // playing through the VideoCore firmware's audio service 'AUDS' (auds.cpp),
-// by default to HDMI. See docs\hdmiaudio.md.
+// on HDMI or the 3.5 mm jack (see Output below). See docs\vcaudio.md.
+//
+// Output (registry Destination): 1 = always the jack, 2 = always HDMI,
+// 0 = auto (default): at every waveOutOpen the driver asks the firmware's TV
+// service (tvsv.cpp) whether the display runs in HDMI mode; then HDMI, else
+// (DVI mode, unplugged, off) the jack. The firmware's own "auto" destination
+// plays nowhere, so it is never sent. A change of output takes effect at the
+// next sound (the mixer opens the device per sound).
 //
 // Playback: one output stream at a time (the MDD keeps a single stream
 // state); no input device. Accepted: PCM, 8 or 16 bit, mono or stereo,
@@ -51,6 +58,7 @@
 #include <bsp_cfg.h>
 #include <vcaudiodefs.h>
 #include "auds.h"
+#include "tvsv.h"
 
 #define REG_SYSINTR         L"SysIntr"
 #define REG_DEST            L"Destination"
@@ -60,7 +68,7 @@
 #define REG_VERBOSE         L"Verbose"
 #define REG_PRIORITY        L"Priority256"  // also read by the MDD for its IST
 
-#define DEFAULT_DEST        VC_AUDIO_DEST_HDMI
+#define DEFAULT_DEST        VC_AUDIO_DEST_AUTO  // ours (TV service), not the firmware's
 #define DEFAULT_QUEUE_MS    120
 #define DEFAULT_CLOCK_MS    5               // pwmaudio's DMA interrupt: ~5.8 ms
 #define DEFAULT_PRIORITY    110             // as pwmaudio: above Ethernet, below USB
@@ -71,7 +79,7 @@
 #define CLOSE_WAIT_MS       200             // close: ring to firmware, at most
 
 // The MDD's interrupt thread waits on this SYSINTR (waveddsi.h).
-DWORD gIntrAudio = SYSINTR_HDMIAUDIO;
+DWORD gIntrAudio = SYSINTR_VCAUDIO;
 
 // Lock order: g_csFeed -> g_cs -> (auds.cpp). The MDD calls in with its own
 // lock held, then takes g_csFeed (stop, close) or g_cs. The clock thread
@@ -107,6 +115,7 @@ static struct {
     DWORD dwSend;                           // ring position: next byte to send
     DWORD dwFaults;                         // app buffer access faults
     DWORD dwSendErrors;
+    DWORD dwRoute;                          // firmware output for this stream (HDMI / jack)
     DWORD dwTicks;                          // MDD wakes in this stream
 } g_out;
 
@@ -143,6 +152,35 @@ static DWORD WindowBytes(DWORD dwRate, DWORD dwOutFrame)
     if (cb > RING_BYTES - AUDS_PACKET_BYTES)
         cb = RING_BYTES - AUDS_PACKET_BYTES;
     return cb - cb % dwOutFrame;
+}
+
+// The firmware output for the next stream. Destination 0 (auto): HDMI if the
+// TV service says the display runs in HDMI mode, else the jack (DVI mode,
+// composite, unplugged, off); if the TV service does not answer, the last
+// choice (initially HDMI). Logged when the choice changes.
+static DWORD ResolveDest(void)
+{
+    static DWORD s_dwRoute = VC_AUDIO_DEST_HDMI;
+    static DWORD s_dwLastState = 0xFFFFFFFF;
+    DWORD dwState, dwRoute;
+
+    if (g_dwDest != VC_AUDIO_DEST_AUTO)
+        return g_dwDest;
+    if (!TvsvGetState(&dwState))
+        return s_dwRoute;
+    dwRoute = (dwState & TVSV_HDMI_HDMI) ? VC_AUDIO_DEST_HDMI : VC_AUDIO_DEST_HEADPHONES;
+    if (dwRoute != s_dwRoute || s_dwLastState == 0xFFFFFFFF)
+        RETAILMSG(1, (L"VCAUD: display state 0x%x (%s): audio to %s\r\n", dwState,
+                      (dwState & TVSV_HDMI_HDMI) ? L"HDMI mode" :
+                      (dwState & TVSV_HDMI_DVI) ? L"DVI mode" :
+                      (dwState & TVSV_SDTV_PAL) ? L"composite, PAL" :
+                      (dwState & TVSV_SDTV_NTSC) ? L"composite, NTSC" :
+                      (dwState & TVSV_HDMI_UNPLUGGED) ? L"unplugged" :
+                      (dwState & TVSV_HDMI_ATTACHED) ? L"attached, off" : L"other",
+                      (dwRoute == VC_AUDIO_DEST_HDMI) ? L"HDMI" : L"the analog jack"));
+    s_dwLastState = dwState;
+    s_dwRoute = dwRoute;
+    return dwRoute;
 }
 
 // Converts nFrames source frames at pSrc to 16-bit frames at pOut.
@@ -326,7 +364,7 @@ static void OutStart(PWAVEHDR pwh)
         g_out.dwSend = 0;
         g_out.dwTicks = 0;
         g_out.fDiscard = !(AudsConnect() &&
-                           AudsConfig(g_out.wChannels, g_out.dwRate, OUT_BITS) &&
+                           AudsConfig(g_out.wChannels, g_out.dwRate, OUT_BITS, g_out.dwRoute) &&
                            AudsStart());
         if (g_out.fDiscard)
             g_out.dwSendErrors++;
@@ -376,6 +414,7 @@ static void OutStop(void)
 static MMRESULT OutOpen(LPWAVEFORMATEX pwfx, BOOL fQueryOnly)
 {
     MMRESULT mmRet = MMSYSERR_NOERROR;
+    DWORD dwRoute;
 
     if (pwfx == NULL)
         return WAVERR_BADFORMAT;
@@ -390,12 +429,14 @@ static MMRESULT OutOpen(LPWAVEFORMATEX pwfx, BOOL fQueryOnly)
     if (fQueryOnly)
         return MMSYSERR_NOERROR;
 
+    dwRoute = ResolveDest();                // may ask the TV service (~1 ms)
+
     EnterCriticalSection(&g_cs);
     if (g_out.fOpen) {
         // The MDD keeps one stream state and does not check this itself.
         mmRet = MMSYSERR_ALLOCATED;
     } else if (!AudsConnect() ||
-               !AudsConfig(pwfx->nChannels, pwfx->nSamplesPerSec, OUT_BITS)) {
+               !AudsConfig(pwfx->nChannels, pwfx->nSamplesPerSec, OUT_BITS, dwRoute)) {
         // No VCHIQ, or the firmware refused the service or the format
         mmRet = MMSYSERR_ERROR;
     } else {
@@ -414,6 +455,7 @@ static MMRESULT OutOpen(LPWAVEFORMATEX pwfx, BOOL fQueryOnly)
         g_out.dwFaults     = 0;
         g_out.dwSendErrors = 0;
         g_out.dwTicks      = 0;
+        g_out.dwRoute      = dwRoute;
     }
     LeaveCriticalSection(&g_cs);
 
@@ -488,7 +530,7 @@ static void RunTestTone(void)
     DWORD dwLastQueued = 0;
     AUDS_STATS st;
 
-    if (!AudsConnect() || !AudsConfig(2, TONE_RATE, 16) || !AudsStart()) {
+    if (!AudsConnect() || !AudsConfig(2, TONE_RATE, 16, ResolveDest()) || !AudsStart()) {
         RETAILMSG(1, (L"VCAUD: test tone: AUDS setup failed\r\n"));
         return;
     }
@@ -554,7 +596,7 @@ BOOL PDD_AudioInitialize(DWORD dwIndex)
 
     // The MDD passes the Device Manager active key path as dwIndex.
     hKey = OpenDeviceKey((LPCWSTR)dwIndex);
-    gIntrAudio  = RegReadDword(hKey, REG_SYSINTR, SYSINTR_HDMIAUDIO);
+    gIntrAudio  = RegReadDword(hKey, REG_SYSINTR, SYSINTR_VCAUDIO);
     g_dwDest    = RegReadDword(hKey, REG_DEST, DEFAULT_DEST);
     g_dwQueueMs = RegReadDword(hKey, REG_QUEUE_MS, DEFAULT_QUEUE_MS);
     g_dwClockMs = RegReadDword(hKey, REG_CLOCK_MS, DEFAULT_CLOCK_MS);
@@ -580,7 +622,7 @@ BOOL PDD_AudioInitialize(DWORD dwIndex)
     InitializeCriticalSection(&g_cs);
     memset(&g_out, 0, sizeof(g_out));
     g_hClockEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-    if (g_hClockEvent == NULL || !AudsInit(g_dwDest, dwPriority, g_fVerbose))
+    if (g_hClockEvent == NULL || !AudsInit(dwPriority, g_fVerbose))
         goto fail;
 
     g_fClockExit = FALSE;
@@ -619,6 +661,7 @@ VOID PDD_AudioDeinitialize(VOID)
     WaitForSingleObject(g_hClockThread, 1000);
     CloseHandle(g_hClockThread);
     CloseHandle(g_hClockEvent);
+    TvsvClose();
     AudsDeinit();
     DeleteCriticalSection(&g_cs);
     DeleteCriticalSection(&g_csFeed);
@@ -667,10 +710,11 @@ static MMRESULT GetOutCaps(PWAVEOUTCAPS pCaps)
     pCaps->wMid = MM_MICROSOFT;
     pCaps->wPid = 24;                       // generic wave out
     pCaps->vDriverVersion = 0x0001;
+    // (szPname holds at most 31 characters)
     wcsncpy(pCaps->szPname,
-            (g_dwDest == VC_AUDIO_DEST_HEADPHONES) ? L"Raspberry Pi VideoCore analog audio" :
-            (g_dwDest == VC_AUDIO_DEST_AUTO) ? L"Raspberry Pi VideoCore audio" :
-                                               L"Raspberry Pi HDMI audio",
+            (g_dwDest == VC_AUDIO_DEST_HEADPHONES) ? L"VideoCore audio (analog)" :
+            (g_dwDest == VC_AUDIO_DEST_HDMI) ? L"VideoCore audio (HDMI)" :
+                                               L"VideoCore audio (HDMI/analog)",
             MAXPNAMELEN - 1);
     pCaps->dwFormats = WAVE_FORMAT_1M08 | WAVE_FORMAT_1M16 |
                        WAVE_FORMAT_1S08 | WAVE_FORMAT_1S16 |

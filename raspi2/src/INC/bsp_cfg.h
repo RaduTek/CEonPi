@@ -37,7 +37,7 @@ extern "C" {
 
 // Software SysIntr numbers: no hardware IRQ behind them. A driver raises them
 // with SetInterruptEvent; the OAL accepts them as no-ops (intr.c).
-#define SYSINTR_HDMIAUDIO    (SYSINTR_FIRMWARE+6)   // vcaudio.dll (HDMI audio over VCHIQ)
+#define SYSINTR_VCAUDIO    (SYSINTR_FIRMWARE+6)   // vcaudio.dll (HDMI audio over VCHIQ)
 
 #define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+6)
 

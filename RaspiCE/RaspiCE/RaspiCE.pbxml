@@ -41,7 +41,7 @@
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Debug" FriendlyName="raspi2 ARMV6 Debug">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:HdmiAudio:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
@@ -74,7 +74,7 @@
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:HdmiAudio:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
@@ -107,7 +107,7 @@
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Checked" FriendlyName="raspi2 ARMV6 Checked">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:HdmiAudio:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />

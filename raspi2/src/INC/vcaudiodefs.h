@@ -57,7 +57,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 #define VC_AUDIO_MSG_TYPE_WRITE     8
 #define VC_AUDIO_MSG_TYPE_LATENCY   9
 
-// CONTROL dest
+// CONTROL dest. AUTO is accepted (result 0) but plays nowhere on the current
+// firmware (verified 2026-12-01); vcaudio does its own auto (tvsv.cpp).
 #define VC_AUDIO_DEST_AUTO          0
 #define VC_AUDIO_DEST_HEADPHONES    1   // the firmware's own analog output
 #define VC_AUDIO_DEST_HDMI          2
