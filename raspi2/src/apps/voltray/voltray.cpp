@@ -32,10 +32,19 @@
 #define WM_TRAYNOTIFY       (WM_USER + 1)
 #define TRAY_ID             1
 #define TIMER_TRAY_RETRY    1
+#define TIMER_KEY_SAVE      2           // debounce registry/tooltip update after volume keys
+#define TIMER_KEY_REPEAT    3           // key repeat while Volume Up/Down is held
+
+#define HOTKEY_VOL_MUTE     1
+#define HOTKEY_VOL_DOWN     2
+#define HOTKEY_VOL_UP       3
 
 #define VOL_MAX             100         // slider range 0..100 (%)
 #define VOL_TICK_FREQ       20          // 6 ticks: 0, 20, 40, 60, 80, 100
 #define VOL_PAGE            10
+#define VOL_KEY_STEP        5           // % change per volume up/down key press
+#define VOL_REPEAT_DELAY_MS 400         // initial delay before repeating held volume key
+#define VOL_REPEAT_RATE_MS  80          // repeat interval while held
 
 #define REG_CPL_KEY         L"ControlPanel\\Volume"
 #define REG_CPL_VOLUME      L"Volume"
@@ -64,6 +73,8 @@ static BOOL      g_fTrayAdded;
 static DWORD     g_dwHiddenAt;          // tick count when the popup last closed
 static int       g_nSoundLevel;         // level the feedback sound last played at
 static UINT      g_nTrayRetries;
+static BOOL      g_fKeySavePending;
+static int       g_idRepeatKey;         // HOTKEY_VOL_UP/DOWN while held, 0 otherwise
 
 // ---------------------------------------------------------------------------
 // Volume and registry
@@ -329,6 +340,84 @@ static void ShowTrayMenu(void)
     DestroyMenu(hMenu);
 }
 
+static void StopVolumeRepeat(HWND hwnd)
+{
+    if (g_idRepeatKey != 0) {
+        KillTimer(hwnd, TIMER_KEY_REPEAT);
+        g_idRepeatKey = 0;
+    }
+}
+
+static void ApplyVolumeKeyAction(HWND hwnd, int idHotKey)
+{
+    DWORD dw;
+    BOOL  fWasMute = g_fMute;
+
+    // Pick up changes made elsewhere (Volume & Sounds) while not muted.
+    if (!g_fMute && waveOutGetVolume((HWAVEOUT)0, &dw) == MMSYSERR_NOERROR)
+        g_nLevel = VolumeToLevel(dw);
+
+    switch (idHotKey) {
+    case HOTKEY_VOL_MUTE:
+        g_fMute = !g_fMute;
+        break;
+    case HOTKEY_VOL_DOWN:
+        g_fMute = FALSE;
+        g_nLevel -= VOL_KEY_STEP;
+        if (g_nLevel < 0)
+            g_nLevel = 0;
+        break;
+    case HOTKEY_VOL_UP:
+        g_fMute = FALSE;
+        g_nLevel += VOL_KEY_STEP;
+        if (g_nLevel > VOL_MAX)
+            g_nLevel = VOL_MAX;
+        break;
+    default:
+        return;
+    }
+
+    ApplyVolume();
+
+    if (g_hdlg && IsWindowVisible(g_hdlg)) {
+        SendDlgItemMessage(g_hdlg, IDC_SLIDER, TBM_SETPOS, TRUE, VOL_MAX - g_nLevel);
+        CheckDlgButton(g_hdlg, IDC_MUTE, g_fMute ? BST_CHECKED : BST_UNCHECKED);
+        g_nSoundLevel = g_nLevel;
+    }
+
+    if (g_fMute != fWasMute)
+        UpdateTrayIcon();
+
+    // Debounce registry writes (hive may be on SD card) and tooltip updates.
+    g_fKeySavePending = TRUE;
+    SetTimer(hwnd, TIMER_KEY_SAVE, 1000, NULL);
+}
+
+static void HandleVolumeHotKey(HWND hwnd, int idHotKey, LPARAM lParam)
+{
+    if (idHotKey == HOTKEY_VOL_UP || idHotKey == HOTKEY_VOL_DOWN) {
+        if ((LOWORD(lParam) & MOD_KEYUP) != 0) {
+            if (g_idRepeatKey == idHotKey)
+                StopVolumeRepeat(hwnd);
+            return;
+        }
+        ApplyVolumeKeyAction(hwnd, idHotKey);
+        if ((idHotKey == HOTKEY_VOL_UP && g_nLevel >= VOL_MAX) ||
+            (idHotKey == HOTKEY_VOL_DOWN && g_nLevel <= 0)) {
+            StopVolumeRepeat(hwnd);
+        } else {
+            g_idRepeatKey = idHotKey;
+            SetTimer(hwnd, TIMER_KEY_REPEAT, VOL_REPEAT_DELAY_MS, NULL);
+        }
+        return;
+    }
+
+    if (idHotKey == HOTKEY_VOL_MUTE) {
+        StopVolumeRepeat(hwnd);
+        ApplyVolumeKeyAction(hwnd, idHotKey);
+    }
+}
+
 static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     switch (uMsg) {
@@ -352,6 +441,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         }
         return 0;
 
+    case WM_HOTKEY:
+        HandleVolumeHotKey(hwnd, (int)wParam, lParam);
+        return 0;
+
     case WM_TIMER:
         // The taskbar was not ready yet: try to add the icon again.
         if (wParam == TIMER_TRAY_RETRY) {
@@ -359,6 +452,23 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             g_nTrayRetries++;
             if (g_fTrayAdded || g_nTrayRetries >= 30)   // give up after a minute
                 KillTimer(hwnd, TIMER_TRAY_RETRY);
+        } else if (wParam == TIMER_KEY_SAVE) {
+            KillTimer(hwnd, TIMER_KEY_SAVE);
+            g_fKeySavePending = FALSE;
+            SaveState();
+            UpdateTrayTip();
+        } else if (wParam == TIMER_KEY_REPEAT) {
+            if (g_idRepeatKey == 0) {
+                KillTimer(hwnd, TIMER_KEY_REPEAT);
+            } else {
+                ApplyVolumeKeyAction(hwnd, g_idRepeatKey);
+                if ((g_idRepeatKey == HOTKEY_VOL_UP && g_nLevel >= VOL_MAX) ||
+                    (g_idRepeatKey == HOTKEY_VOL_DOWN && g_nLevel <= 0)) {
+                    StopVolumeRepeat(hwnd);
+                } else {
+                    SetTimer(hwnd, TIMER_KEY_REPEAT, VOL_REPEAT_RATE_MS, NULL);
+                }
+            }
         }
         return 0;
 
@@ -374,6 +484,15 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         return 0;
 
     case WM_DESTROY:
+        StopVolumeRepeat(hwnd);
+        UnregisterHotKey(hwnd, HOTKEY_VOL_MUTE);
+        UnregisterHotKey(hwnd, HOTKEY_VOL_DOWN);
+        UnregisterHotKey(hwnd, HOTKEY_VOL_UP);
+        if (g_fKeySavePending) {
+            KillTimer(hwnd, TIMER_KEY_SAVE);
+            g_fKeySavePending = FALSE;
+            SaveState();
+        }
         HidePopup();
         if (g_fTrayAdded)
             TrayIcon(NIM_DELETE, 0);
@@ -420,6 +539,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
 
     LoadState();
     ApplyVolume();
+
+    RegisterHotKey(g_hwndMain, HOTKEY_VOL_MUTE, 0,         VK_VOLUME_MUTE);
+    RegisterHotKey(g_hwndMain, HOTKEY_VOL_DOWN, MOD_KEYUP, VK_VOLUME_DOWN);
+    RegisterHotKey(g_hwndMain, HOTKEY_VOL_UP,   MOD_KEYUP, VK_VOLUME_UP);
 
     g_fTrayAdded = TrayIcon(NIM_ADD, NIF_MESSAGE | NIF_ICON | NIF_TIP);
     if (!g_fTrayAdded)
