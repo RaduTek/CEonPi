@@ -143,6 +143,7 @@ public:
     STDMETHODIMP SetDestinationPosition(long Left, long Top, long Width, long Height);
     STDMETHODIMP GetDestinationPosition(long *pLeft, long *pTop, long *pWidth, long *pHeight);
     STDMETHODIMP SetSourcePosition(long Left, long Top, long Width, long Height);
+    STDMETHODIMP GetSourcePosition(long *pLeft, long *pTop, long *pWidth, long *pHeight);
 
 private:
     CVcVideoRenderer *m_pVcRenderer;
@@ -179,8 +180,14 @@ public:
     HRESULT DoRenderSample(IMediaSample *pMediaSample);
 
     // Helpers for CVcVideoWindow and CVcBasicVideo
+    // Display size: the coded (cropped) size with the width scaled by the
+    // pixel aspect ratio, so the player keeps the right picture shape
     void GetDefaultVideoSize(LONG *plWidth, LONG *plHeight);
-    void GetClientTargetRect(RECT *prcTarget);
+    // Display x / width <-> coded (source rectangle) units
+    LONG DisplayToCodedX(LONG x);
+    LONG CodedToDisplayX(LONG x);
+    BOOL IsAnamorphic();
+    void GetClientTargetRect(HWND hwnd, RECT *prcTarget);
     BOOL IsFullscreenWindow(HWND hwnd, const RECT *prcClient) const;
     BOOL IsActiveOrStreaming() const { return m_State != State_Stopped; }
     void OnWindowChanged(BOOL fForce);
@@ -216,7 +223,8 @@ private:
     BOOL m_fUseColorKey;
 
     // Video format and IBasicVideo rectangles (protected by m_csOvl for reads)
-    VIDEOINFOHEADER m_vih;
+    VIDEOINFOHEADER m_vih;      // coded size (source rectangle units)
+    LONG m_lParNum, m_lParDen;  // pixel aspect from the frames (VC4_FRAME_INFO)
     BOOL m_fDefaultSource;
     BOOL m_fDefaultTarget;
     RECT m_rcSource;
@@ -403,7 +411,7 @@ LRESULT CVcVideoWindow::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LP
             GetClientRect(hwnd, &rcClient);
             rcTarget = rcClient;
             if (m_pVcRenderer != NULL) {
-                m_pVcRenderer->GetClientTargetRect(&rcTarget);
+                m_pVcRenderer->GetClientTargetRect(hwnd, &rcTarget);
                 fFullscreen = m_pVcRenderer->IsFullscreenWindow(hwnd, &rcClient);
             }
             if (!EqualRect(&rcClient, &rcTarget)) {
@@ -769,19 +777,30 @@ HRESULT CVcBasicVideo::OnUpdateRectangles()
     return NOERROR;
 }
 
+// The video size the player lays out: the display size (pixel aspect
+// applied). Source rectangles stay in coded units (GetVideoFormat).
 STDMETHODIMP CVcBasicVideo::GetVideoSize(long *pWidth, long *pHeight)
 {
-    return CBaseControlVideo::GetVideoSize(pWidth, pHeight);
+    LONG w = 0, h = 0;
+
+    if (pWidth == NULL || pHeight == NULL) return E_POINTER;
+    if (m_pPin == NULL || !m_pPin->IsConnected()) return VFW_E_NOT_CONNECTED;
+    m_pVcRenderer->GetDefaultVideoSize(&w, &h);
+    *pWidth = w;
+    *pHeight = h;
+    return S_OK;
 }
 
 STDMETHODIMP CVcBasicVideo::get_VideoWidth(long *pVideoWidth)
 {
-    return CBaseControlVideo::get_VideoWidth(pVideoWidth);
+    long h;
+    return GetVideoSize(pVideoWidth, &h);
 }
 
 STDMETHODIMP CVcBasicVideo::get_VideoHeight(long *pVideoHeight)
 {
-    return CBaseControlVideo::get_VideoHeight(pVideoHeight);
+    long w;
+    return GetVideoSize(&w, pVideoHeight);
 }
 
 STDMETHODIMP CVcBasicVideo::GetPreferredAspectRatio(long *plAspectX, long *plAspectY)
@@ -807,9 +826,37 @@ STDMETHODIMP CVcBasicVideo::GetDestinationPosition(long *pLeft, long *pTop, long
     return CBaseControlVideo::GetDestinationPosition(pLeft, pTop, pWidth, pHeight);
 }
 
+// The player's source coordinates are in the units of the video size it was
+// given, i.e. display units for anamorphic video (Media Player set the
+// source to 0,0 625x480 for 640x480 coded with pixel aspect 1179:1208,
+// cropping the picture, 2026-12-01): convert to coded units and back
 STDMETHODIMP CVcBasicVideo::SetSourcePosition(long Left, long Top, long Width, long Height)
 {
+    if (m_pVcRenderer->IsAnamorphic()) {
+        VIDEOINFOHEADER *v = m_pVcRenderer->VideoFormat();
+        LONG lDispW = 0, lDispH = 0;
+
+        m_pVcRenderer->GetDefaultVideoSize(&lDispW, &lDispH);
+        if (Left == 0 && Top == 0 && Width == lDispW && Height == lDispH) {
+            return CBaseControlVideo::SetDefaultSourcePosition();
+        }
+        Left = m_pVcRenderer->DisplayToCodedX(Left);
+        Width = m_pVcRenderer->DisplayToCodedX(Width);
+        if (Left < 0) Left = 0;
+        if (Left + Width > v->bmiHeader.biWidth) Width = v->bmiHeader.biWidth - Left;
+    }
     return CBaseControlVideo::SetSourcePosition(Left, Top, Width, Height);
+}
+
+STDMETHODIMP CVcBasicVideo::GetSourcePosition(long *pLeft, long *pTop, long *pWidth, long *pHeight)
+{
+    HRESULT hr = CBaseControlVideo::GetSourcePosition(pLeft, pTop, pWidth, pHeight);
+
+    if (SUCCEEDED(hr) && m_pVcRenderer->IsAnamorphic() && pLeft != NULL && pWidth != NULL) {
+        *pLeft = m_pVcRenderer->CodedToDisplayX(*pLeft);
+        *pWidth = m_pVcRenderer->CodedToDisplayX(*pWidth);
+    }
+    return hr;
 }
 
 //------------------------------------------------------------------------------
@@ -845,6 +892,7 @@ CVcVideoRenderer::CVcVideoRenderer(LPUNKNOWN pUnk, HRESULT *phr)
     m_vih.bmiHeader.biHeight = DEFHEIGHT;
     m_vih.bmiHeader.biPlanes = 1;
     m_vih.bmiHeader.biBitCount = 12;
+    m_lParNum = m_lParDen = 1;
     m_fDefaultSource = TRUE;
     m_fDefaultTarget = TRUE;
     SetRectEmpty(&m_rcSource);
@@ -993,6 +1041,40 @@ BOOL CVcVideoRenderer::EnsureOverlayLocked(const VC4_FRAME_INFO *pfi)
     return TRUE;
 }
 
+// Anamorphic video (pixel aspect not 1:1): Media Player lays the picture out
+// from the coded size (its fullscreen destination for 720x576 was 1350x1080,
+// i.e. 720:576, although it had been told 768x576; 2026-12-01), and in a
+// window the default target simply takes the window's shape. So the
+// renderer places such video itself: the display shape (source size x pixel
+// aspect), as large as fits and centred, in the whole client area in
+// fullscreen, else in the target. Square pixels: the target is left alone.
+static void FitAnamorphic(LONG lParNum, LONG lParDen, LONG lSrcW, LONG lSrcH,
+    const RECT *prcArea, RECT *prcOut)
+{
+    RECT area = *prcArea;
+    LONG aw = area.right - area.left, ah = area.bottom - area.top, w, h;
+    __int64 dw, dh;
+
+    *prcOut = area;
+    if (lParNum <= 0 || lParDen <= 0 || lParNum == lParDen || lSrcW <= 0 || lSrcH <= 0 ||
+        aw <= 0 || ah <= 0) {
+        return;
+    }
+    dw = (__int64)lSrcW * lParNum;      // display shape
+    dh = (__int64)lSrcH * lParDen;
+    if ((__int64)aw * dh > (__int64)ah * dw) {
+        h = ah;                         // area wider: full height, bars left/right
+        w = (LONG)((ah * dw + dh / 2) / dh);
+    } else {
+        w = aw;                         // area taller: full width, bars top/bottom
+        h = (LONG)((aw * dh + dw / 2) / dw);
+    }
+    prcOut->left = area.left + (aw - w) / 2;
+    prcOut->top = area.top + (ah - h) / 2;
+    prcOut->right = prcOut->left + w;
+    prcOut->bottom = prcOut->top + h;
+}
+
 BOOL CVcVideoRenderer::IsFullscreenWindow(HWND hwnd, const RECT *prcClient) const
 {
     if (hwnd == NULL || prcClient == NULL) return FALSE;
@@ -1057,6 +1139,13 @@ BOOL CVcVideoRenderer::ComputeRectsForWindow(const VC4_FRAME_INFO *pfi, RECT *pr
         rcSrc.top = 0;
         rcSrc.right = (LONG)pfi->dwWidth;
         rcSrc.bottom = (LONG)pfi->dwHeight;
+    }
+    // Anamorphic video: the renderer's own placement (see FitAnamorphic)
+    if (pfi->dwParNum > 0 && pfi->dwParDen > 0 && pfi->dwParNum != pfi->dwParDen &&
+        rcTarget.right > rcTarget.left && rcTarget.bottom > rcTarget.top) {
+        RECT rcArea = IsFullscreenWindow(hwnd, &rcClient) ? rcClient : rcTarget;
+        FitAnamorphic((LONG)pfi->dwParNum, (LONG)pfi->dwParDen, rcSrc.right - rcSrc.left,
+            rcSrc.bottom - rcSrc.top, &rcArea, &rcTarget);
     }
     if (rcTarget.right <= rcTarget.left || rcTarget.bottom <= rcTarget.top) {
         if (!m_fLoggedHidden) {
@@ -1223,23 +1312,95 @@ void CVcVideoRenderer::AutoShowWindow()
 
 void CVcVideoRenderer::GetDefaultVideoSize(LONG *plWidth, LONG *plHeight)
 {
-    LONG w = m_vih.bmiHeader.biWidth;
-    LONG h = m_vih.bmiHeader.biHeight;
+    LONG w, h, pn, pd;
+
+    EnterCriticalSection(&m_csOvl);
+    w = m_vih.bmiHeader.biWidth;
+    h = m_vih.bmiHeader.biHeight;
+    pn = m_lParNum;
+    pd = m_lParDen;
+    LeaveCriticalSection(&m_csOvl);
 
     if (h < 0) h = -h;
     if (w <= 0) w = DEFWIDTH;
     if (h <= 0) h = DEFHEIGHT;
+    // Anamorphic: keep the height, scale the width (DVD 720x576 4:3 -> 768,
+    // 16:9 -> 1024)
+    if (pn > 0 && pd > 0 && pn != pd) {
+        w = (LONG)(((__int64)w * pn + pd / 2) / pd);
+    }
     *plWidth = w;
     *plHeight = h;
 }
 
-void CVcVideoRenderer::GetClientTargetRect(RECT *prcTarget)
+BOOL CVcVideoRenderer::IsAnamorphic()
 {
+    BOOL f;
+
+    EnterCriticalSection(&m_csOvl);
+    f = (m_lParNum != m_lParDen);
+    LeaveCriticalSection(&m_csOvl);
+    return f;
+}
+
+LONG CVcVideoRenderer::DisplayToCodedX(LONG x)
+{
+    LONG pn, pd;
+
+    EnterCriticalSection(&m_csOvl);
+    pn = m_lParNum;
+    pd = m_lParDen;
+    LeaveCriticalSection(&m_csOvl);
+    if (pn <= 0 || pd <= 0 || pn == pd) return x;
+    return (LONG)(((__int64)x * pd + pn / 2) / pn);
+}
+
+LONG CVcVideoRenderer::CodedToDisplayX(LONG x)
+{
+    LONG pn, pd;
+
+    EnterCriticalSection(&m_csOvl);
+    pn = m_lParNum;
+    pd = m_lParDen;
+    LeaveCriticalSection(&m_csOvl);
+    if (pn <= 0 || pd <= 0 || pn == pd) return x;
+    return (LONG)(((__int64)x * pn + pd / 2) / pd);
+}
+
+// prcTarget: in the client rectangle, out where the picture goes (the same
+// placement as ComputeRectsForWindow, so the colour key and the border
+// strips painted match the overlay)
+void CVcVideoRenderer::GetClientTargetRect(HWND hwnd, RECT *prcTarget)
+{
+    RECT rcClient = *prcTarget, rcArea;
+    LONG pn, pd, sw, sh;
+
     EnterCriticalSection(&m_csOvl);
     if (!m_fDefaultTarget) {
         *prcTarget = m_rcTarget;
     }
+    if (m_fHaveFrame) {
+        pn = (LONG)m_lastFrame.dwParNum;
+        pd = (LONG)m_lastFrame.dwParDen;
+        sw = m_lastFrame.rcCrop.right - m_lastFrame.rcCrop.left;
+        sh = m_lastFrame.rcCrop.bottom - m_lastFrame.rcCrop.top;
+    } else {
+        pn = m_lParNum;
+        pd = m_lParDen;
+        sw = m_vih.bmiHeader.biWidth;
+        sh = m_vih.bmiHeader.biHeight;
+    }
+    if (!m_fDefaultSource && m_rcSource.right > m_rcSource.left &&
+        m_rcSource.bottom > m_rcSource.top) {
+        sw = m_rcSource.right - m_rcSource.left;
+        sh = m_rcSource.bottom - m_rcSource.top;
+    }
     LeaveCriticalSection(&m_csOvl);
+
+    if (pn > 0 && pd > 0 && pn != pd) {
+        rcArea = IsFullscreenWindow(hwnd, &rcClient) ? rcClient : *prcTarget;
+        FitAnamorphic(pn, pd, sw, sh, &rcArea, prcTarget);
+    }
 }
 
 void CVcVideoRenderer::OnWindowChanged(BOOL fForce)
@@ -1363,25 +1524,71 @@ HRESULT CVcVideoRenderer::CheckMediaType(const CMediaType *pmt)
     if (!m_fOvlSupported) return VFW_E_TYPE_NOT_ACCEPTED;
     if (*pmt->Type() != MEDIATYPE_Video) return VFW_E_TYPE_NOT_ACCEPTED;
     if (*pmt->Subtype() != MEDIASUBTYPE_VC4_FRAME) return VFW_E_TYPE_NOT_ACCEPTED;
-    if (*pmt->FormatType() != FORMAT_VideoInfo ||
-        pmt->FormatLength() < sizeof(VIDEOINFOHEADER)) {
-        return VFW_E_TYPE_NOT_ACCEPTED;
+    if (*pmt->FormatType() == FORMAT_VideoInfo &&
+        pmt->FormatLength() >= sizeof(VIDEOINFOHEADER)) {
+        return S_OK;
     }
-    return S_OK;
+    if (*pmt->FormatType() == FORMAT_VideoInfo2 &&
+        pmt->FormatLength() >= sizeof(VIDEOINFOHEADER2)) {
+        return S_OK;
+    }
+    return VFW_E_TYPE_NOT_ACCEPTED;
+}
+
+static LONG RendGcd(LONG a, LONG b)
+{
+    while (b != 0) {
+        LONG t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
 }
 
 HRESULT CVcVideoRenderer::SetMediaType(const CMediaType *pmt)
 {
-    const VIDEOINFOHEADER *v = (const VIDEOINFOHEADER *)pmt->Format();
+    LONG pn = 1, pd = 1;
 
     EnterCriticalSection(&m_csOvl);
-    m_vih = *v;
-    if (m_vih.bmiHeader.biHeight < 0) m_vih.bmiHeader.biHeight = -m_vih.bmiHeader.biHeight;
+    if (*pmt->FormatType() == FORMAT_VideoInfo2) {
+        // vcvdec states the display aspect at connection (from the stream
+        // or container header it could read before the first frame), so the
+        // player is told the display size from the start
+        const VIDEOINFOHEADER2 *v2 = (const VIDEOINFOHEADER2 *)pmt->Format();
+        memset(&m_vih, 0, sizeof(m_vih));
+        m_vih.rcSource = v2->rcSource;
+        m_vih.rcTarget = v2->rcTarget;
+        m_vih.dwBitRate = v2->dwBitRate;
+        m_vih.dwBitErrorRate = v2->dwBitErrorRate;
+        m_vih.AvgTimePerFrame = v2->AvgTimePerFrame;
+        m_vih.bmiHeader = v2->bmiHeader;
+        if (m_vih.bmiHeader.biHeight < 0) m_vih.bmiHeader.biHeight = -m_vih.bmiHeader.biHeight;
+        if (v2->dwPictAspectRatioX > 0 && v2->dwPictAspectRatioY > 0 &&
+            m_vih.bmiHeader.biWidth > 0 && m_vih.bmiHeader.biHeight > 0) {
+            // PAR = DAR / (width / height)
+            __int64 n = (__int64)v2->dwPictAspectRatioX * m_vih.bmiHeader.biHeight;
+            __int64 d = (__int64)v2->dwPictAspectRatioY * m_vih.bmiHeader.biWidth;
+            while (n > 0x7FFFFFFF || d > 0x7FFFFFFF) {
+                n /= 2;
+                d /= 2;
+            }
+            if (n > 0 && d > 0) {
+                LONG g = RendGcd((LONG)n, (LONG)d);
+                pn = (LONG)n / g;
+                pd = (LONG)d / g;
+            }
+        }
+    } else {
+        m_vih = *(const VIDEOINFOHEADER *)pmt->Format();
+        if (m_vih.bmiHeader.biHeight < 0) m_vih.bmiHeader.biHeight = -m_vih.bmiHeader.biHeight;
+    }
+    m_lParNum = pn;
+    m_lParDen = pd;
     m_fDefaultSource = TRUE;
     m_fDefaultTarget = TRUE;
     LeaveCriticalSection(&m_csOvl);
-    DsLog("vcvrend: connected VC4 zero-copy %dx%d", m_vih.bmiHeader.biWidth,
-        m_vih.bmiHeader.biHeight);
+    DsLog("vcvrend: connected VC4 zero-copy %dx%d, pixel aspect %d:%d", m_vih.bmiHeader.biWidth,
+        m_vih.bmiHeader.biHeight, pn, pd);
     return CBaseVideoRenderer::SetMediaType(pmt);
 }
 
@@ -1530,17 +1737,31 @@ HRESULT CVcVideoRenderer::DoRenderSample(IMediaSample *pMediaSample)
     if (dwRetireWait > 0) Sleep(dwRetireWait);
     if (pToRelease != NULL) pToRelease->Release();
 
-    // Update reported video dimensions if the decoder's crop differs
+    // Update the reported video size if the decoder's crop or the pixel
+    // aspect ratio differs from what the player was told (the player then
+    // asks for the size again and lays the picture out anew)
     {
         LONG cw = fi.rcCrop.right - fi.rcCrop.left;
         LONG ch = fi.rcCrop.bottom - fi.rcCrop.top;
+        LONG pn = (fi.dwParNum > 0 && fi.dwParDen > 0) ? (LONG)fi.dwParNum : 1;
+        LONG pd = (fi.dwParNum > 0 && fi.dwParDen > 0) ? (LONG)fi.dwParDen : 1;
+        BOOL fParChanged = (pn != m_lParNum || pd != m_lParDen);
         if (cw > 0 && ch > 0 &&
-            (cw != m_vih.bmiHeader.biWidth || ch != m_vih.bmiHeader.biHeight)) {
+            (cw != m_vih.bmiHeader.biWidth || ch != m_vih.bmiHeader.biHeight || fParChanged)) {
+            LONG dw, dh;
             EnterCriticalSection(&m_csOvl);
             m_vih.bmiHeader.biWidth = cw;
             m_vih.bmiHeader.biHeight = ch;
+            m_lParNum = pn;
+            m_lParDen = pd;
             LeaveCriticalSection(&m_csOvl);
-            NotifyEvent(EC_VIDEO_SIZE_CHANGED, MAKELPARAM(cw, ch), 0);
+            GetDefaultVideoSize(&dw, &dh);
+            if (fParChanged) {
+                DsLog("vcvrend: pixel aspect %d:%d, %dx%d shown as %dx%d", pn, pd, cw, ch, dw, dh);
+                // The placement changes: repaint the colour key / borders
+                if (m_fOvlCreated) m_window.PaintWindow(FALSE);
+            }
+            NotifyEvent(EC_VIDEO_SIZE_CHANGED, MAKELPARAM(dw, dh), 0);
         }
     }
 

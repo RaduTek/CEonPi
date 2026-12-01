@@ -194,6 +194,7 @@ class CPlayerWindow : public CMPContainer,
    void FitWindowToVideo(long lVideoW, long lVideoH);
    bool ToggleFullScreenIfVideo();
    bool IsFullScreen();
+   bool GetDisplayVideoSize(long *plW, long *plH);
    bool OnSeekRelative(double dSeconds);
    bool OnVolumeStep(int iStep);
 

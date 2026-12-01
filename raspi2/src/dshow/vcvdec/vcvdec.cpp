@@ -38,6 +38,7 @@
 // refused at connection, so the graph falls back to another decoder.
 //
 #include <windows.h>
+#include <string.h>
 #include <streams.h>
 #include <initguid.h>
 #include <vchiqapi.h>
@@ -45,6 +46,7 @@
 #include "dsutil.h"
 #include "vc4frame.h"
 #include "vcdecoder.h"
+#include <vidinfo.h>
 
 #define EOS_TIMEOUT_MS          2000
 #define OUT_THREAD_POLL_MS      20
@@ -53,6 +55,15 @@
 #define MAX_DECODE_WIDTH        1920
 #define MAX_DECODE_HEIGHT       1088
 #define VC4_DUMMY_BUF_SIZE      64          // tiny backing buffer for zero-copy samples
+#define PAR_SCAN_SAMPLES        100         // input samples searched for a stream aspect
+
+// Where the pixel aspect ratio came from (a higher value wins)
+#define PAR_NONE                0
+#define PAR_CONTAINER           1           // VIDEOINFOHEADER2 picture aspect
+#define PAR_STREAM              2           // bitstream header (vidinfo.cpp)
+#define PAR_FILE                3           // MP4 header read from the file (pasp / avcC)
+
+static LONG Gcd(LONG a, LONG b);
 
 // {e436eb81-524f-11ce-9f53-0020af0ba770}
 static const GUID s_MEDIASUBTYPE_MPEG1Payload =
@@ -310,6 +321,11 @@ private:
     void SetOutputLayout(const CMediaType *pmt);
     void CaptureConfig(const BYTE *p, DWORD cb);
     BOOL StartsWithConfig(const BYTE *p, DWORD cb);
+    void SetPar(LONG lNum, LONG lDen, int iSource, const char *pszWhat);
+    void ParFromContainer(const CMediaType *pmt);
+    void ParFromStream(const BYTE *p, DWORD cb);
+    void ParFromFile();
+    void ParFromFormatBlock(const CMediaType *pmt);
     void DeliverFrame(const VCDEC_FRAME *pf);
     void OutputLoop();
     static DWORD WINAPI OutputThread(LPVOID pv);
@@ -321,6 +337,14 @@ private:
     BOOL m_fFrames;
     LONG m_lWidth, m_lHeight;
     REFERENCE_TIME m_tAvgIn;    // 0 = not stated (or not believable)
+
+    // Pixel aspect ratio: the VideoCore decoder reports 1:1 for every stream
+    // (anamorphic DVD and H.264 included), so it comes from the bitstream
+    // header (vidinfo.cpp) or the container; passed on in VC4_FRAME_INFO
+    // and the copy path's VIDEOINFOHEADER2 picture aspect.
+    LONG m_lParNum, m_lParDen;
+    int m_iParSource;           // PAR_*
+    DWORD m_nParScanned;        // input samples searched so far
 
     // Output layout (from the connected / changed output type)
     BOOL m_fZeroCopy;
@@ -534,6 +558,9 @@ CVcVideoDecoder::CVcVideoDecoder(LPUNKNOWN pUnk, HRESULT *phr)
     m_fFrames = TRUE;
     m_lWidth = m_lHeight = 0;
     m_tAvgIn = 0;
+    m_lParNum = m_lParDen = 1;
+    m_iParSource = PAR_NONE;
+    m_nParScanned = 0;
     m_fZeroCopy = FALSE;
     m_fYV12 = TRUE;
     m_lOutStride = m_lOutWidth = m_lOutHeight = 0;
@@ -661,11 +688,15 @@ HRESULT CVcVideoDecoder::CheckTransform(const CMediaType *mtIn, const CMediaType
     (void)mtIn;
     if (*mtOut->Type() != MEDIATYPE_Video) return VFW_E_TYPE_NOT_ACCEPTED;
     if (*mtOut->Subtype() == MEDIASUBTYPE_VC4_FRAME) {
-        if (*mtOut->FormatType() != FORMAT_VideoInfo ||
-            mtOut->FormatLength() < sizeof(VIDEOINFOHEADER)) {
+        if (*mtOut->FormatType() == FORMAT_VideoInfo2 &&
+            mtOut->FormatLength() >= sizeof(VIDEOINFOHEADER2)) {
+            bmi = &((const VIDEOINFOHEADER2 *)mtOut->Format())->bmiHeader;
+        } else if (*mtOut->FormatType() == FORMAT_VideoInfo &&
+            mtOut->FormatLength() >= sizeof(VIDEOINFOHEADER)) {
+            bmi = &((const VIDEOINFOHEADER *)mtOut->Format())->bmiHeader;
+        } else {
             return VFW_E_TYPE_NOT_ACCEPTED;
         }
-        bmi = &((const VIDEOINFOHEADER *)mtOut->Format())->bmiHeader;
         if (bmi->biWidth <= 0 || bmi->biHeight == 0) return VFW_E_TYPE_NOT_ACCEPTED;
         return S_OK;
     }
@@ -698,10 +729,19 @@ HRESULT CVcVideoDecoder::GetMediaType(int iPosition, CMediaType *pmt)
 
     // 0: zero-copy VC4_FRAME (for vcvrend.dll)
     if (iPosition == 0) {
-        VIDEOINFOHEADER *v = (VIDEOINFOHEADER *)pmt->AllocFormatBuffer(sizeof(VIDEOINFOHEADER));
+        // VIDEOINFOHEADER2: the picture aspect tells vcvrend the display
+        // shape at connection, so the player lays out the right size from
+        // the start (the frames carry the pixel aspect as well)
+        VIDEOINFOHEADER2 *v = (VIDEOINFOHEADER2 *)pmt->AllocFormatBuffer(sizeof(VIDEOINFOHEADER2));
         if (v == NULL) return E_OUTOFMEMORY;
         memset(v, 0, sizeof(*v));
         v->AvgTimePerFrame = m_tAvgIn ? m_tAvgIn : DEFAULT_FRAME_TIME;
+        {
+            __int64 x = (__int64)m_lWidth * m_lParNum, y = (__int64)m_lHeight * m_lParDen;
+            LONG g = Gcd((LONG)x, (LONG)y);
+            v->dwPictAspectRatioX = (DWORD)(x / g);
+            v->dwPictAspectRatioY = (DWORD)(y / g);
+        }
         bmi = &v->bmiHeader;
         bmi->biSize = sizeof(BITMAPINFOHEADER);
         bmi->biWidth = m_lWidth;
@@ -712,7 +752,7 @@ HRESULT CVcVideoDecoder::GetMediaType(int iPosition, CMediaType *pmt)
         bmi->biSizeImage = VC4_DUMMY_BUF_SIZE;
         pmt->SetType(&MEDIATYPE_Video);
         pmt->SetSubtype(&MEDIASUBTYPE_VC4_FRAME);
-        pmt->SetFormatType(&FORMAT_VideoInfo);
+        pmt->SetFormatType(&FORMAT_VideoInfo2);
         pmt->SetTemporalCompression(FALSE);
         pmt->SetSampleSize(VC4_DUMMY_BUF_SIZE);
         return S_OK;
@@ -736,8 +776,14 @@ HRESULT CVcVideoDecoder::GetMediaType(int iPosition, CMediaType *pmt)
         if (v == NULL) return E_OUTOFMEMORY;
         memset(v, 0, sizeof(*v));
         v->AvgTimePerFrame = m_tAvgIn ? m_tAvgIn : DEFAULT_FRAME_TIME;
-        v->dwPictAspectRatioX = (DWORD)m_lWidth;
-        v->dwPictAspectRatioY = (DWORD)m_lHeight;
+        // Display aspect = coded size x pixel aspect (known at connection
+        // for DVD; for H.264 from MP4 only once the first sample is seen)
+        {
+            __int64 x = (__int64)m_lWidth * m_lParNum, y = (__int64)m_lHeight * m_lParDen;
+            LONG g = Gcd((LONG)x, (LONG)y);
+            v->dwPictAspectRatioX = (DWORD)(x / g);
+            v->dwPictAspectRatioY = (DWORD)(y / g);
+        }
         bmi = &v->bmiHeader;
         pmt->SetFormatType(&FORMAT_VideoInfo2);
     } else {
@@ -805,18 +851,31 @@ HRESULT CVcVideoDecoder::SetMediaType(PIN_DIRECTION dir, const CMediaType *pmt)
             return VFW_E_TYPE_NOT_ACCEPTED;
         m_cbConfig = 0;
         m_fConfigCaptured = FALSE;
-        // MPEG-1/2: the sequence header is in the format block (MPEG1VIDEOINFO)
-        if (*pmt->FormatType() == FORMAT_MPEGVideo &&
-            pmt->FormatLength() >= sizeof(VIDEOINFOHEADER) + 8) {
-            const DWORD *d = (const DWORD *)(pmt->Format() + sizeof(VIDEOINFOHEADER));
-            DWORD cbSeq = d[1];
-            if (cbSeq >= 4 && cbSeq <= MAX_CONFIG_BYTES &&
-                cbSeq <= pmt->FormatLength() - sizeof(VIDEOINFOHEADER) - 8) {
-                const BYTE *pSeq = (const BYTE *)&d[2];
-                if (pSeq[0] == 0 && pSeq[1] == 0 && pSeq[2] == 1 && pSeq[3] == 0xB3) {
-                    memcpy(m_config, pSeq, cbSeq);
-                    m_cbConfig = cbSeq;
-                    m_fConfigCaptured = TRUE;
+        // MPEG-1/2: the sequence header is in the format block. MPEG1VIDEOINFO
+        // (MPEG-I splitter): VIDEOINFOHEADER, dwStartTimeCode, cbSequenceHeader,
+        // bSequenceHeader[]. MPEG2VIDEOINFO (MPEG-2 demux): VIDEOINFOHEADER2,
+        // dwStartTimeCode, cbSequenceHeader, dwProfile, dwLevel, dwFlags,
+        // dwSequenceHeader[].
+        {
+            DWORD cbHdr = 0, cbSkip = 0;
+            if (*pmt->FormatType() == FORMAT_MPEGVideo) {
+                cbHdr = sizeof(VIDEOINFOHEADER);
+                cbSkip = 8;
+            } else if (*pmt->FormatType() == s_FORMAT_MPEG2Video) {
+                cbHdr = sizeof(VIDEOINFOHEADER2);
+                cbSkip = 20;
+            }
+            if (cbHdr != 0 && pmt->FormatLength() >= cbHdr + cbSkip) {
+                const DWORD *d = (const DWORD *)(pmt->Format() + cbHdr);
+                DWORD cbSeq = d[1];
+                if (cbSeq >= 4 && cbSeq <= MAX_CONFIG_BYTES &&
+                    cbSeq <= pmt->FormatLength() - cbHdr - cbSkip) {
+                    const BYTE *pSeq = pmt->Format() + cbHdr + cbSkip;
+                    if (pSeq[0] == 0 && pSeq[1] == 0 && pSeq[2] == 1 && pSeq[3] == 0xB3) {
+                        memcpy(m_config, pSeq, cbSeq);
+                        m_cbConfig = cbSeq;
+                        m_fConfigCaptured = TRUE;
+                    }
                 }
             }
         }
@@ -824,6 +883,26 @@ HRESULT CVcVideoDecoder::SetMediaType(PIN_DIRECTION dir, const CMediaType *pmt)
         DsLog("vcvdec: input %s %dx%d, %s, frame %u us, sequence header %u bytes", sub, m_lWidth,
             m_lHeight, m_fFrames ? "whole frames" : "stream chunks", (DWORD)(m_tAvgIn / 10),
             m_cbConfig);
+
+        // Pixel aspect: the container's picture aspect, then the sequence
+        // header in the format block (a stream header found in the samples
+        // later wins over both)
+        m_lParNum = m_lParDen = 1;
+        m_iParSource = PAR_NONE;
+        m_nParScanned = 0;
+        ParFromContainer(pmt);
+        if (m_cbConfig > 0) ParFromStream(m_config, m_cbConfig);
+        // Codec data in the format block (stream sources: SPS/PPS from an
+        // RTSP SDP, ASF/AVI extradata)
+        ParFromFormatBlock(pmt);
+        // H.264 / MPEG-4 from CE's MP4 demux: nothing in the format block,
+        // the SPS only in the first sample. Read the MP4 header so the
+        // display size is known now, before the player lays the video out
+        // ('pasp' there also wins over an SPS: what players honour).
+        if (m_iParSource < PAR_FILE &&
+            (m_dwEncoding == MMAL_ENCODING_H264 || m_dwEncoding == MMAL_ENCODING_MP4V)) {
+            ParFromFile();
+        }
     } else {
         SetOutputLayout(pmt);
     }
@@ -853,6 +932,150 @@ HRESULT CVcVideoDecoder::DecideBufferSize(IMemAllocator *pAlloc, ALLOCATOR_PROPE
     if (FAILED(hr)) return hr;
     if (actual.cbBuffer < pProp->cbBuffer) return E_FAIL;
     return S_OK;
+}
+
+//------------------------------------------------------------------------------
+// Pixel aspect ratio
+//
+
+static LONG Gcd(LONG a, LONG b)
+{
+    while (b != 0) {
+        LONG t = a % b;
+        a = b;
+        b = t;
+    }
+    return a;
+}
+
+void CVcVideoDecoder::SetPar(LONG lNum, LONG lDen, int iSource, const char *pszWhat)
+{
+    LONG g;
+
+    if (lNum <= 0 || lDen <= 0 || iSource < m_iParSource) return;
+    g = Gcd(lNum, lDen);
+    lNum /= g;
+    lDen /= g;
+    // Nonsense ratios (a broken header) are ignored
+    if (lNum > 8 * lDen || lDen > 8 * lNum) return;
+    if (lNum != m_lParNum || lDen != m_lParDen || m_iParSource == PAR_NONE) {
+        DsLog("vcvdec: pixel aspect %d:%d from %s (display %dx%d)", lNum, lDen, pszWhat,
+            (LONG)(((__int64)m_lWidth * lNum + lDen / 2) / lDen), m_lHeight);
+    }
+    m_lParNum = lNum;
+    m_lParDen = lDen;
+    m_iParSource = iSource;
+}
+
+// VIDEOINFOHEADER2 / MPEG2VIDEOINFO picture (display) aspect. CE 7's MP4
+// demux writes 1:1 there, which no real picture has: ignored, as is a
+// display aspect equal to the coded size (square pixels anyway).
+void CVcVideoDecoder::ParFromContainer(const CMediaType *pmt)
+{
+    const VIDEOINFOHEADER2 *v;
+    DWORD x, y;
+
+    if ((*pmt->FormatType() != FORMAT_VideoInfo2 && *pmt->FormatType() != s_FORMAT_MPEG2Video) ||
+        pmt->FormatLength() < sizeof(VIDEOINFOHEADER2) || m_lWidth <= 0 || m_lHeight <= 0) {
+        return;
+    }
+    v = (const VIDEOINFOHEADER2 *)pmt->Format();
+    x = v->dwPictAspectRatioX;
+    y = v->dwPictAspectRatioY;
+    if (x == 0 || y == 0 || x == y) return;
+    if ((__int64)x * m_lHeight == (__int64)y * m_lWidth) return;
+    // PAR = DAR / (width / height) = (x * height) / (y * width)
+    SetPar((LONG)(x * (DWORD)m_lHeight), (LONG)(y * (DWORD)m_lWidth), PAR_CONTAINER,
+        "the container's picture aspect");
+}
+
+// Codec data carried in the format block: MPEG1VIDEOINFO / MPEG2VIDEOINFO
+// sequence header bytes, or the extra bytes after a VIDEOINFOHEADER(2).
+// H.264 in any of its three forms (Annex B, avcC, 2-byte length-prefixed);
+// MPEG-4 Part 2 VOL and VC-1 sequence headers with start codes. MPEG-1/2
+// sequence headers are already taken from m_config.
+void CVcVideoDecoder::ParFromFormatBlock(const CMediaType *pmt)
+{
+    const BYTE *p = NULL;
+    DWORD cb = 0, cbFmt = pmt->FormatLength();
+    LONG lNum, lDen;
+    char what[96];
+    BOOL fOk;
+
+    if (m_dwEncoding == MMAL_ENCODING_MP2V || pmt->Format() == NULL) return;
+    if (*pmt->FormatType() == s_FORMAT_MPEG2Video && cbFmt >= sizeof(VIDEOINFOHEADER2) + 20) {
+        // VIDEOINFOHEADER2, dwStartTimeCode, cbSequenceHeader, dwProfile,
+        // dwLevel, dwFlags, dwSequenceHeader[]
+        cb = *(const DWORD *)(pmt->Format() + sizeof(VIDEOINFOHEADER2) + 4);
+        p = pmt->Format() + sizeof(VIDEOINFOHEADER2) + 20;
+        if (cb > cbFmt - sizeof(VIDEOINFOHEADER2) - 20) cb = 0;
+    } else if (*pmt->FormatType() == FORMAT_MPEGVideo && cbFmt >= sizeof(VIDEOINFOHEADER) + 8) {
+        // VIDEOINFOHEADER, dwStartTimeCode, cbSequenceHeader, bSequenceHeader[]
+        cb = *(const DWORD *)(pmt->Format() + sizeof(VIDEOINFOHEADER) + 4);
+        p = pmt->Format() + sizeof(VIDEOINFOHEADER) + 8;
+        if (cb > cbFmt - sizeof(VIDEOINFOHEADER) - 8) cb = 0;
+    } else if (*pmt->FormatType() == FORMAT_VideoInfo2 && cbFmt > sizeof(VIDEOINFOHEADER2)) {
+        p = pmt->Format() + sizeof(VIDEOINFOHEADER2);
+        cb = cbFmt - sizeof(VIDEOINFOHEADER2);
+    } else if (*pmt->FormatType() == FORMAT_VideoInfo && cbFmt > sizeof(VIDEOINFOHEADER)) {
+        p = pmt->Format() + sizeof(VIDEOINFOHEADER);
+        cb = cbFmt - sizeof(VIDEOINFOHEADER);
+    }
+    if (p == NULL || cb < 4) return;
+
+    if (m_dwEncoding == MMAL_ENCODING_H264) {
+        fOk = VidH264ConfigAspect(p, cb, &lNum, &lDen, what, sizeof(what));
+    } else {
+        fOk = VidParseAspect(m_dwEncoding, p, cb, &lNum, &lDen, what, sizeof(what));
+    }
+    if (fOk) {
+        if (strlen(what) + 16 < sizeof(what)) strcat(what, " (format block)");
+        SetPar(lNum, lDen, PAR_STREAM, what);
+    }
+}
+
+// The file the graph plays (its source filter's IFileSourceFilter), if it
+// is an MP4/MOV: its first video track's 'pasp', avcC SPS or 'tkhd'
+void CVcVideoDecoder::ParFromFile()
+{
+    IEnumFilters *pEnum = NULL;
+    IBaseFilter *pFilter = NULL;
+    IFileSourceFilter *pSource = NULL;
+    LPOLESTR pszFile = NULL;
+    AM_MEDIA_TYPE mt;
+    LONG lNum, lDen;
+    char what[96];
+
+    if (m_pGraph == NULL || FAILED(m_pGraph->EnumFilters(&pEnum)) || pEnum == NULL) return;
+    while (pSource == NULL && pEnum->Next(1, &pFilter, NULL) == S_OK) {
+        pFilter->QueryInterface(IID_IFileSourceFilter, (void **)&pSource);
+        pFilter->Release();
+    }
+    pEnum->Release();
+    if (pSource == NULL) return;
+
+    memset(&mt, 0, sizeof(mt));
+    if (SUCCEEDED(pSource->GetCurFile(&pszFile, &mt)) && pszFile != NULL) {
+        if (VidMp4Aspect(pszFile, &lNum, &lDen, what, sizeof(what))) {
+            SetPar(lNum, lDen, PAR_FILE, what);
+        }
+        CoTaskMemFree(pszFile);
+    }
+    if (mt.pbFormat != NULL) CoTaskMemFree(mt.pbFormat);
+    if (mt.pUnk != NULL) mt.pUnk->Release();
+    pSource->Release();
+}
+
+// A sequence-level header in the data (H.264 SPS VUI, MPEG-2 sequence
+// header, MPEG-4 VOL, VC-1 sequence header): wins over the container
+void CVcVideoDecoder::ParFromStream(const BYTE *p, DWORD cb)
+{
+    LONG lNum, lDen;
+    char what[96];
+
+    if (VidParseAspect(m_dwEncoding, p, cb, &lNum, &lDen, what, sizeof(what))) {
+        SetPar(lNum, lDen, PAR_STREAM, what);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -971,6 +1194,13 @@ HRESULT CVcVideoDecoder::Receive(IMediaSample *pSample)
     if (hr == S_OK || hr == VFW_S_NO_STOP_TIME) pts = tStart / 10;
 
     if (!m_fConfigCaptured) CaptureConfig(p, (DWORD)cb);
+    // Look for the pixel aspect in the stream header (H.264 from MP4: the
+    // SPS is only in the first sample) until a stream header gave one
+    if (m_iParSource < PAR_STREAM && m_nParScanned < PAR_SCAN_SAMPLES) {
+        // (a value from the file header is not overridden)
+        m_nParScanned++;
+        ParFromStream(p, (DWORD)cb);
+    }
     if (m_fNeedConfig) {
         m_fNeedConfig = FALSE;
         if (m_cbConfig > 0 && !StartsWithConfig(p, (DWORD)cb)) {
@@ -1123,8 +1353,15 @@ void CVcVideoDecoder::DeliverFrame(const VCDEC_FRAME *pf)
         fi.rcCrop.top = crop.y;
         fi.rcCrop.right = crop.x + crop.width;
         fi.rcCrop.bottom = crop.y + crop.height;
-        fi.dwParNum = (DWORD)par.num;
-        fi.dwParDen = (DWORD)par.den;
+        // The decoder's own value is 1:1 for everything seen so far; use it
+        // only when neither the stream nor the container stated one
+        if (m_iParSource != PAR_NONE) {
+            fi.dwParNum = (DWORD)m_lParNum;
+            fi.dwParDen = (DWORD)m_lParDen;
+        } else {
+            fi.dwParNum = (DWORD)par.num;
+            fi.dwParDen = (DWORD)par.den;
+        }
 
         // From here pOut owns the MMAL buffer; CVcAllocator::ReleaseBuffer
         // returns it to m_dec when the sample's final Release() runs.

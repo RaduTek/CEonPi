@@ -311,8 +311,43 @@ started without arguments it asks for the file with an Open dialog).
   file has MPEG-2 video on PID 0x100 and MPEG-1 Layer II audio on PID 0x101 (PMT 0x1000). The demux
   also registers a `WVC1` output type, so VC-1 in `.ts`/`.m2ts` could follow the mapper.
 
+## Pixel aspect ratio (2026-12-01, verified)
+
+Anamorphic video (DVD 4:3/16:9, H.264 with a SAR or MP4 `pasp`) is shown at its display shape,
+windowed and fullscreen, from the first frame.
+
+- **The VideoCore decoder reports `par 1/1` for everything**, so the aspect comes from headers
+  (`vidinfo.cpp`, moved from vdectest into `vcmmal.lib`, header `src\INC\vidinfo.h`). vcvdec decides
+  it **at input connection**, in this order (later wins):
+  1. the container's `VIDEOINFOHEADER2` picture aspect (DVD from the MPEG-2 demux: 4:3/16:9; CE's
+     MP4 demux writes a bogus 1:1, ignored);
+  2. a sequence header in the format block (`MPEG1VIDEOINFO`/`MPEG2VIDEOINFO`; vcvdec now also takes
+     the MPEG-2 demux's `MPEG2VIDEOINFO` header, which it ignored before), or H.264 codec data there
+     in any form (Annex B, `avcC`, 2-byte length-prefixed `AVC1`: `VidH264ConfigAspect`), or VOL /
+     VC-1 headers in extradata. What stream sources (RTSP SDP) are expected to provide;
+  3. for H.264/MPEG-4 Part 2: the **MP4 file header**, found through the graph's
+     `IFileSourceFilter::GetCurFile` (`VidMp4Aspect`: first video track's `pasp`, else the `avcC`
+     SPS VUI, else `tkhd` vs coded size; reads only `moov`, up to 16 MB). CE's MP4 demux leaves the
+     format block empty and has the SPS only in the first sample, too late for the player's layout.
+  A stream header found in the first 100 samples is the fallback. MPEG-1 aspect codes (a pixel
+  shape table, same field) are not used: MPEG-1 stays square.
+- vcvdec's zero-copy type is now `VIDEOINFOHEADER2` with the display aspect, so **vcvrend knows it
+  at connection** and reports the **display size** (coded width x pixel aspect, same height) through
+  `IBasicVideo::GetVideoSize` / `get_VideoWidth` / `GetPreferredAspectRatio` and its default window
+  size. Media Player and ceplayer then lay out the right size from the start; ceplayer sizes its
+  window once, from `IBasicVideo::GetVideoSize`.
+- **Media Player's quirks (KITL, 2026-12-01):** it does not re-lay out after `EC_VIDEO_SIZE_CHANGED`
+  in a window; its fullscreen destination is computed from the coded shape (1350x1080 for 720x576
+  told 768x576); its source coordinates are in the units of the video size it was told (display
+  units: 0,0 625x480 for 640x480 coded at 1179:1208 cropped the picture). So vcvrend converts source
+  positions display <-> coded for anamorphic video, and places anamorphic video itself: the display
+  shape, as large as fits and centred, in the whole client area in fullscreen, else in the target
+  (the colour key and border painting use the same rectangle). Square pixels: unchanged.
+- Fallback when the aspect only appears in the bitstream (e.g. H.264 in AVI): the frames carry it,
+  vcvrend raises `EC_VIDEO_SIZE_CHANGED` and places the picture correctly; a ceplayer window keeps
+  the coded shape (letterboxed inside).
+
 ## Next steps
-1. Pixel aspect ratio: anamorphic video (DVD 4:3/16:9 flags, H.264 SAR) shown at its coded size.
-2. P4: TS pin mapper.
-3. Our own MP4 demux (iTunes files), when worth it.
-4. P5: further `ceplayer.exe` polish as it comes up.
+1. P4: TS pin mapper.
+2. Our own MP4 demux (iTunes files), when worth it.
+3. P5: further `ceplayer.exe` polish as it comes up.

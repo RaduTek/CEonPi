@@ -1965,9 +1965,7 @@ void CPlayerWindow::FitWindowToVideoIfFill( void )
 {
     long lW = 0, lH = 0;
 
-    if( 3 == m_dwZoomLevel && NULL != m_pMP
-        && SUCCEEDED(m_pMP->get_ImageSourceWidth(&lW))
-        && SUCCEEDED(m_pMP->get_ImageSourceHeight(&lH)) )
+    if( 3 == m_dwZoomLevel && NULL != m_pMP && GetDisplayVideoSize(&lW, &lH) )
     {
         FitWindowToVideo(lW, lH);
     }
@@ -3366,6 +3364,36 @@ bool CPlayerWindow::ToggleFullScreenIfVideo()
     return bResult;
 }
 
+///////////////////////////////////////////////////////////////////////////////
+// Name: CPlayerWindow::GetDisplayVideoSize()
+// Desc: The size to show the video at: the renderer's IBasicVideo video size
+//       (CEonPi's vcvrend reports it with the pixel aspect ratio applied, e.g.
+//       720x576 DVD 16:9 as 1024x576), else the control's image source size.
+//       Returns true if a size was found.
+///////////////////////////////////////////////////////////////////////////////
+bool CPlayerWindow::GetDisplayVideoSize(long *plW, long *plH)
+{
+    IBasicVideo *pBV = NULL;
+
+    *plW = 0;
+    *plH = 0;
+    if (SUCCEEDED(FindInterfaceOnGraph(IID_IBasicVideo, (void **)&pBV)) && NULL != pBV)
+    {
+        if (FAILED(pBV->GetVideoSize(plW, plH)))
+        {
+            *plW = 0;
+            *plH = 0;
+        }
+        pBV->Release();
+    }
+    if ((*plW <= 0 || *plH <= 0) && NULL != m_pMP)
+    {
+        m_pMP->get_ImageSourceWidth(plW);
+        m_pMP->get_ImageSourceHeight(plH);
+    }
+    return (*plW > 0 && *plH > 0);
+}
+
 bool CPlayerWindow::IsFullScreen()
 {
     MPDisplaySizeConstants mpDisplaySize;
@@ -4126,8 +4154,9 @@ void CPlayerWindow::OpenStateChange(long lOldState, long lNewState)
         if (m_pMP)
         {
             long lW = 0, lH = 0;
-            m_pMP->get_ImageSourceWidth(&lW);
-            m_pMP->get_ImageSourceHeight(&lH);
+            GetDisplayVideoSize(&lW, &lH);
+            // The renderer reports the display size (pixel aspect applied)
+            // from the connection on
             if (3 == m_dwZoomLevel && lW > 0 && lH > 0)
             {
                 FitWindowToVideo(lW, lH);
@@ -4177,7 +4206,7 @@ void CPlayerWindow::PlayStateChange(long lOldState, long lNewState)
     case mpPlaying:
         SetState(PLAY);
         break;
-        
+
     case mpWaiting:
         break;
         

@@ -2,12 +2,16 @@
 #
 # Talks to the VideoCore firmware's MMAL worker through VCQ1: (see
 # src\INC\vcmmal.h and src\INC\mmalwire.h). Linked by the hardware decode
-# test (src\apps\vdectest) and later by the DirectShow decoder filter.
-# Applications link $(_PLATLIB)\$(_CPUDEPPATH)\vcmmal.lib and coredll.lib.
+# test (src\apps\vdectest) and the DirectShow decoder filter
+# (src\dshow\vcvdec). vidinfo.cpp (src\INC\vidinfo.h): pixel aspect ratio
+# from video bitstream headers, which the decoder does not report.
+# Applications link $(_PLATLIB)\$(_CPUDEPPATH)\vcmmal.lib, coredll.lib and
+# corelibc.lib (vidinfo.cpp uses _snprintf).
 
 TARGETNAME=vcmmal
 TARGETTYPE=LIBRARY
 RELEASETYPE=PLATFORM
 
 SOURCES= \
-    vcmmal.c
+    vcmmal.c \
+    vidinfo.cpp
