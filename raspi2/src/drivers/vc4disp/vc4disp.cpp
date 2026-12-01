@@ -151,6 +151,7 @@ BOOL DisplayInit(LPCTSTR pszInstance, DWORD monitors)
     settings.fDriverAlpha = ReadRegDword(hKey, VC4DISP_REG_DRIVERALPHA, 0) != 0;
     settings.dwBltProfileSec = ReadRegDword(hKey, VC4DISP_REG_BLTPROFILE, 0);
     settings.fCutout = ReadRegDword(hKey, VC4DISP_REG_CUTOUT, 1) != 0;
+    settings.dwOverlayDecimate = ReadRegDword(hKey, VC4DISP_REG_OVERLAYDECIMATE, 8);
     if (hKey != NULL) RegCloseKey(hKey);
 
     // Must be set before the first blit
@@ -306,6 +307,10 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_dwUiShown = 0;
     m_fUiPending = FALSE;
     m_fCutEnabled = pSettings->fCutout;
+    m_dwOvlDecimateMax = pSettings->dwOverlayDecimate;
+    if (m_dwOvlDecimateMax < 1) m_dwOvlDecimateMax = 1;
+    if (m_dwOvlDecimateMax > 8) m_dwOvlDecimateMax = 8;
+    m_dwOvlDecimateLast = 1;
     m_fCutAllocFailed = FALSE;
     m_pCutMem = NULL;
     m_dwCutBus = 0;

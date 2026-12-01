@@ -103,6 +103,11 @@ IF BSP_VC4DISP
 ; menus and windows over the video stay visible (TCPMP in a window). Costs a
 ; screen-sized buffer (8 MB at 1080p) while keyed video plays; 0 = off.
     "Cutout"=dword:1
+; OverlayDecimate: largest vertical decimation (1, 2, 4, 8) of a video
+; overlay shrunk by more than 2x vertically: the plane reads every 2nd/4th/
+; 8th source line. 1080p shrunk to 25-50% lost the HDMI signal without it.
+; 1 = off.
+    "OverlayDecimate"=dword:8
 ; VideoMemoryMB: off-screen video memory heap for DirectDraw surfaces in MB
 ; (vc4vidmem.cpp). The CE 7 window compositor (pulled in by the Video Player
 ; and Photo Viewer catalog items) asks for one such surface per window and

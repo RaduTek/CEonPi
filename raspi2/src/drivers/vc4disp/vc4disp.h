@@ -96,6 +96,11 @@
 // the cutout plane (vc4cutout.cpp; DirectDraw DDOVERLAYCAPS_CKEYDEST), 0 off
 #define VC4DISP_REG_CUTOUT          L"Cutout"
 
+// DWORD: largest vertical decimation factor (1, 2, 4 or 8) for a video
+// overlay scaled down by more than 2x vertically (vc4overlay.cpp
+// OverlayBuildTag); default 8, 1 = off
+#define VC4DISP_REG_OVERLAYDECIMATE L"OverlayDecimate"
+
 // Driver settings, read from the registry by DisplayInit
 typedef struct {
     BOOL  fCachedFb;
@@ -115,6 +120,7 @@ typedef struct {
     BOOL  fDriverAlpha;
     DWORD dwBltProfileSec;
     BOOL  fCutout;
+    DWORD dwOverlayDecimate;
 } VC4DISP_SETTINGS;
 
 // Blit profiler (vc4prof.cpp): one table entry per kind of blit
@@ -461,6 +467,10 @@ private:
     // HVS overlay plane probe (vc4overlay.cpp)
     DWORD  m_dwOverlayProbe;        // 0 none, 1 YUV probe, 2 ARGB probe
     BOOL   m_fOverlayProbeStarted;
+
+    // Vertical decimation of a strongly downscaled overlay (OverlayBuildTag)
+    DWORD  m_dwOvlDecimateMax;      // registry OverlayDecimate (1 = off)
+    DWORD  m_dwOvlDecimateLast;     // factor last sent, for the log line
 
     // Helper functions
     UINT8* QueryModeInfo(int modeNumber);

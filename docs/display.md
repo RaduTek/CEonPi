@@ -265,6 +265,15 @@ video decode (VCHIQ/MMAL) that feeds the overlay: `docs/hwdecode.md`.
   accepted, TCPMP shows none. **Application-facing documentation of the escape (video overlay, UI
   plane, colour key) is `docs/overlay.md`.** B3 (AlphaBlend translucency into the cutout) is parked:
   XAML hands the driver opaque pixels and translucent UI over video belongs on the UI plane.
+- **Overlay vertical decimation verified (2026-12-01, Pi 1 Model B, 1080p H.264 in ceplayer):** a
+  1080p plane shrunk to 25-50% (e.g. 736x414) made the HDMI output go "out of range" while the
+  decoder ran; pausing brought it back, 360p never did it. Probably HVS time/bandwidth (the plane
+  reads every source line it shrinks, plus the screen-sized cutout plane and decoder traffic;
+  cause not measured). `OverlayBuildTag` now multiplies the pitch by d (2/4/8) and divides the
+  height and source rect, so the plane reads every d-th line and never shrinks more than 2x
+  vertically; the firmware derives the chroma pitch from the luma pitch, so chroma follows.
+  Verified: HDMI stays up through the whole range. Log `vc4disp: overlay: vertical decimation d (...)` on each change.
+  Registry `OverlayDecimate` (default 8, 1 = off).
 - TCPMP's "Show video in background" (`PLAYER_SHOWINBACKGROUND`, default off on CE): TCPMP hides
   the overlay itself when it thinks it is not the foreground app (`player.c` `UpdateVideoEx`); a
   hidden paused video is TCPMP behaviour, not the driver.

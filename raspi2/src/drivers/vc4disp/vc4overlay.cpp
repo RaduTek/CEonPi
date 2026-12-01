@@ -766,6 +766,7 @@ DWORD Vc4GPE::OverlayBuildTag(DWORD *pTag)
     __int64 sx, sy, sw, sh, dw, dh;
     LONG dl, dt, dr, db, cut;
     LONG scrW = m_nScreenWidth, scrH = m_nScreenHeight;
+    DWORD pitch, height, d;
 
     pTag[0] = TAG_SET_PLANE;
     pTag[1] = SET_PLANE_WORDS * sizeof(DWORD);
@@ -808,10 +809,39 @@ DWORD Vc4GPE::OverlayBuildTag(DWORD *pTag)
     sh = (sh * (db - dt)) / dh;
     if (sw <= 0 || sh <= 0) return 3 + SET_PLANE_WORDS;
 
+    // Vertical decimation. A 1080p plane shrunk to 25-50% of its height
+    // made the HDMI output drop out ("out of range") while the decoder ran
+    // (2026-12-01, Pi 1 Model B); the HVS reads every source line it
+    // shrinks, so it probably runs out of time or memory bandwidth per
+    // output line (unverified). Multiplying the pitch by d makes the plane
+    // read every d-th line (the firmware derives the chroma pitch from the
+    // luma pitch, so the chroma lines are skipped the same way), keeping the
+    // vertical shrink at 2x or less.
+    pitch = m_dwPlanePitch;
+    height = m_dwPlaneHeight;
+    d = 1;
+    while (d < m_dwOvlDecimateMax && pitch * d * 2 <= 0xFFFF &&
+        sh > ((__int64)(db - dt) << 17) * d) {
+        d *= 2;
+    }
+    if (d > 1) {
+        pitch *= d;
+        height /= d;
+        sy /= d;
+        sh /= d;
+        if (sy + sh > ((__int64)height << 16)) sh = ((__int64)height << 16) - sy;
+        if (sh <= 0) return 3 + SET_PLANE_WORDS;
+    }
+    if (d != m_dwOvlDecimateLast) {
+        m_dwOvlDecimateLast = d;
+        RETAILMSG(1, (L"vc4disp: overlay: vertical decimation %u (source %u "
+            L"lines -> %d)\r\n", d, (DWORD)((sh * d) >> 16), db - dt));
+    }
+
     // Planar 4:2:0, the Y/U/V bus addresses of the buffer on screen
     w[0] |= (VC_IMAGE_YUV420 << 16) | (((DWORD)m_ovlLayer & 0xFF) << 24);
-    w[1] = m_dwPlaneWidth | (m_dwPlaneHeight << 16);
-    w[2] = m_dwPlanePitch;
+    w[1] = m_dwPlaneWidth | (height << 16);
+    w[2] = pitch;
     w[3] = (DWORD)sx;
     w[4] = (DWORD)sy;
     w[5] = (DWORD)sw;
