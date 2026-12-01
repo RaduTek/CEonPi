@@ -138,6 +138,17 @@ ENDIF BSP_AUDIO
 ENDIF BSP_NOAUDIO !
 ; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
 
+; HDMI audio driver (src\drivers\vcaudio): PCM to the VideoCore firmware's
+; audio service over VCHIQ. Optional: set BSP_HDMIAUDIO=1 (catalog item
+; "HDMI audio (VideoCore)"); needs BSP_VCHIQ=1 and the Waveform Audio item.
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_HDMIAUDIO
+    vcaudio.dll        $(_FLATRELEASEDIR)\vcaudio.dll                  NK     SHK
+ENDIF BSP_HDMIAUDIO
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
 ; VCHIQ (src\drivers\vchiq): message queue interface to the VideoCore
 ; firmware, the transport for hardware video decode. Optional: set
 ; BSP_VCHIQ=1 (catalog item "VideoCore VCHIQ interface").

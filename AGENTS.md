@@ -69,7 +69,8 @@ controller so keyboards, mice and USB Ethernet work.
   (drops the whole USB stack), so keep it as an outer gate, never repurpose it. The sample design
   `RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in all three configurations.
   Video/media items: `BSP_VCHIQ`, `BSP_VDECTEST`, `BSP_VID32`, the DirectShow items
-  `BSP_DSPROBE`, `BSP_DSHOW_VCVDEC`, `BSP_DSHOW_AACDEC` (see the sections below and
+  `BSP_DSPROBE`, `BSP_DSHOW_VCVDEC`, `BSP_DSHOW_AACDEC`; audio items `BSP_AUDIO` (analog) and
+  `BSP_HDMIAUDIO` (HDMI) (see the sections below and
   `docs/catalog_items.md`).
   Core OS dependencies live in `raspi2/cebasecesysgen.bat` (`if "%BSP_X%"=="1" set SYSGEN_Y=1`,
   the stock IMX313DS pattern; cesysgen.bat calls it first in each pass). Tested 2026-11-23: a
@@ -255,6 +256,24 @@ controller so keyboards, mice and USB Ethernet work.
   silence made playback choppy.
 - IST priority 110 (`Priority256`); at 251 KITL output during boot starved it. Registry `Dither`
   (0/1/2, default 2 = TPDF + noise shaping).
+
+## HDMI audio (`vcaudio`) - working (2026-12-01, branch `hdmi-audio`)
+- **Read `docs/hdmiaudio.md` first.** Source `src\drivers\vcaudio` (`vcaudio.dll`, catalog item
+  `BSP_HDMIAUDIO`, needs `BSP_VCHIQ`): wave PDD over `wavemdd.lib` that sends PCM to the firmware's
+  'AUDS' service through `VCQ1:` (wire format `src\INC\vcaudiodefs.h`, BSD userland header).
+- No IRQ: software SysIntr `SYSINTR_HDMIAUDIO` = 22 (`bsp_cfg.h`, a no-op in the OAL's `intr.c`),
+  raised with `SetInterruptEvent` on each COMPLETE and after copying. Needs `src\oal` rebuilt.
+- **Registry `Order` is hex** (vchiq `dword:28` = 40). vcaudio is `dword:2C`: after vchiq (it needs
+  `VCQ1:`), before pwmaudio (`dword:30`), so HDMI is wave device 0. First test (2026-12-01): plays at
+  the desktop and in CEPlayer; the boot sound lost its start (HDMI sink lock-in, assumed), hence the
+  warm-up silence at load and no STOP at close (the firmware stays started). Second test: only one
+  of three displays cut the boot sound; quick volume-tray dings locked the driver (byte credit reset
+  per stream while the firmware still held ~23 KB). Credit now runs across streams (cleared by
+  STOP only) + 500 ms stall watchdog. The lock-up remained: **rewritten on the pwmaudio model**
+  (verified 2026-12-01: 182 rapid volume-tray sounds, no lock-up): a clock thread (5 ms, `ClockMs`) is the only thing that wakes the MDD and the only
+  sender to the firmware (never under the MDD lock); the MDD copies into a ring limited to a
+  `QueueMs` window (ring + firmware). Never wake the MDD from inside `WPDM_START` (the mixer's
+  `waveOutWrite`): the software mixer expects DMA-like, real-time-paced buffer returns.
 
 ## Reference code
 CSUD (Chadderz's Simple USB Driver), Linux dwc2, FreeBSD dwc_otg and the USPi and Circle

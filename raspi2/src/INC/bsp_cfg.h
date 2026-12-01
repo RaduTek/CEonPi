@@ -35,7 +35,11 @@ extern "C" {
 #define SYSINTR_DISPDMA      (SYSINTR_FIRMWARE+4)   // display DMA channel, GPU IRQ 21
 #define SYSINTR_VCHIQ        (SYSINTR_FIRMWARE+5)   // ARM doorbell 0 (basic IRQ 2), VCHIQ
 
-#define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+5)
+// Software SysIntr numbers: no hardware IRQ behind them. A driver raises them
+// with SetInterruptEvent; the OAL accepts them as no-ops (intr.c).
+#define SYSINTR_HDMIAUDIO    (SYSINTR_FIRMWARE+6)   // vcaudio.dll (HDMI audio over VCHIQ)
+
+#define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+6)
 
 // DMA channel used by the PWM audio driver (pwmaudio.dll). Fixed because the
 // OAL routes its interrupt (GPU IRQ 16 + channel) to SYSINTR_AUDIO. Channel 4

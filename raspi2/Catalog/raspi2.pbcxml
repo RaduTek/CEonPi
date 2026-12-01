@@ -17,6 +17,7 @@
     <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdOffload:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Audio:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:HdmiAudio:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vchiq:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:AudioTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VolTray:raspi2</BspItemId>
@@ -213,6 +214,17 @@
     <SourceCode>
       <Title>PWM AUDIO DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\PWMAUDIO</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:HdmiAudio:raspi2">
+    <Title>HDMI audio (VideoCore)</Title>
+    <Description>HDMI audio driver (vcaudio.dll): sends PCM to the VideoCore firmware's audio service over VCHIQ. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). With the analog item too, HDMI is the default wave device. Sysgen adds the Waveform Audio component (SYSGEN_AUDIO). Sets BSP_HDMIAUDIO=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_HDMIAUDIO</Variable>
+    <Location>Device Drivers\Audio</Location>
+    <SourceCode>
+      <Title>HDMI AUDIO DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\VCAUDIO</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:Vchiq:raspi2">

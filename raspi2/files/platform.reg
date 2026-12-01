@@ -394,6 +394,48 @@ ENDIF BSP_AUDIO
 ENDIF BSP_NOAUDIO !
 ; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
 
+; HDMI audio (src\drivers\vcaudio): PCM to the VideoCore firmware's audio
+; service 'AUDS' over vchiq.dll (VCQ1:). Optional: catalog item "HDMI audio
+; (VideoCore)" sets BSP_HDMIAUDIO=1; needs BSP_VCHIQ=1 and the Waveform Audio
+; catalog item. Order is hex: 0x2C (44) is after vchiq (0x28 = 40), which must
+; be loaded first, and before pwmaudio (0x30 = 48), so HDMI is the first wave
+; device (the default) when both are in the image. See docs\hdmiaudio.md.
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_HDMIAUDIO
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\VcAudio]
+   "Prefix"="WAV"
+   "Dll"="vcaudio.dll"
+   "Index"=dword:2
+   "Order"=dword:2C
+   ; Software SysIntr (no IRQ), SYSINTR_HDMIAUDIO (= 22) in the OAL: the
+   ; driver's clock thread raises it with SetInterruptEvent to wake the
+   ; MDD's IST, like a DMA interrupt.
+   "SysIntr"=dword:16
+   ; Firmware output: 2 = HDMI, 1 = the firmware's own analog output (the
+   ; jack; leave out BSP_AUDIO then, both would drive its PWM). 0 = "auto"
+   ; is accepted by the firmware but plays nowhere (verified 2026-12-01).
+   "Destination"=dword:2
+   ; Audio held ahead of playback (the driver's ring plus the firmware's
+   ; buffer), in ms (20..300).
+   "QueueMs"=dword:78
+   ; Clock period in ms (1..20): the driver sends to the firmware and wakes
+   ; the MDD this often while a sound plays (pwmaudio's DMA: ~5.8 ms).
+   "ClockMs"=dword:5
+   ; 1 = at load, play 0.5 s 440 Hz on the left, then 0.5 s 880 Hz on the
+   ; right, and log the firmware's COMPLETE messages (bring-up test).
+   "TestTone"=dword:0
+   ; 1 = log every open and close with statistics, and the write/COMPLETE
+   ; cadence every 10 s while there is traffic.
+   "Verbose"=dword:0
+   ; Clock, MDD IST and receive thread priority (110), as pwmaudio.
+   "Priority256"=dword:6E
+   ; Publish the audio device interface for waveapi.
+   "IClass"=multi_sz:"{37168569-61C4-45fd-BD54-9442C7DBA46F}"
+ENDIF BSP_HDMIAUDIO
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
 ; VCHIQ - message queue interface to the VideoCore firmware (src\drivers\vchiq),
 ; the transport for hardware video decode (MMAL). Optional: catalog item
 ; "VideoCore VCHIQ interface" sets BSP_VCHIQ=1.

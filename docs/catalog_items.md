@@ -7,7 +7,7 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
 - **Applications**
     - **CPU Idle Monitor (demo)** (`BSP_IDLEMON`) - shows CPU load, the % of idle CPU time and `GetIdleTime()`, with a desktop shortcut
     - **Shut Down dialog (poweroff.exe)** (`BSP_POWEROFF`) - convenient way of shutting down or restarting the OS, with a desktop shortcut
-    - **Audio test (audiotest.exe)** (`BSP_AUDIOTEST`) - plays left/right test tones in several formats and reports timing; `audiotest file.wav` plays a WAV file <br> Selects Waveform Audio. Needs an audio driver
+    - **Audio test (audiotest.exe)** (`BSP_AUDIOTEST`) - lists the output devices, plays left/right test tones in several formats and reports timing; `audiotest -dev N` plays them on device N, `audiotest file.wav` plays a WAV file <br> Selects Waveform Audio. Needs an audio driver
     - **Volume tray icon (voltray.exe)** (`BSP_VOLTRAY`) - speaker icon in the taskbar with a volume slider and a Mute box, started from the Startup folder <br> Selects Waveform Audio, Common Control and Standard Shell. Needs an audio driver
     - **GDI benchmark (gdibench.exe)** (`BSP_GDIBENCH`) - times the display driver (fills, inverts, scrolling, text, image copies from 16/24/32 bpp bitmaps, stretch, transparent and alpha blits, screen readbacks), with a desktop shortcut; results on screen and in the debug output
     - **Video overlay test (ovltest.exe)** (`BSP_OVLTEST`) - animates a 640x360 YUV test pattern on the hardware video overlay (YV12 and I420, double and triple buffering, a moving window, clipping, the UI plane over the video, the destination colour key with GDI drawing over the video), with a desktop shortcut; frame rate and idle time on screen and in the debug output <br> Needs the "Display: VideoCore IV (vc4disp)" item. See [overlay.md](overlay.md)
@@ -25,6 +25,7 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
     - **DVD LPCM audio decoder (DirectShow)** (`BSP_DSHOW_LPCM`) - `lpcmdec.dll`: DVD-Video LPCM sound from `.vob` and MPEG-2 program streams to 16-bit PCM (first two channels). Without it the audio renderer plays the big-endian samples as noise <br> Selects DirectShow, Waveform Audio and the MPEG-2 demultiplexer
 - **Device Drivers\Audio**
     - **Analog audio (Pi 1 3.5 mm jack)** (`BSP_AUDIO`) - PWM audio driver for the 3.5 mm jack of the Pi 1 (the Pi Zero has no jack), see [docs/audio.md](docs/audio.md) <br> Selects Waveform Audio
+    - **HDMI audio (VideoCore)** (`BSP_HDMIAUDIO`) - `vcaudio.dll`: sends PCM to the VideoCore firmware's audio service over VCHIQ, which plays it on HDMI. With the analog item too, HDMI is the default wave device. See [hdmiaudio.md](hdmiaudio.md) <br> Selects Waveform Audio. Needs the "VideoCore VCHIQ interface" item
 - **Device Drivers\Display Options**
     - **32 bpp desktop (ARGB framebuffer)** (`BSP_VID32`) - boots with a 32 bpp ARGB framebuffer instead of 16 bpp RGB565 (OAL, boot console and splash; vc4disp follows). Experimental. Rebuild `src\oal` and `src\Common` after changing it
 - **Device Drivers\Display** (choose one; with neither the image has no BSP display driver, which is untested)

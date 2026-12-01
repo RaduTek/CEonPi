@@ -7,7 +7,9 @@ The driver is `pwmaudio.dll`, a PDD under Microsoft's wave MDD; CE 7's wave API 
 sits on top and mixes all applications' streams in software.
 
 > Build/boot mechanics for the whole BSP live in `CLAUDE.md`. The Pi Zero has no jack (see Future
-> work).
+> work). HDMI audio is a separate driver (`vcaudio.dll`, through the firmware): see
+> [hdmiaudio.md](hdmiaudio.md). With both in the image HDMI is the default device and this one is
+> device 1 (`audiotest -dev 1`).
 
 ## Current state
 

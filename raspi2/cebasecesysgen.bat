@@ -44,6 +44,7 @@ if "%BSP_SDOFFLOAD%"=="1" set SYSGEN_MSPART=1
 @REM "Analog audio (Pi 1 3.5 mm jack)" and "Audio test (audiotest.exe)":
 @REM Waveform Audio
 if "%BSP_AUDIO%"=="1" set SYSGEN_AUDIO=1
+if "%BSP_HDMIAUDIO%"=="1" set SYSGEN_AUDIO=1
 if "%BSP_AUDIOTEST%"=="1" set SYSGEN_AUDIO=1
 
 @REM "Display: VideoCore IV (vc4disp)": DirectDraw (the driver is a DDGPE: the

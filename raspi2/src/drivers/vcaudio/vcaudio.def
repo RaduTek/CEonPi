@@ -1,0 +1,14 @@
+;
+; HDMI audio driver (VideoCore 'AUDS' service). The WAV_* stream entry points
+; come from the Microsoft wave MDD (wavemdd.lib); the PDD is wavepdd.cpp.
+;
+LIBRARY         VCAUDIO
+
+EXPORTS
+                WAV_Init
+                WAV_Deinit
+                WAV_Open
+                WAV_Close
+                WAV_IOControl
+                WAV_PowerUp
+                WAV_PowerDown
