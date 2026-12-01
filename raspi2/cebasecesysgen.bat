@@ -49,9 +49,43 @@ if "%BSP_AUDIOTEST%"=="1" set SYSGEN_AUDIO=1
 @REM "Display: VideoCore IV (vc4disp)": DirectDraw (the driver is a DDGPE: the
 @REM DirectDraw primary now, the hardware video overlay next)
 if "%BSP_VC4DISP%"=="1" set SYSGEN_DDRAW=1
+@REM "DirectShow probe (test only)": DirectShow with the MPEG-4 and MPEG-2
+@REM demultiplexers (the streams the probe is there to look at)
+if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
+@REM "DirectShow graph probe tool (dsprobe.exe only)": the same, without the
+@REM probe filter
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
+@REM "VideoCore video decoder (DirectShow)": DirectShow and the MPEG-4
+@REM demultiplexer (MP4 files); the MPEG-1 splitter, AVI and ASF readers come
+@REM with the OS design's own DirectShow items
+if "%BSP_DSHOW_VCVDEC%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSHOW_VCVDEC%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+@REM "VideoCore overlay video renderer (DirectShow)": DirectShow
+if "%BSP_DSHOW_VCVREND%"=="1" set SYSGEN_DSHOW=1
+@REM "AAC audio decoder (DirectShow, fdk-aac)": DirectShow (its audio renderer
+@REM is always included), Waveform Audio, the MPEG-4 demultiplexer
+if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_AUDIO=1
+if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+@REM "DVD LPCM audio decoder (DirectShow)": DirectShow, Waveform Audio and the
+@REM MPEG-2 demultiplexer (the only CE 7 filter that delivers DVD LPCM)
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_AUDIO=1
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
 
 @REM "Volume tray icon (voltray.exe)": Waveform Audio, Common Control (trackbar),
 @REM Standard Shell (taskbar notification area)
 if "%BSP_VOLTRAY%"=="1" set SYSGEN_AUDIO=1
 if "%BSP_VOLTRAY%"=="1" set SYSGEN_COMMCTRL=1
 if "%BSP_VOLTRAY%"=="1" set SYSGEN_STANDARDSHELL=1
+
+@REM "Media Player (ceplayer.exe)": DirectShow, WMP OCX, Common Controls,
+@REM Common Dialogs
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_DSHOW_WMP=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_COMMCTRL=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_COMMDLG=1

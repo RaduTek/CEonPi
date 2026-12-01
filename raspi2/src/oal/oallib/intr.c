@@ -190,6 +190,13 @@ BOOL OEMInterruptEnable(DWORD dwSysIntr, LPVOID pvData, DWORD cbData)
 		}
 		break;
 
+	case SYSINTR_VCHIQ:
+		{
+			// ARM doorbell 0 (the VideoCore rings it for VCHIQ), basic register.
+			*pIrqEnabBaseReg = RASPI_BASE_ARMDOORBEL0;
+		}
+		break;
+
 	case SYSINTR_RESCHED:
 		{
 			*pIrqEnabIrq1Reg = RASPI_IRQR1_TIMER3;
@@ -246,6 +253,12 @@ void OEMInterruptDisable(DWORD dwSysIntr)
 	case SYSINTR_DISPDMA:
 		{
 			*pIrqDisabIrq1Reg = RASPI_IRQR1_DISPDMA;
+		}
+		break;
+
+	case SYSINTR_VCHIQ:
+		{
+			*pIrqDisabBaseReg = RASPI_BASE_ARMDOORBEL0;
 		}
 		break;
 
@@ -314,6 +327,12 @@ void OEMInterruptDone(DWORD dwSysIntr)
 	case SYSINTR_DISPDMA:
 		{
 			*pIrqEnabIrq1Reg = RASPI_IRQR1_DISPDMA;
+		}
+		break;
+
+	case SYSINTR_VCHIQ:
+		{
+			*pIrqEnabBaseReg = RASPI_BASE_ARMDOORBEL0;
 		}
 		break;
 
@@ -580,6 +599,16 @@ VidCON_WriteDebugByteExtern('#');
 			// re-enables it.
 			*pIrqDisabIrq2Reg = RASPI_IRQR2_VC_ARASANSDIO;
 			SysIntr = SYSINTR_SDHC;
+		}
+		// ------------------------------------
+		// ARM doorbell 0: the VideoCore signals VCHIQ. The doorbell stays
+		// pending until the VCHIQ IST reads (and so clears) BELL0, so mask it
+		// here; OEMInterruptDone re-enables it.
+		// ------------------------------------
+		else if (dwBasePend & RASPI_BASE_ARMDOORBEL0)
+		{
+			*pIrqDisabBaseReg = RASPI_BASE_ARMDOORBEL0;
+			SysIntr = SYSINTR_VCHIQ;
 		}
 		// ------------------------------------
 		// Check for UART 0 int (KITL)

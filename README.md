@@ -30,8 +30,8 @@ Most of the work was done on the Pi 1 Model B. Images are also tested on the Pi 
 
 | Board | Features |
 |-|-|
-| Pi 1 Model B | HDMI, USB host, Ethernet, 3.5mm Audio |
-| Pi Zero (W) | HDMI, USB host |
+| Pi 1 Model B | HDMI, USB host, Ethernet, 3.5mm Audio, hardware video decode |
+| Pi Zero (W) | HDMI, USB host, hardware video decode |
 
 ## Installation
 
@@ -48,6 +48,8 @@ These are hardware features that are functional
 | UART | Basic | Used for KITL debugger connection with Visual Studio |
 | [Audio](docs/audio.md) | Complete | Support PWM audio output on the Pi 1 Model B with dithering enhancements for quality |
 | Display | Accelerated (CPU/DMA/GPU) | HDMI or composite TV output at the native display resolution (from the firmware, or set in `config.txt`), 16 bpp. Faster software drawing (cached framebuffer, optimized blits), DMA fills, VideoCore hardware cursor, direct framebuffer access for video players. DirectDraw with a hardware video overlay[^3]: YV12 video scaled and colour-converted by the VideoCore. See [catalog items](docs/catalog_items.md) |
+| [Hardware video decode](docs/hwdecode.md) | Working | VideoCore H.264, MPEG-4 Part 2, H.263, MPEG-2 and VC-1 (WVC1) decoding through VCHIQ/MMAL, shown zero copy on the HVS overlay[^4] |
+| [DirectShow](docs/dshow.md) | Working | VideoCore video decoder, zero-copy overlay renderer and AAC/DVD LPCM decoder filters, with the Media Player (`ceplayer.exe`) playing MP4, AVI, MPG and VOB files |
 | [USB Host](docs/usb.md) | Almost complete | Supports all speeds (low[^1], full, high), USB hubs, input devices and mass storage  |
 | [SD Host](docs/sdhost.md) | Basic | Mounts FAT/exFAT partitions from the SD card, read and write. PIO only[^2] |
 | [USB Ethernet](docs/ethernet.md) | Working | SMSC LAN9512 on the Pi 1 Model B: DHCP, IPv4/IPv6, firmware MAC address. ~5.6 MB/s receive, ~3.8 MB/s send (Release build) |
@@ -60,7 +62,9 @@ This is a hardware limitation of the DWC2 controller, see [docs/usb.md](docs/usb
 
 [^2]: SD transfers use PIO (programmed I/O), not DMA. The BCM2835 Arasan's built-in SDHCI DMA (SDMA/ADMA2) does not work: the controller needs the external BCM DMA engine with EMMC DREQ pacing (as the FreeBSD and Linux drivers use), which the CE standard SD host MDD cannot drive. Driving the external DMA engine is a possible future improvement.
 
-[^3]: The overlay is a VideoCore display plane on top of the desktop, set up through the firmware mailbox (no VCHIQ). With [TCPMP](https://github.com/radutek/TCPMP) (patched for CE 7's DirectDraw) a 360p video scaled to 1080p plays smoothly without tearing at about 75% CPU, against 100% CPU and heavy tearing when drawing to the framebuffer. Decoding is still done by the CPU. There is no colour key, so the overlay covers any window over the video area; the app has to hide it when it isn't visible (patched TCPMP does). Only planar YUV 4:2:0 (YV12) is supported.
+[^3]: The overlay is a VideoCore display plane on top of the desktop, set up through the firmware mailbox (no VCHIQ). With [TCPMP](https://github.com/radutek/TCPMP) (patched for CE 7's DirectDraw) a 360p video scaled to 1080p plays smoothly without tearing at about 75% CPU, against 100% CPU and heavy tearing when drawing to the framebuffer. Decoding can be done on the VideoCore IV GPU by apps that use DirectShow to render video. Only planar YUV 4:2:0 (YV12) is supported.
+
+[^4]: MPEG-2 and VC-1 decoding need a licence enabled in the Raspberry Pi firmware (`start.elf`), which this project does not ship. Tested on the Pi 1 Model B and the Pi Zero W.
 
 ### Future goals
 
@@ -69,7 +73,6 @@ Things I plan on getting working, in order of priority
 | Feature | Comments |
 |-|-|
 | GPIO, I2C, SPI, UART | Let CE apps control pins and peripherals (need to see if there's a standard CE API for this) |
-| Hardware video decoding (VCHIQ) | H.264/MPEG-4 decoding on the VideoCore through the firmware's VCHIQ interface (MMAL/OpenMAX), feeding the existing hardware video overlay |
 | SD Host DMA | Current SD driver is PIO only; add external BCM DMA engine support (DREQ-paced) for faster transfers |
 | USB Function | Useful only on the Pi Zero, let the Pi be connected as a USB device to a computer<br>(for ActiveSync or Mass Storage) |
 | USB Isochronous mode | Needed for USB audio and video class devices<br>CE only includes a USB audio driver |
@@ -83,8 +86,3 @@ These are features I don't have much hope at implementing
 | SDIO Wi-Fi | Support for the built-in Wi-Fi of the Pi Zero W |
 | Bluetooth | Support for the built-in Bluetooth of the Pi Zero W |
 | 3D GPU Acceleration | OpenGL ES on the VideoCore IV 3D core. I just know that the driver situation on Linux is not the greatest, with Broadcom obviously being at fault |
-
-
-### Other features
-
-- Splash screen on boot as an option, instead of the KITL output

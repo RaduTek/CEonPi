@@ -33,8 +33,9 @@ extern "C" {
 #define SYSINTR_SDHC         (SYSINTR_FIRMWARE+2)   // Arasan eMMC, GPU IRQ 62
 #define SYSINTR_AUDIO        (SYSINTR_FIRMWARE+3)   // PWM audio DMA channel, GPU IRQ 20
 #define SYSINTR_DISPDMA      (SYSINTR_FIRMWARE+4)   // display DMA channel, GPU IRQ 21
+#define SYSINTR_VCHIQ        (SYSINTR_FIRMWARE+5)   // ARM doorbell 0 (basic IRQ 2), VCHIQ
 
-#define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+4)
+#define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+5)
 
 // DMA channel used by the PWM audio driver (pwmaudio.dll). Fixed because the
 // OAL routes its interrupt (GPU IRQ 16 + channel) to SYSINTR_AUDIO. Channel 4

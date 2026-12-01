@@ -1,0 +1,31 @@
+# DVD LPCM audio decoder filter (src\dshow\lpcmdec, lpcmdec.dll), P4 of the
+# DirectShow plan: DVD-Video LPCM from CE 7's MPEG-2 Stream Demultiplexer
+# (.vob, MPEG-2 program streams) to 16-bit PCM.
+# Included in the image only when BSP_DSHOW_LPCM=1 (catalog item "DVD LPCM
+# audio decoder (DirectShow)"); registered in files\platform.reg.
+
+TARGETNAME=lpcmdec
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+ERRORFORBANNEDAPIS=0
+
+# strmif.h includes GdiplusPixelFormats.h (public\gdiex\sdk\inc)
+INCLUDES=$(INCLUDES);..\inc
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\directx\sdk\inc
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\directx\sdk\samples\dshow\BaseClasses
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\gdiex\sdk\inc
+
+TARGETLIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\dsutil.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmbase.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmiids.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\ole32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\oleaut32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\uuid.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\mmtimer.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    ..\dllentry.cpp \
+    lpcmdec.cpp

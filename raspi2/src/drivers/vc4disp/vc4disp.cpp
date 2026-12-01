@@ -151,6 +151,7 @@ BOOL DisplayInit(LPCTSTR pszInstance, DWORD monitors)
     settings.fDriverAlpha = ReadRegDword(hKey, VC4DISP_REG_DRIVERALPHA, 0) != 0;
     settings.dwBltProfileSec = ReadRegDword(hKey, VC4DISP_REG_BLTPROFILE, 0);
     settings.fCutout = ReadRegDword(hKey, VC4DISP_REG_CUTOUT, 1) != 0;
+    settings.dwOverlayDecimate = ReadRegDword(hKey, VC4DISP_REG_OVERLAYDECIMATE, 8);
     if (hKey != NULL) RegCloseKey(hKey);
 
     // Must be set before the first blit
@@ -271,6 +272,8 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     memset(&m_rcOvlSrc, 0, sizeof(m_rcOvlSrc));
     memset(&m_rcOvlDst, 0, sizeof(m_rcOvlDst));
     m_dwOvlShown = 0;
+    m_fOvlExternal = FALSE;
+    m_fOvlWatchRunning = FALSE;
     m_dwOvlUser = OVL_USER_NONE;
     m_dwOvlBusY = 0;
     m_dwOvlBusU = 0;
@@ -304,6 +307,10 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_dwUiShown = 0;
     m_fUiPending = FALSE;
     m_fCutEnabled = pSettings->fCutout;
+    m_dwOvlDecimateMax = pSettings->dwOverlayDecimate;
+    if (m_dwOvlDecimateMax < 1) m_dwOvlDecimateMax = 1;
+    if (m_dwOvlDecimateMax > 8) m_dwOvlDecimateMax = 8;
+    m_dwOvlDecimateLast = 1;
     m_fCutAllocFailed = FALSE;
     m_pCutMem = NULL;
     m_dwCutBus = 0;
@@ -1160,7 +1167,7 @@ SCODE Vc4GPE::SetPointerShape(
 
     // Hardware cursor: the firmware overlays the shape, the software cursor
     // stays disabled. Falls back to the software cursor if it fails.
-    if (m_fHwCursorEnabled && m_pMode != NULL &&
+    if (m_fHwCursorEnabled && !m_fHwCursorFailed && m_pMode != NULL &&
         HwSetPointerShape(pMask, xHotspot, yHotspot, xSize, ySize)
     ) {
         m_fHwCursorActive = TRUE;

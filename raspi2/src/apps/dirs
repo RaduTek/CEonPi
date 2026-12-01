@@ -9,4 +9,6 @@ DIRS= \
     gdibench \
     ovltest \
     osdtest \
+    vdectest \
+    ceplayer \
 

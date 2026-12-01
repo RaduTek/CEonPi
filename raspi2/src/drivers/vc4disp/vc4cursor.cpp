@@ -47,8 +47,8 @@
 #define TAG_SET_CURSOR_INFO     0x00008010
 #define TAG_SET_CURSOR_STATE    0x00008011
 
-#define CURSOR_MIN              16
 #define CURSOR_MAX              64
+#define CURSOR_HOT_FIXED        32
 #define CURSOR_BUF_BYTES        (CURSOR_MAX * CURSOR_MAX * 4)
 
 #define BUS_UNCACHED_ALIAS      0xC0000000
@@ -94,8 +94,10 @@ VOID Vc4GPE::HwQueuePointerState(BOOL fVisible, int x, int y)
 {
     EnterCriticalSection(&m_csMbox);
     m_fCursorVisible = fVisible;
-    m_xCursor = x;
-    m_yCursor = y;
+    if (fVisible) {
+        m_xCursor = x;
+        m_yCursor = y;
+    }
     m_fCursorPending = TRUE;
     m_nCursorMoves++;
     LeaveCriticalSection(&m_csMbox);
@@ -129,7 +131,11 @@ DWORD Vc4GPE::HwBuildCursorTag(DWORD *pTag, BOOL fVisible, int x, int y)
 //
 //  Method:  HwSetPointerShape
 //
-//  Converts the AND/XOR masks to ARGB and hands the image to the firmware.
+//  Converts the AND/XOR masks to ARGB inside a 64x64 buffer positioned so
+//  the shape's hotspot always lands at (CURSOR_HOT_FIXED, CURSOR_HOT_FIXED),
+//  and hands the image to the firmware with that fixed hotspot. Keeping the
+//  firmware hotspot constant avoids its quirk of not repositioning the
+//  overlay on an in-place hotspot change until a later frame's mouse move.
 //  Returns FALSE if the hardware cursor cannot show this shape.
 //
 BOOL Vc4GPE::HwSetPointerShape(
@@ -138,14 +144,20 @@ BOOL Vc4GPE::HwSetPointerShape(
     DWORD tags[9];
     UCHAR *pAnd, *pXor, andBits, xorBits, mask;
     DWORD *pRow;
-    int row, col, stride;
+    int row, col, stride, offX, offY;
 
-    if (xSize < CURSOR_MIN || ySize < CURSOR_MIN ||
-        xSize > CURSOR_MAX || ySize > CURSOR_MAX
+    offX = CURSOR_HOT_FIXED - xHotspot;
+    offY = CURSOR_HOT_FIXED - yHotspot;
+    if (xSize <= 0 || ySize <= 0 ||
+        offX < 0 || offY < 0 ||
+        offX + xSize > CURSOR_MAX || offY + ySize > CURSOR_MAX
     ) {
         return FALSE;
     }
     if (!HwCursorInit()) return FALSE;
+
+    // Clear the 64x64 buffer to transparent; unused border stays invisible
+    memset(m_pHwCursorBuf, 0, CURSOR_BUF_BYTES);
 
     // The mask surface holds the AND mask followed by the XOR mask
     stride = pMask->Stride();
@@ -153,7 +165,7 @@ BOOL Vc4GPE::HwSetPointerShape(
     pXor = (UCHAR*)pMask->Buffer() + ySize * stride;
 
     for (row = 0; row < ySize; row++) {
-        pRow = m_pHwCursorBuf + row * xSize;
+        pRow = m_pHwCursorBuf + (offY + row) * CURSOR_MAX + offX;
         for (col = 0; col < xSize; col++) {
             andBits = pAnd[row * stride + (col >> 3)];
             xorBits = pXor[row * stride + (col >> 3)];
@@ -172,24 +184,25 @@ BOOL Vc4GPE::HwSetPointerShape(
     tags[0] = TAG_SET_CURSOR_INFO;
     tags[1] = 6 * sizeof(DWORD);
     tags[2] = 0;
-    tags[3] = xSize;
-    tags[4] = ySize;
+    tags[3] = CURSOR_MAX;
+    tags[4] = CURSOR_MAX;
     tags[5] = 0;
     tags[6] = m_dwHwCursorBus;
-    tags[7] = xHotspot;
-    tags[8] = yHotspot;
+    tags[7] = CURSOR_HOT_FIXED;
+    tags[8] = CURSOR_HOT_FIXED;
     if (!MailboxTags(tags, sizeof(tags)) || tags[3] != 0) {
         RETAILMSG(1, (L"vc4disp: Set cursor info %dx%d rejected (resp 0x%08x "
             L"value %d), using the software cursor\r\n",
-            xSize, ySize, tags[2], tags[3]
+            CURSOR_MAX, CURSOR_MAX, tags[2], tags[3]
         ));
         return FALSE;
     }
 
     if (!m_fHwCursorLogged) {
-        RETAILMSG(1, (L"vc4disp: hardware cursor on (%dx%d, hotspot %d,%d, "
+        RETAILMSG(1, (L"vc4disp: hardware cursor on (%dx%d, fixed hotspot %d,%d, "
             L"image at bus 0x%08x)\r\n",
-            xSize, ySize, xHotspot, yHotspot, m_dwHwCursorBus
+            CURSOR_MAX, CURSOR_MAX, CURSOR_HOT_FIXED, CURSOR_HOT_FIXED,
+            m_dwHwCursorBus
         ));
         m_fHwCursorLogged = TRUE;
     }

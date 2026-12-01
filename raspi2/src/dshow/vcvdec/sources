@@ -1,0 +1,32 @@
+# VideoCore hardware video decoder filter (src\dshow\vcvdec, vcvdec.dll), P1 of
+# the DirectShow plan: H.264, MPEG-4 Part 2, H.263, MPEG-1/2 and VC-1 (WVC1)
+# from CE 7's splitters, decoded by the VideoCore (ril.video_decode over
+# VCHIQ, vcdecoder.cpp) and copied out as YV12/I420 for any video renderer.
+# Included in the image only when BSP_DSHOW_VCVDEC=1 (catalog item
+# "VideoCore video decoder (DirectShow)"); registered in files\platform.reg;
+# needs BSP_VCHIQ=1.
+
+TARGETNAME=vcvdec
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+ERRORFORBANNEDAPIS=0
+
+# strmif.h includes GdiplusPixelFormats.h (public\gdiex\sdk\inc)
+INCLUDES=$(INCLUDES);..\inc;$(_PUBLICROOT)\directx\sdk\inc;$(_PUBLICROOT)\directx\sdk\samples\dshow\BaseClasses;$(_PUBLICROOT)\gdiex\sdk\inc
+
+TARGETLIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\dsutil.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\vcmmal.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmbase.lib \
+    $(_PUBLICROOT)\directx\sdk\lib\$(_CPUINDPATH)\strmiids.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\ole32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\oleaut32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\uuid.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUINDPATH)\mmtimer.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    ..\dllentry.cpp \
+    vcdecoder.cpp \
+    vcvdec.cpp

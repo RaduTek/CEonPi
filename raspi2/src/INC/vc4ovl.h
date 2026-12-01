@@ -60,6 +60,26 @@
 // (or a hide) turns it off. Fails with ERROR_NOT_SUPPORTED when the driver
 // has it switched off (registry Cutout=0) or the desktop is not 16/32 bpp.
 //
+// External buffers (2026-11-29): the video overlay can show memory the
+// driver did not allocate, e.g. the frame buffers a hardware video decoder
+// writes (vchiq.dll MEM_ALLOC, src\INC\vchiqapi.h). CREATE with
+// VC4OVL_FLAG_EXTERNAL allocates nothing: dwFourCC (YV12 or I420 only say
+// planar 4:2:0 here), dwWidth/dwHeight = the image as laid out in memory
+// (e.g. 1920x1088 for a 1080p decoder frame; crop with SHOW's rcSrc) and
+// dwPitch = the luma pitch in bytes (0 = width rounded up to 32; the chroma
+// pitch is half of it, as the HVS assumes). FLIP with VC4OVL_FLAG_EXTERNAL
+// takes the VideoCore bus addresses of the Y, U and V planes (dwBusY/U/V,
+// 16-byte aligned) of the frame to show; the plane stays hidden until the
+// first such FLIP. The driver only reads this memory and never frees it:
+// the caller must keep a frame alive until a later flip has been answered
+// and a refresh has passed (as for the driver's own buffers), and until
+// DESTROY has returned. VC4OVL_INFO reports dwBuffers 0 and no pFrame for
+// an external overlay.
+//
+// If the process owning the video overlay exits without DESTROY, the driver
+// notices within about half a second and destroys the overlay (the plane is
+// hidden).
+//
 // Every SHOW and FLIP takes a sequence number (dwSeqQueued); dwSeqDone is
 // the newest one the firmware has answered. The answer does not mean the
 // HVS has stopped reading the previous buffer (flipping far faster than the
@@ -81,6 +101,7 @@
 #define VC4OVL_FLAG_UI              0x00000002  // command is for the UI plane
 #define VC4OVL_FLAG_ALPHA           0x00000004  // SHOW: dwAlpha is valid
 #define VC4OVL_FLAG_KEYDEST         0x00000008  // SHOW (video): dwColorKey is valid
+#define VC4OVL_FLAG_EXTERNAL        0x00000010  // CREATE/FLIP (video): external buffers
 
 #define VC4OVL_MAX_BUFFERS          3
 #define VC4OVL_MAX_WIDTH            2048
@@ -108,19 +129,24 @@ typedef struct {
     DWORD dwBuffer;         // FLIP
     DWORD dwAlpha;          // SHOW with VC4OVL_FLAG_ALPHA: plane alpha 0..255
     DWORD dwColorKey;       // SHOW with VC4OVL_FLAG_KEYDEST: screen pixel value
+    DWORD dwPitch;          // CREATE with VC4OVL_FLAG_EXTERNAL: luma pitch (0 = default)
+    DWORD dwBusY;           // FLIP with VC4OVL_FLAG_EXTERNAL: plane bus addresses
+    DWORD dwBusU;
+    DWORD dwBusV;
 } VC4OVL_REQUEST;
 
 // Sizes of older requests, still accepted: V1 ends before dwAlpha, V2
-// before dwColorKey
-#define VC4OVL_REQUEST_V1_SIZE      (sizeof(VC4OVL_REQUEST) - 2 * sizeof(DWORD))
-#define VC4OVL_REQUEST_V2_SIZE      (sizeof(VC4OVL_REQUEST) - sizeof(DWORD))
+// before dwColorKey, V3 before dwPitch
+#define VC4OVL_REQUEST_V1_SIZE      ((DWORD)FIELD_OFFSET(VC4OVL_REQUEST, dwAlpha))
+#define VC4OVL_REQUEST_V2_SIZE      ((DWORD)FIELD_OFFSET(VC4OVL_REQUEST, dwColorKey))
+#define VC4OVL_REQUEST_V3_SIZE      ((DWORD)FIELD_OFFSET(VC4OVL_REQUEST, dwPitch))
 
 typedef struct {
     DWORD dwSize;           // sizeof(VC4OVL_INFO)
     DWORD dwFourCC;
     DWORD dwWidth;
     DWORD dwHeight;
-    DWORD dwBuffers;        // 0 = no overlay
+    DWORD dwBuffers;        // 0 = no overlay, or an external-buffer one
     DWORD dwPitch;
     DWORD dwChromaPitch;
     DWORD dwOffset[3];

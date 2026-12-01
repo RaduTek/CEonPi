@@ -15,6 +15,7 @@ obj/
 *.wrn
 *.err
 BuildARMV*.dat
+/temp
 
 # Other files
 Thumbs.db

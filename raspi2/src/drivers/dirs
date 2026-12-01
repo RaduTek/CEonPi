@@ -30,6 +30,7 @@ DIRS= \
     sdhcbcm \
     smsc95xx \
     pwmaudio \
+    vchiq \
 
 
 #    TestDrv \

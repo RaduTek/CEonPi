@@ -17,6 +17,7 @@
     <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdOffload:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Audio:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Vchiq:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:AudioTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VolTray:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UsbHost:raspi2</BspItemId>
@@ -28,6 +29,14 @@
     <BspItemId>Item:CEonPi:GdiBench:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:OvlTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:OsdTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:CePlayer:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DsProbe:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DsProbeExe:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowVcVdec:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowVcVrend:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowAacDec:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowLpcm:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:IdleMon:raspi2">
@@ -85,6 +94,94 @@
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\OSDTEST</Path>
     </SourceCode>
   </Item>
+  <Item Id="Item:CEonPi:VdecTest:raspi2">
+    <Title>Hardware video decode test (vdectest.exe)</Title>
+    <Description>Test app with a desktop shortcut for the VideoCore hardware video decoder (MMAL over VCHIQ): probes the decoder and logs its ports and accepted formats to the debug output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sets BSP_VDECTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VDECTEST</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>HARDWARE VIDEO DECODE TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\VDECTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:CePlayer:raspi2">
+    <Title>Media Player (ceplayer.exe)</Title>
+    <Description>Classic DirectShow/WMP media player (ported from the Windows CE 6 CEPlayer sample) with desktop and Programs shortcuts and file associations for audio, video and playlist formats. Sysgen adds DirectShow, Windows Media Player OCX, Common Controls and Common Dialogs. Sets BSP_CEPLAYER=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_CEPLAYER</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>MEDIA PLAYER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\CEPLAYER</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DsProbe:raspi2">
+    <Title>DirectShow probe filter (test only)</Title>
+    <Description>dsprobeflt.dll is a logging sink filter with a very high merit that takes every video and audio stream, so NOTHING PLAYS while this item is in the image. For finding out what the demultiplexers deliver and what players ask of a renderer. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSPROBE</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DsProbeExe:raspi2">
+    <Title>DirectShow graph probe tool (dsprobe.exe only)</Title>
+    <Description>dsprobe.exe without the probe filter: "dsprobe FILE [-t SECONDS]" builds the graph the normal filters make for a media file, logs every filter and pin with its connected media type (and the types offered by pins nothing connected to), runs it and logs its events. Playback is unaffected. Not needed together with "DirectShow probe (test only)", which includes the tool. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE_EXE=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSPROBE_EXE</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\DSPROBE</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowVcVdec:raspi2">
+    <Title>VideoCore video decoder (DirectShow)</Title>
+    <Description>DirectShow decoder filter (vcvdec.dll) that decodes H.264, MPEG-4 Part 2 (incl. Xvid/DivX), H.263, MPEG-1/2 and VC-1 (WVC1) on the VideoCore and outputs zero-copy frames for vcvrend.dll (or YV12/I420 for any video renderer). MPEG-2 and VC-1 need a firmware licence; without one the filter refuses them. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sysgen adds DirectShow and the MPEG-4 demultiplexer. Sets BSP_DSHOW_VCVDEC=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_VCVDEC</Variable>
+    <Location>Multimedia</Location>
+    <SourceCode>
+      <Title>VIDEOCORE VIDEO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\VCVDEC</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowVcVrend:raspi2">
+    <Title>VideoCore overlay video renderer (DirectShow)</Title>
+    <Description>DirectShow video renderer filter (vcvrend.dll) that displays VideoCore decoded frames zero-copy on vc4disp's hardware HVS overlay with destination colour-key cutout, avoiding CPU copies for 720p/1080p playback. Works with "VideoCore video decoder (DirectShow)" and "Display: VideoCore IV (vc4disp)"; declines cleanly if vc4disp is not active so vcvdec falls back to the stock renderer. Sysgen adds DirectShow. Sets BSP_DSHOW_VCVREND=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_VCVREND</Variable>
+    <Location>Multimedia</Location>
+    <SourceCode>
+      <Title>VIDEOCORE OVERLAY VIDEO RENDERER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\VCVREND</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowAacDec:raspi2">
+    <Title>AAC audio decoder (DirectShow, fdk-aac)</Title>
+    <Description>DirectShow decoder filter (aacdec.dll) for AAC audio (LC, HE-AAC; ADTS as the MPEG-4 demultiplexer delivers it, or raw AAC) to 16-bit stereo PCM, built on the Fraunhofer FDK AAC library (src\dshow\fdkaac, its licence in NOTICE there; no patent licence is granted with it). Needed to play MP4 files with AAC sound: CE 7's MPEG-4 demultiplexer stops the whole file when its audio stream has no decoder. Sysgen adds DirectShow, Waveform Audio and the MPEG-4 demultiplexer. Sets BSP_DSHOW_AACDEC=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_AACDEC</Variable>
+    <Location>Multimedia</Location>
+    <SourceCode>
+      <Title>AAC AUDIO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\AACDEC</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowLpcm:raspi2">
+    <Title>DVD LPCM audio decoder (DirectShow)</Title>
+    <Description>DirectShow decoder filter (lpcmdec.dll) for DVD-Video LPCM sound (16, 20 or 24 bits, big-endian) as CE 7's MPEG-2 demultiplexer delivers it from .vob and MPEG-2 program stream files, to 16-bit PCM (mono or stereo; the first two channels of multichannel streams). Without it the audio renderer connects to the LPCM stream directly and plays noise. Sysgen adds DirectShow, Waveform Audio and the MPEG-2 demultiplexer. Sets BSP_DSHOW_LPCM=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_LPCM</Variable>
+    <Location>Multimedia</Location>
+    <SourceCode>
+      <Title>DVD LPCM AUDIO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\LPCMDEC</Path>
+    </SourceCode>
+  </Item>
   <Item Id="Item:CEonPi:SdRoot:raspi2">
     <Title>SD card as root file system</Title>
     <Description>Mounts the SD card (the FAT boot partition) as the root file system instead of \Storage Card. Its Windows folder is merged into \Windows over the ROM image, and files on the card persist across reboots. The SD drivers load in boot phase 1. Requires &quot;SD card host controller (Arasan eMMC)&quot;. Sysgen adds the SD Bus Driver, SD Memory, SD Standard Host Controller, FAT File System and Partition Driver components. Sets BSP_SDROOT=1.</Description>
@@ -116,6 +213,17 @@
     <SourceCode>
       <Title>PWM AUDIO DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\PWMAUDIO</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Vchiq:raspi2">
+    <Title>VideoCore VCHIQ interface</Title>
+    <Description>VCHIQ driver (vchiq.dll): the message queue interface to the VideoCore firmware, the transport for hardware video decode (MMAL). Sets BSP_VCHIQ=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VCHIQ</Variable>
+    <Location>Device Drivers\VideoCore</Location>
+    <SourceCode>
+      <Title>VCHIQ DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\VCHIQ</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:AudioTest:raspi2">

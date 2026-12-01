@@ -1,0 +1,24 @@
+# DirectShow filters and tools (CEonPi). Each filter is its own DLL and its
+# own BSP catalog item; files\platform.bib and platform.reg decide what goes
+# into the image. See docs\dshow.md (when written) and the plan
+# ~/.claude/plans/vc4-dshow.md.
+#
+# common      dsutil.lib: logging and media type dumps
+# dllentry.cpp (here) is compiled into each filter DLL as ..\dllentry.cpp
+# dsprobe     dsprobe.exe: builds a graph for a file and logs it (P0)
+# dsprobeflt  dsprobeflt.dll: logging sink filter with a very high merit (P0)
+# vcvdec      vcvdec.dll: VideoCore hardware video decoder filter (P1/P2)
+# vcvrend     vcvrend.dll: VideoCore zero-copy overlay video renderer (P2)
+# fdkaac      fdk_*.lib: Fraunhofer FDK AAC decoder libraries (see its README.txt)
+# aacdec      aacdec.dll: AAC audio decoder filter on fdk-aac (P3)
+# lpcmdec     lpcmdec.dll: DVD LPCM audio decoder filter (P4)
+
+DIRS= \
+    common \
+    dsprobeflt \
+    dsprobe \
+    vcvdec \
+    vcvrend \
+    fdkaac \
+    aacdec \
+    lpcmdec \

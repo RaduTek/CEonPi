@@ -1,0 +1,54 @@
+# CEPlayer media player (src\apps\ceplayer, ceplayer.exe).
+#
+# Ported from the Windows CE 6 DirectShow/WMP sample application for WEC7.
+# Included in the image only when BSP_CEPLAYER=1 (catalog item "Media Player
+# (ceplayer.exe)"); platform.dat puts a shortcut on the desktop and Programs
+# menu, and platform.reg registers audio/video/playlist file associations.
+#
+# Needs the WMP control (SYSGEN_DSHOW_WMP), so skip the build without it.
+
+!IF "$(SYSGEN_DSHOW_WMP)" != "1"
+SKIPBUILD=1
+!ENDIF
+
+TARGETNAME=ceplayer
+TARGETTYPE=PROGRAM
+EXEENTRY=WinMainCRTStartup
+ERRORFORBANNEDAPIS=0
+
+TARGETLIBS= \
+    $(_SYSGENSDKROOT)\lib\$(_CPUINDPATH)\coredll.lib \
+    $(_SYSGENSDKROOT)\lib\$(_CPUINDPATH)\ole32.lib \
+    $(_SYSGENSDKROOT)\lib\$(_CPUINDPATH)\oleaut32.lib \
+    $(_SYSGENSDKROOT)\lib\$(_CPUINDPATH)\commctrl.lib \
+    $(_SYSGENSDKROOT)\lib\$(_CPUINDPATH)\commdlg.lib \
+    $(_SYSGENSDKROOT)\lib\$(_CPUINDPATH)\uuid.lib \
+    $(_SYSGENSDKROOT)\lib\$(_CPUINDPATH)\strmiids.lib
+
+# WEC7: WINCEOEM=1 points the include path at the un-sysgen'd PUBLIC\COMMON
+# headers, which do not contain commctrl.h or the DirectShow/WMP headers.
+INCLUDES=$(INCLUDES);$(_SYSGENSDKROOT)\inc;$(_SYSGENOAKROOT)\inc
+
+CDEFINES=$(CDEFINES) -DCEPLAYER_SKIN
+RDEFINES=$(RDEFINES) -DCEPLAYER_SKIN
+
+SOURCES= \
+    ceplayer.cpp \
+    ceplayerutil.cpp \
+    mpcontainer.cpp \
+    mpeventsink.cpp \
+    playerwindow.cpp \
+    plist.cpp \
+    playlistmgr.cpp \
+    addtracksdlg.cpp \
+    adddeletedlg.cpp \
+    basedialog.cpp \
+    optionsdlg.cpp \
+    openurldlg.cpp \
+    playlistdlg.cpp \
+    propertydlg.cpp \
+    selectplaylistdlg.cpp \
+    statisticsdlg.cpp \
+    decibels.cpp \
+    aygshell_helper.cpp \
+    ceplayer.rc

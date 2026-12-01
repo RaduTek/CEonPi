@@ -172,9 +172,11 @@ BOOL OEMIoControl(DWORD dwIoControlCode, LPVOID lpInBuf, DWORD nInBufSize, PVOID
 #ifdef DEBUG
 	// Not for the mailbox IOCTLs: the display driver's cursor thread calls
 	// them for every cursor move (polling every millisecond), and each KITL
-	// debug line costs about 30 ms.
+	// debug line costs about 30 ms. Nor for IOCTL_HAL_GET_FAST_COUNTER (Fn 85),
+	// which the system calls often (e.g. on every key click sound).
 	if ((dwIoControlCode != IOCTL_HAL_MY_MAILBOX_PROPERTY) &&
-		(dwIoControlCode != IOCTL_HAL_MY_MAILBOX_ASYNC))
+		(dwIoControlCode != IOCTL_HAL_MY_MAILBOX_ASYNC) &&
+		(dwIoControlCode != IOCTL_HAL_GET_FAST_COUNTER))
 		NKDbgPrintfW(L"OEMIoControl: Code 0x%x Fn:%d\r\n", dwIoControlCode, (dwIoControlCode >> 2) & 0x0fff);
 #endif
 

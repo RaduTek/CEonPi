@@ -1,0 +1,12 @@
+# fdk-aac decoder libraries (see README.txt)
+
+DIRS= \
+    libAACdec \
+    libArithCoding \
+    libDRCdec \
+    libFDK \
+    libMpegTPDec \
+    libPCMutils \
+    libSACdec \
+    libSBRdec \
+    libSYS

@@ -341,7 +341,10 @@ EXTERN_C void buildDDHALInfo(LPDDHALINFO lpddhi, DWORD modeidx)
 
     lpddhi->ddCaps.dwNumFourCCCodes = sizeof(g_dwFourCC) / sizeof(g_dwFourCC[0]);
     lpddhi->ddCaps.dwPalCaps = 0;
-    lpddhi->ddCaps.dwMiscCaps = 0;
+    // DirectDraw's VMR passes DDFLIP_WAITVSYNC on overlay flips; without
+    // DDMISCCAPS_FLIPVSYNCWITHVBI GWES rejects Flip with DDERR_UNSUPPORTED
+    // before HalFlip is called. The firmware's Set plane syncs to VSync.
+    lpddhi->ddCaps.dwMiscCaps = DDMISCCAPS_FLIPVSYNCWITHVBI;
 
     // Hardware blitting: none advertised (GDI's software paths still run)
     lpddhi->ddCaps.dwBltCaps = 0;
