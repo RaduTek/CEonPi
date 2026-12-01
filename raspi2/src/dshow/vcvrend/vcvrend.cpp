@@ -51,6 +51,9 @@
 #define STAT_INTERVAL_MS        5000    // periodic framerate log interval
 #define TIMER_POLL_RECT         1
 #define TIMER_POLL_MS           100
+#define TIMER_CURSOR_HIDE       2
+#define TIMER_CURSOR_MS         100
+#define CURSOR_HIDE_TIMEOUT_MS  2000
 #define WM_VC4_TIMER_CTRL       (WM_APP + 1)
 
 class CVcVideoRenderer;
@@ -97,9 +100,18 @@ public:
     void ResetExplicitHide() { m_fExplicitHide = FALSE; }
 
 private:
+    void EnsureBlankCursor();
+    void RestoreAutoHideCursor(BOOL fSetArrow);
+    void EnsureCursorTimer(HWND hwnd);
+
     CVcVideoRenderer *m_pVcRenderer;
-    HBRUSH m_hbrKey;
-    BOOL m_fExplicitHide;
+    HBRUSH  m_hbrKey;
+    BOOL    m_fExplicitHide;
+    HCURSOR m_hBlankCursor;
+    BOOL    m_fAutoHideCursor;
+    POINT   m_ptCursorLast;
+    DWORD   m_dwCursorMoveMs;
+    BOOL    m_fCursorTimer;     // TIMER_CURSOR_HIDE running
 };
 
 //------------------------------------------------------------------------------
@@ -248,14 +260,68 @@ CVcVideoWindow::CVcVideoWindow(CVcVideoRenderer *pRenderer, CCritSec *pInterface
     m_pVcRenderer = pRenderer;
     m_hbrKey = CreateSolidBrush(VC4_KEY_RGB);
     m_fExplicitHide = FALSE;
+    m_hBlankCursor = NULL;
+    m_fAutoHideCursor = FALSE;
+    m_ptCursorLast.x = 0;
+    m_ptCursorLast.y = 0;
+    m_dwCursorMoveMs = 0;
+    m_fCursorTimer = FALSE;
 }
 
 CVcVideoWindow::~CVcVideoWindow()
 {
     SafeDoneWithWindow();
+    if (m_hBlankCursor != NULL) {
+        DestroyCursor(m_hBlankCursor);
+        m_hBlankCursor = NULL;
+    }
     if (m_hbrKey != NULL) {
         DeleteObject(m_hbrKey);
         m_hbrKey = NULL;
+    }
+}
+
+void CVcVideoWindow::EnsureBlankCursor()
+{
+    int cx, cy, cbPlane;
+    BYTE abAnd[512];
+    BYTE abXor[512];
+
+    if (m_hBlankCursor != NULL) return;
+    cx = GetSystemMetrics(SM_CXCURSOR);
+    cy = GetSystemMetrics(SM_CYCURSOR);
+    if (cx <= 0 || cx > 64) cx = 32;
+    if (cy <= 0 || cy > 64) cy = 32;
+    cbPlane = (((cx + 15) / 16) * 2) * cy;
+    memset(abAnd, 0xFF, cbPlane);
+    memset(abXor, 0x00, cbPlane);
+    m_hBlankCursor = CreateCursor(m_hInstance, 0, 0, cx, cy, abAnd, abXor);
+    if (m_hBlankCursor == NULL) {
+        DsLog("vcvrend: CreateCursor(%dx%d) failed (%u)", cx, cy, GetLastError());
+    }
+}
+
+void CVcVideoWindow::RestoreAutoHideCursor(BOOL fSetArrow)
+{
+    if (m_fAutoHideCursor) {
+        m_fAutoHideCursor = FALSE;
+        if (fSetArrow) {
+            SetCursor(LoadCursor(NULL, IDC_ARROW));
+        }
+    }
+}
+
+// Starts the idle-cursor poll on the window thread. Called from paint, move,
+// show and mouse messages (CE did not reliably deliver WM_SHOWWINDOW here).
+void CVcVideoWindow::EnsureCursorTimer(HWND hwnd)
+{
+    if (!m_fCursorTimer && IsWindowVisible(hwnd)) {
+        GetCursorPos(&m_ptCursorLast);
+        m_dwCursorMoveMs = GetTickCount();
+        if (SetTimer(hwnd, TIMER_CURSOR_HIDE, TIMER_CURSOR_MS, NULL) != 0) {
+            m_fCursorTimer = TRUE;
+            DsLog("vcvrend: cursor timer on");
+        }
     }
 }
 
@@ -311,6 +377,8 @@ RECT CVcVideoWindow::GetDefaultRect()
 BOOL CVcVideoWindow::OnSize(LONG Width, LONG Height)
 {
     CBaseWindow::OnSize(Width, Height);
+    m_dwCursorMoveMs = GetTickCount();
+    RestoreAutoHideCursor(TRUE);
     if (m_pVcRenderer != NULL) {
         m_pVcRenderer->OnWindowChanged(FALSE);
     }
@@ -372,16 +440,45 @@ LRESULT CVcVideoWindow::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LP
                 FillRect(hdc, &rcFill, m_hbrKey);
             }
             EndPaint(hwnd, &ps);
+            EnsureCursorTimer(hwnd);
             if (m_pVcRenderer != NULL) {
                 m_pVcRenderer->OnWindowChanged(FALSE);
             }
         }
         return 0;
 
+    case WM_SETCURSOR:
+        // Only the idle auto-hide blanks the cursor. m_bCursorHidden
+        // (IVideoWindow::HideCursor) is ignored on purpose: the filter graph
+        // sets it for the whole of fullscreen, which kept the cursor hidden
+        // even while the mouse moved.
+        if (m_fAutoHideCursor && LOWORD(lParam) == HTCLIENT) {
+            EnsureBlankCursor();
+            if (m_hBlankCursor != NULL) {
+                SetCursor(m_hBlankCursor);
+                return TRUE;
+            }
+        }
+        break;
+
+    case WM_MOUSEMOVE:
+        {
+            POINT pt;
+            EnsureCursorTimer(hwnd);
+            if (GetCursorPos(&pt) &&
+                (pt.x != m_ptCursorLast.x || pt.y != m_ptCursorLast.y)) {
+                m_ptCursorLast = pt;
+                m_dwCursorMoveMs = GetTickCount();
+                RestoreAutoHideCursor(TRUE);
+            }
+        }
+        break;
+
     case WM_MOVE:
     case WM_WINDOWPOSCHANGED:
     case WM_SHOWWINDOW:
         {
+            EnsureCursorTimer(hwnd);
             LRESULT lr = CBaseWindow::OnReceiveMessage(hwnd, uMsg, wParam, lParam);
             if (m_pVcRenderer != NULL) {
                 m_pVcRenderer->OnWindowChanged(FALSE);
@@ -404,11 +501,59 @@ LRESULT CVcVideoWindow::OnReceiveMessage(HWND hwnd, UINT uMsg, WPARAM wParam, LP
             }
             return 0;
         }
+        if (wParam == TIMER_CURSOR_HIDE) {
+            POINT pt;
+            RECT rcWnd;
+            HWND hwndHit;
+            if (!IsWindowVisible(hwnd) || !GetCursorPos(&pt)) {
+                // Stop polling while hidden; the next paint, move or
+                // mouse message restarts it.
+                KillTimer(hwnd, TIMER_CURSOR_HIDE);
+                m_fCursorTimer = FALSE;
+                RestoreAutoHideCursor(TRUE);
+                return 0;
+            }
+            if (pt.x != m_ptCursorLast.x || pt.y != m_ptCursorLast.y) {
+                m_ptCursorLast = pt;
+                m_dwCursorMoveMs = GetTickCount();
+                RestoreAutoHideCursor(TRUE);
+                return 0;
+            }
+            // The cursor must be over our window and not over another
+            // top-level window covering it. WindowFromPoint may return our
+            // window or (for a child video window) one of its ancestors.
+            hwndHit = WindowFromPoint(pt);
+            if (!GetWindowRect(hwnd, &rcWnd) || !PtInRect(&rcWnd, pt) ||
+                hwndHit == NULL ||
+                (hwndHit != hwnd && !IsChild(hwndHit, hwnd))) {
+                m_dwCursorMoveMs = GetTickCount();
+                RestoreAutoHideCursor(FALSE);
+                return 0;
+            }
+            if (!m_fAutoHideCursor &&
+                (GetTickCount() - m_dwCursorMoveMs) >= CURSOR_HIDE_TIMEOUT_MS) {
+                EnsureBlankCursor();
+                if (m_hBlankCursor != NULL) {
+                    HCURSOR hPrev;
+                    m_fAutoHideCursor = TRUE;
+                    hPrev = SetCursor(m_hBlankCursor);
+                    DsLog("vcvrend: cursor hide (blank=%p prev=%p)", m_hBlankCursor, hPrev);
+                }
+            }
+            return 0;
+        }
         break;
 
     case WM_DESTROY:
         // If our parent window was destroyed before DoneWithWindow() ran,
         // uninitialise cleanly so CBaseWindow does not assert in Checked builds.
+        KillTimer(hwnd, TIMER_CURSOR_HIDE);
+        m_fCursorTimer = FALSE;
+        RestoreAutoHideCursor(TRUE);
+        if (m_hBlankCursor != NULL) {
+            DestroyCursor(m_hBlankCursor);
+            m_hBlankCursor = NULL;
+        }
         if (m_hwnd != NULL) {
             KillTimer(hwnd, TIMER_POLL_RECT);
             UninitialiseWindow();
