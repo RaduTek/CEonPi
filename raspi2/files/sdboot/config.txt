@@ -7,7 +7,7 @@ init_uart_clock=3000000
 # ====== Video Settings ======
 
 # VideoCore memory in MB; the rest is CE RAM. 16 needs start_cd.elf/fixup_cd.dat.
-gpu_mem=32
+#gpu_mem=32
 
 # Use the whole screen (needed at 1080p).
 disable_overscan=1
