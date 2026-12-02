@@ -15,6 +15,7 @@ obj/
 *.wrn
 *.err
 BuildARMV*.dat
+bldsys.out
 /temp
 
 # Other files
