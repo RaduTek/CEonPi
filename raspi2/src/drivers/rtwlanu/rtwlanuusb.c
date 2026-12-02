@@ -189,6 +189,7 @@ static void RtwnFreeAdapter(PRTWN_ADAPTER pAd)
     if (pAd->hCtlEvent != NULL)
         CloseHandle(pAd->hCtlEvent);
     DeleteCriticalSection(&pAd->csCtl);
+    DeleteCriticalSection(&pAd->csBss);
     LocalFree(pAd);
 }
 
@@ -314,6 +315,7 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
         return FALSE;
 
     InitializeCriticalSection(&pAd->csCtl);
+    InitializeCriticalSection(&pAd->csBss);
     pAd->hDevice = hDevice;
     pAd->pUsbFuncs = lpUsbFuncs;
     pAd->pInterface = lpInterface;
@@ -347,14 +349,21 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
         return FALSE;
     }
 
-    // W2: power on and start the firmware (RTL8188EU only so far). A
-    // failure is logged but the device stays attached.
+    // W2/W3: power on, MAC/BB/RF init with the firmware, then receive and
+    // scan (RTL8188EU only so far). A failure is logged but the device
+    // stays attached.
     if (pAd->dwChip == RTWN_CHIP_88E)
     {
         if (!RtwnPowerOn(pAd))
             RTWNERR((TEXT("RTWLANU: power on failed\r\n")));
-        else if (!RtwnLoadFirmware(pAd))
-            RTWNERR((TEXT("RTWLANU: firmware not running\r\n")));
+        else if (!RtwnHwInit(pAd))
+            RTWNERR((TEXT("RTWLANU: radio init failed\r\n")));
+        else if (!RtwnRxStart(pAd))
+        {
+            RTWNERR((TEXT("RTWLANU: receive start failed\r\n")));
+            RtwnRxStop(pAd);
+            pAd->fClosing = FALSE;
+        }
     }
     else
     {
@@ -365,12 +374,13 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
     if (!lpUsbFuncs->lpRegisterNotificationRoutine(hDevice, RtwnDeviceNotify, pAd))
     {
         RTWNERR((TEXT("RTWLANU: RegisterNotificationRoutine failed\r\n")));
+        RtwnRxStop(pAd);
         RtwnFreeAdapter(pAd);
         return FALSE;
     }
 
     *fAcceptControl = TRUE;
-    RTWNINIT((TEXT("RTWLANU: %s attached (W2: no network adapter yet)\r\n"),
+    RTWNINIT((TEXT("RTWLANU: %s attached (W3: receive test, no network adapter yet)\r\n"),
               pAd->pszChip));
     return TRUE;
 }
@@ -393,7 +403,9 @@ static BOOL WINAPI RtwnDeviceNotify(LPVOID lpvNotifyParameter, DWORD dwCode,
     if (pAd != NULL)
     {
         pAd->fClosing = TRUE;
-        // Wait out any register access still in flight, then free.
+        // Stop the receive and scan threads, wait out any register access
+        // still in flight, then free.
+        RtwnRxStop(pAd);
         EnterCriticalSection(&pAd->csCtl);
         LeaveCriticalSection(&pAd->csCtl);
         RtwnFreeAdapter(pAd);

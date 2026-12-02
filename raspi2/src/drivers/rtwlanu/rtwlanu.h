@@ -6,10 +6,11 @@
 //
 // USBD loads the DLL for 0bda:8179 (RTL8188EU) or 0bda:f179 (RTL8188FTV) and
 // calls USBDeviceAttach (rtwlanuusb.c). At attach the driver identifies the
-// chip, reads the eFuse map and logs the MAC address (rtwlanuchip.c), then
-// on the RTL8188EU powers the chip on and starts its 8051 firmware
-// (rtwlanufw.c). Nothing is sent over the air and no network adapter is
-// registered yet.
+// chip, reads the eFuse map and logs the MAC address (rtwlanuchip.c). On the
+// RTL8188EU it then powers the chip on (rtwlanufw.c), sets up the MAC, DMA,
+// baseband and radio and starts the 8051 firmware (rtwlanuinit.c), and runs
+// a receive-only test scan that logs the networks it hears (rtwlanurx.c).
+// Nothing is sent over the air and no network adapter is registered yet.
 //
 #ifndef __RTWLANU_H__
 #define __RTWLANU_H__
@@ -65,6 +66,38 @@
 #define RTWN_CHIP_88E           1   // RTL8188EU
 #define RTWN_CHIP_88F           2   // RTL8188FU / RTL8188FTV
 
+// Receive: bulk IN transfers kept queued, each one buffer
+#define RTWN_RX_BUFFERS         4
+#define RTWN_RX_BUF_SIZE        (16 * 1024)
+
+// W3 test scan: channels 1..13, dwell per channel (ms), number of sweeps
+#define RTWN_SCAN_FIRST_CHAN    1
+#define RTWN_SCAN_LAST_CHAN     13
+#define RTWN_SCAN_DWELL_MS      200
+#define RTWN_SCAN_SWEEPS        3
+#define RTWN_MAX_BSS            32
+
+typedef struct
+{
+    HANDLE              hEvent;
+    USB_TRANSFER        hXfer;
+    UCHAR              *pData;
+    ULONG               paData;
+} RTWN_RX_BUF;
+
+// One network heard during the W3 scan
+typedef struct
+{
+    UCHAR               abBssid[6];
+    UCHAR               bChan;          // from the DS parameter IE (0 = none)
+    UCHAR               bTunedChan;     // channel the radio was on
+    UCHAR               cbSsid;
+    CHAR                szSsid[33];
+    int                 iRssi;          // strongest seen, dBm
+    WORD                wCapInfo;
+    DWORD               dwBeacons;
+} RTWN_BSS;
+
 typedef struct _RTWN_ADAPTER
 {
     // USB
@@ -94,6 +127,28 @@ typedef struct _RTWN_ADAPTER
     DWORD               dwEfuseUsed;    // physical eFuse bytes in use
     UCHAR               abRom[RTWN_EFUSE_MAP_LEN];
     UCHAR               abMac[6];
+
+    // Radio (W3)
+    BOOL                fHwReady;       // MAC/BB/RF initialized
+    BOOL                fCckHiPwr;      // HSSI_PARAM2 CCK high power (RSSI)
+    DWORD               dwRfChnlBw;     // cached RF CHNLBW of chain 0
+    volatile UCHAR      bChan;          // current channel
+
+    // Receive (W3)
+    USB_PIPE            hPipeIn;
+    HANDLE              hStopEvent;
+    HANDLE              hRxThread;
+    HANDLE              hScanThread;
+    RTWN_RX_BUF         aRx[RTWN_RX_BUFFERS];
+    CRITICAL_SECTION    csBss;
+    DWORD               nBss;
+    RTWN_BSS            aBss[RTWN_MAX_BSS];
+    DWORD               dwRxXfers;
+    DWORD               dwRxXferErrors;
+    DWORD               dwRxFrames;
+    DWORD               dwRxBeacons;
+    DWORD               dwRxReports;    // non-frame (report) transfers
+    DWORD               dwRxBad;        // bad descriptors / CRC errors
 } RTWN_ADAPTER, *PRTWN_ADAPTER;
 
 // rtwlanuusb.c: register access. Never call from a USB transfer callback.
@@ -110,7 +165,20 @@ BOOL RtwnWrite4(PRTWN_ADAPTER pAd, WORD wAddr, DWORD dwVal);
 BOOL RtwnIdentify(PRTWN_ADAPTER pAd);
 
 // rtwlanufw.c (RTL8188EU only so far)
+BOOL RtwnSetBits1(PRTWN_ADAPTER pAd, WORD wAddr, UCHAR bClr, UCHAR bSet);
+BOOL RtwnSetBits2(PRTWN_ADAPTER pAd, WORD wAddr, WORD wClr, WORD wSet);
+BOOL RtwnSetBits4(PRTWN_ADAPTER pAd, WORD wAddr, DWORD dwClr, DWORD dwSet);
+BOOL RtwnWaitBits(PRTWN_ADAPTER pAd, WORD wAddr, DWORD cb, DWORD dwMask,
+                  DWORD dwWant, DWORD dwTimeoutMs, DWORD dwSleepMs, DWORD *pdwLast);
 BOOL RtwnPowerOn(PRTWN_ADAPTER pAd);
 BOOL RtwnLoadFirmware(PRTWN_ADAPTER pAd);
+
+// rtwlanuinit.c (RTL8188EU only so far)
+BOOL RtwnHwInit(PRTWN_ADAPTER pAd);
+BOOL RtwnSetChannel(PRTWN_ADAPTER pAd, UCHAR bChan);
+
+// rtwlanurx.c
+BOOL RtwnRxStart(PRTWN_ADAPTER pAd);
+void RtwnRxStop(PRTWN_ADAPTER pAd);
 
 #endif // __RTWLANU_H__

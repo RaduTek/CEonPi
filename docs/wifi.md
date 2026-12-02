@@ -4,7 +4,18 @@
 and logs the MAC address (verified on both chips). On the RTL8188EU it then
 powers the chip on and starts the 8051 firmware (verified: download ~65 ms,
 first attempt, `MCUFWDL` ends at `0x000300C6` = RAM code, checksum OK, ready).
-It does not use the radio or register a network adapter yet.
+It then sets up the MAC, DMA, baseband and radio, and runs a passive
+receive-only scan of channels 1-13 that logs the networks it hears
+(verified: radio init ~560 ms including the firmware, both nearby access
+points found with correct SSID, channel and plausible RSSI). It transmits
+nothing and registers no network adapter yet.
+
+Open: far fewer beacons than expected arrive (11 frames in three sweeps;
+an access point at -43 dBm on the tuned channel was heard once, where a
+102 ms beacon interval should give about two per 200 ms dwell). Every
+transfer held exactly one frame. Not yet known whether frames are lost in
+the radio (no IQ calibration yet), after the channel switch, or on the USB
+receive path.
 
 ## Use
 
@@ -51,6 +62,33 @@ It does not use the radio or register a network adapter yet.
   `MCUFWDL` bits 18:16), 196 bytes per request; wait for
   `MCUFWDL.CHKSUM_RPT`, set `RDY`, restart the 8051 (`SYS_FUNC_EN.CPUEN`),
   wait for `WINTINI_RDY`.
+
+## Radio init and receive (`rtwlanuinit.c`, `rtwlanurx.c`)
+
+- Order follows OpenBSD `rtwn_init`: power on, DMA (LLT table, queue pages,
+  queue-to-endpoint map), RX filter, aggregation, beacon registers, **then**
+  the firmware, then the MAC, baseband (BB + AGC) and RF tables, MAC TX/RX
+  enable, CAM clear, LC calibration, channel 1.
+- The RTL8188EU tables (`rtwlanutbl.h`) are copied verbatim from OpenBSD
+  `r92creg.h` by a script; do not edit them by hand. RF table entries
+  0xF9..0xFE are delays, not registers.
+- Baseband registers are 32-bit registers on the same vendor request; RF
+  registers are written through `LSSI_PARAM` (address in bits 27:20 on the
+  88E) and read back through `HSSI_PARAM2` + `LSSI/HSPI_READBACK`.
+- Queues: with two bulk OUT endpoints the map is HQ + NQ (`QMAP_HQ_NQ`),
+  all 168 TX pages public (the 88E reserves no HQ/NQ pages).
+- Not done yet (transmit side, W5): per-channel TX power, EDCA, rate
+  fallback, IQ calibration.
+- Receive: 4 bulk IN transfers of 16 KB stay queued. One transfer holds
+  `PKTCNT` frames, each a 24-byte descriptor + PHY status (`RX_DRVINFO_SZ`
+  = 4, 32 bytes) + frame, padded to 128 bytes. Transfers whose first
+  descriptor has `RPT` != 0 are reports (TX report, interrupt status:
+  interrupts go to the bulk pipe, `USB_SPECIAL_OPTION.INT_BULK_SEL`).
+- RSSI (RTL8188E): CCK rates from the AGC report byte, OFDM/HT from the
+  signal-quality byte (`rtwn_r88e_get_rssi`).
+- Test scan: channels 1-13, 200 ms each, 3 sweeps
+  (`RTWN_SCAN_*` in `rtwlanu.h`). Each new network is logged once
+  (`new BSS`), a counter line after each sweep, the table at the end.
 
 ## Operating system side
 

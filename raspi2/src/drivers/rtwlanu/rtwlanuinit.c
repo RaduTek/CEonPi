@@ -1,0 +1,483 @@
+//
+// rtwlanuinit.c
+//
+// RTL8188EU MAC, DMA, baseband (BB) and RF initialization and channel
+// selection (W3). Called after RtwnPowerOn; loads the firmware in the same
+// place OpenBSD does (after the DMA and MAC setup, before the MAC/BB/RF
+// tables).
+//
+// Follows OpenBSD rtwn_init, rtwn_rf_init, rtwn_rf_read/write,
+// rtwn_rxfilter_init, rtwn_enable_intr, rtwn_lc_calib, rtwn_set_chan
+// (sys/dev/ic/rtwn.c) and urtwn_llt_init, urtwn_dma_init, urtwn_aggr_init,
+// urtwn_mac_init, urtwn_bb_init (sys/dev/usb/if_urtwn.c), ISC licence:
+//
+// Copyright (c) 2010 Damien Bergamini <damien.bergamini@free.fr>
+// Copyright (c) 2014 Kevin Lo <kevlo@FreeBSD.org>
+// Copyright (c) 2015 Stefan Sperling <stsp@openbsd.org>
+//
+// Permission to use, copy, modify, and distribute this software for any
+// purpose with or without fee is hereby granted, provided that the above
+// copyright notice and this permission notice appear in all copies.
+//
+// THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+// WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+// MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+// ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+// WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+// ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+// OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+//
+// Left out until transmit exists (W5): transmit power per channel, EDCA
+// parameters, rate fallback tables and the IQ calibration.
+//
+#include <windows.h>
+#include "rtwlanu.h"
+#include "rtwlanutbl.h"
+
+#define RTWN_ARRAY_LEN(a)   (sizeof(a) / sizeof((a)[0]))
+
+// RF register 0x00 (AC) mode field, for the LC calibration
+#define R92C_RF_AC              0x00
+#define R92C_RF_AC_MODE_M       0x70000
+#define R92C_RF_AC_MODE_S       16
+#define R92C_RF_AC_MODE_STANDBY 1
+
+// Baseband registers are 32-bit registers on the same vendor request.
+#define RtwnBbRead  RtwnRead4
+#define RtwnBbWrite RtwnWrite4
+
+// Microsecond waits of the BSD code. A control transfer already takes
+// longer than the short ones; the long ones sleep.
+static void RtwnDelayUs(DWORD dwUs)
+{
+    if (dwUs >= 1000)
+        Sleep((dwUs + 999) / 1000);
+}
+
+//------------------------------------------------------------------------------
+// RF access through the 3-wire (LSSI) interface, chain 0 (rtwn_rf_write,
+// rtwn_rf_read; RTL8188E variant)
+//------------------------------------------------------------------------------
+static BOOL RtwnRfWrite(PRTWN_ADAPTER pAd, DWORD dwAddr, DWORD dwVal)
+{
+    return RtwnBbWrite(pAd, R92C_LSSI_PARAM(0),
+                       ((dwAddr << R88E_LSSI_PARAM_ADDR_S) & R88E_LSSI_PARAM_ADDR_M) |
+                       (dwVal & R92C_LSSI_PARAM_DATA_M));
+}
+
+static BOOL RtwnRfRead(PRTWN_ADAPTER pAd, DWORD dwAddr, DWORD *pdwVal)
+{
+    DWORD dwReg, dwVal;
+
+    *pdwVal = 0;
+    if (!RtwnBbRead(pAd, R92C_HSSI_PARAM2(0), &dwReg) ||
+        !RtwnBbWrite(pAd, R92C_HSSI_PARAM2(0), dwReg & ~R92C_HSSI_PARAM2_READ_EDGE))
+        return FALSE;
+    Sleep(1);
+    if (!RtwnBbWrite(pAd, R92C_HSSI_PARAM2(0),
+                     (dwReg & ~R92C_HSSI_PARAM2_READ_ADDR_M) |
+                     ((dwAddr << R92C_HSSI_PARAM2_READ_ADDR_S) & R92C_HSSI_PARAM2_READ_ADDR_M) |
+                     R92C_HSSI_PARAM2_READ_EDGE))
+        return FALSE;
+    Sleep(1);
+    // The RTL8188E skips the third (edge restore) write of the 92C.
+    if (!RtwnBbRead(pAd, R92C_HSSI_PARAM1(0), &dwReg))
+        return FALSE;
+    if (!RtwnBbRead(pAd, (dwReg & R92C_HSSI_PARAM1_PI) ? R92C_HSPI_READBACK(0) :
+                         R92C_LSSI_READBACK(0), &dwVal))
+        return FALSE;
+    *pdwVal = dwVal & R92C_LSSI_READBACK_DATA_M;
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// DMA: LLT, queue pages, boundaries, queue to endpoint map (urtwn_dma_init)
+//------------------------------------------------------------------------------
+static BOOL RtwnLltWrite(PRTWN_ADAPTER pAd, DWORD dwAddr, DWORD dwData)
+{
+    DWORD dwTry, dwVal = 0;
+
+    if (!RtwnWrite4(pAd, R92C_LLT_INIT,
+                    (R92C_LLT_INIT_OP_WRITE << R92C_LLT_INIT_OP_S) |
+                    ((dwAddr << R92C_LLT_INIT_ADDR_S) & R92C_LLT_INIT_ADDR_M) |
+                    (dwData & R92C_LLT_INIT_DATA_M)))
+        return FALSE;
+    for (dwTry = 0; dwTry < 10; dwTry++)
+    {
+        if (!RtwnRead4(pAd, R92C_LLT_INIT, &dwVal))
+            return FALSE;
+        if (((dwVal & R92C_LLT_INIT_OP_M) >> R92C_LLT_INIT_OP_S) == R92C_LLT_INIT_OP_NO_ACTIVE)
+            return TRUE;
+    }
+    RTWNERR((TEXT("RTWLANU: LLT write %u timed out (0x%08x)\r\n"), dwAddr, dwVal));
+    return FALSE;
+}
+
+static BOOL RtwnLltInit(PRTWN_ADAPTER pAd, DWORD dwPageCount)
+{
+    DWORD i;
+
+    // Pages [0, page_count) are a chain ending at page_count (0xFF = end).
+    for (i = 0; i < dwPageCount; i++)
+        if (!RtwnLltWrite(pAd, i, i + 1))
+            return FALSE;
+    if (!RtwnLltWrite(pAd, i, 0xFF))
+        return FALSE;
+    // The rest is a ring buffer back to page_count + 1.
+    for (++i; i < R88E_TXPKTBUF_COUNT - 1; i++)
+        if (!RtwnLltWrite(pAd, i, i + 1))
+            return FALSE;
+    return RtwnLltWrite(pAd, i, dwPageCount + 1);
+}
+
+static BOOL RtwnDmaInit(PRTWN_ADAPTER pAd)
+{
+    DWORD dwPages = R88E_TX_PAGE_COUNT, dwBoundary = R88E_TX_PAGE_COUNT + 1;
+    BOOL fHq = FALSE, fNq = FALSE, fLq = FALSE;
+    WORD wQmap;
+
+    if (!RtwnLltInit(pAd, R88E_TX_PAGE_COUNT))
+        return FALSE;
+
+    // Queues by number of bulk OUT endpoints: 1 = HQ, 2 = HQ+NQ, 3 = +LQ.
+    switch (pAd->nBulkOut)
+    {
+    default:
+        fLq = TRUE;
+        dwPages -= R88E_LQ_NPAGES;
+        // fall through
+    case 2:
+        fNq = TRUE;
+        dwPages -= R88E_NQ_NPAGES;
+        // fall through
+    case 1:
+        fHq = TRUE;
+        dwPages -= R88E_HQ_NPAGES;
+        break;
+    }
+
+    if (!RtwnWrite1(pAd, R92C_RQPN_NPQ, (UCHAR)(fNq ? R88E_NQ_NPAGES : 0)) ||
+        !RtwnWrite4(pAd, R92C_RQPN,
+                    (dwPages << R92C_RQPN_PUBQ_S) |
+                    ((fHq ? R88E_HQ_NPAGES : 0) << R92C_RQPN_HPQ_S) |
+                    ((fLq ? R88E_LQ_NPAGES : 0) << R92C_RQPN_LPQ_S) |
+                    R92C_RQPN_LD))
+        return FALSE;
+
+    if (!RtwnWrite1(pAd, R92C_TXPKTBUF_BCNQ_BDNY, (UCHAR)dwBoundary) ||
+        !RtwnWrite1(pAd, R92C_TXPKTBUF_MGQ_BDNY, (UCHAR)dwBoundary) ||
+        !RtwnWrite1(pAd, R92C_TXPKTBUF_WMAC_LBK_BF_HD, (UCHAR)dwBoundary) ||
+        !RtwnWrite1(pAd, R92C_TRXFF_BNDY, (UCHAR)dwBoundary) ||
+        !RtwnWrite1(pAd, R92C_TDECTRL + 1, (UCHAR)dwBoundary))
+        return FALSE;
+
+    if (fLq)
+        wQmap = R92C_TRXDMA_CTRL_QMAP_3EP;
+    else if (fNq)
+        wQmap = R92C_TRXDMA_CTRL_QMAP_HQ_NQ;
+    else
+        wQmap = R92C_TRXDMA_CTRL_QMAP_HQ;
+    if (!RtwnSetBits2(pAd, R92C_TRXDMA_CTRL, R92C_TRXDMA_CTRL_QMAP_M, wQmap))
+        return FALSE;
+
+    // RX FIFO boundary, then 128-byte TX and RX pages.
+    return RtwnWrite2(pAd, R92C_TRXFF_BNDY + 2, R88E_MAX_RX_DMA_SIZE - 1) &&
+           RtwnWrite1(pAd, R92C_PBP, (R92C_PBP_128 << R92C_PBP_PSRX_S) |
+                                     (R92C_PBP_128 << R92C_PBP_PSTX_S));
+}
+
+//------------------------------------------------------------------------------
+// USB aggregation (urtwn_aggr_init, RTL8188E values)
+//------------------------------------------------------------------------------
+static BOOL RtwnAggrInit(PRTWN_ADAPTER pAd)
+{
+    return RtwnSetBits4(pAd, R92C_TDECTRL, R92C_TDECTRL_BLK_DESC_NUM_M,
+                        1 << R92C_TDECTRL_BLK_DESC_NUM_S) &&
+           RtwnSetBits1(pAd, R92C_TRXDMA_CTRL, 0, R92C_TRXDMA_CTRL_RXDMA_AGG_EN) &&
+           RtwnWrite1(pAd, R92C_RXDMA_AGG_PG_TH, 48) &&         // pages
+           RtwnWrite1(pAd, R92C_RXDMA_AGG_PG_TH + 1, 4) &&      // timeout
+           RtwnSetBits4(pAd, R92C_TXDMA_OFFSET_CHK, 0, R92C_TXDMA_OFFSET_CHK_DROP_DATA_EN);
+}
+
+//------------------------------------------------------------------------------
+// Baseband (urtwn_bb_init) and RF (rtwn_rf_init) tables
+//------------------------------------------------------------------------------
+static BOOL RtwnBbInit(PRTWN_ADAPTER pAd)
+{
+    DWORD i, dwReg, dwXtal;
+
+    if (!RtwnSetBits2(pAd, R92C_SYS_FUNC_EN, 0,
+                      R92C_SYS_FUNC_EN_BBRSTB | R92C_SYS_FUNC_EN_BB_GLB_RST |
+                      R92C_SYS_FUNC_EN_DIO_RF) ||
+        !RtwnWrite1(pAd, R92C_RF_CTRL,
+                    R92C_RF_CTRL_EN | R92C_RF_CTRL_RSTB | R92C_RF_CTRL_SDMRSTB) ||
+        !RtwnWrite1(pAd, R92C_SYS_FUNC_EN,
+                    R92C_SYS_FUNC_EN_USBA | R92C_SYS_FUNC_EN_USBD |
+                    R92C_SYS_FUNC_EN_BB_GLB_RST | R92C_SYS_FUNC_EN_BBRSTB))
+        return FALSE;
+
+    for (i = 0; i < RTWN_ARRAY_LEN(g_Rtl8188euBbRegs); i++)
+        if (!RtwnBbWrite(pAd, g_Rtl8188euBbRegs[i], g_Rtl8188euBbVals[i]))
+            return FALSE;
+
+    for (i = 0; i < RTWN_ARRAY_LEN(g_Rtl8188euAgcVals); i++)
+        if (!RtwnBbWrite(pAd, R92C_OFDM0_AGCRSSITABLE, g_Rtl8188euAgcVals[i]))
+            return FALSE;
+
+    if (!RtwnBbWrite(pAd, R92C_OFDM0_AGCCORE1(0), 0x69553422) ||
+        !RtwnBbWrite(pAd, R92C_OFDM0_AGCCORE1(0), 0x69553420))
+        return FALSE;
+
+    // Crystal capacitance from the eFuse.
+    dwXtal = pAd->abRom[RTWN_ROM_XTAL] & 0x3F;
+    if (!RtwnBbRead(pAd, R92C_AFE_XTAL_CTRL, &dwReg))
+        return FALSE;
+    dwReg = (dwReg & ~R92C_AFE_XTAL_CTRL_ADDR_M) |
+            (((dwXtal | (dwXtal << 6)) << R92C_AFE_XTAL_CTRL_ADDR_S) & R92C_AFE_XTAL_CTRL_ADDR_M);
+    if (!RtwnBbWrite(pAd, R92C_AFE_XTAL_CTRL, dwReg))
+        return FALSE;
+
+    if (!RtwnBbRead(pAd, R92C_HSSI_PARAM2(0), &dwReg))
+        return FALSE;
+    pAd->fCckHiPwr = (dwReg & R92C_HSSI_PARAM2_CCK_HIPWR) != 0;
+    return TRUE;
+}
+
+static BOOL RtwnRfInit(PRTWN_ADAPTER pAd)
+{
+    DWORD i, dwReg, dwType;
+    USHORT wReg;
+
+    // Save the RF_ENV control type, set RF_ENV enable and output high, and
+    // the 3-wire address and data lengths.
+    if (!RtwnBbRead(pAd, R92C_FPGA0_RFIFACESW(0), &dwReg))
+        return FALSE;
+    dwType = dwReg & 0x10;
+    if (!RtwnSetBits4(pAd, R92C_FPGA0_RFIFACEOE(0), 0, 0x100000) ||
+        !RtwnSetBits4(pAd, R92C_FPGA0_RFIFACEOE(0), 0, 0x10) ||
+        !RtwnSetBits4(pAd, R92C_HSSI_PARAM2(0), R92C_HSSI_PARAM2_ADDR_LENGTH, 0) ||
+        !RtwnSetBits4(pAd, R92C_HSSI_PARAM2(0), R92C_HSSI_PARAM2_DATA_LENGTH, 0))
+        return FALSE;
+
+    // Table entries 0xF9..0xFE are delays, not registers.
+    for (i = 0; i < RTWN_ARRAY_LEN(g_Rtl8188euRfRegs); i++)
+    {
+        wReg = g_Rtl8188euRfRegs[i];
+        switch (wReg)
+        {
+        case 0xFE:
+        case 0xFFE: RtwnDelayUs(50000); continue;
+        case 0xFD:  RtwnDelayUs(5000);  continue;
+        case 0xFC:  RtwnDelayUs(1000);  continue;
+        case 0xFB:  RtwnDelayUs(50);    continue;
+        case 0xFA:  RtwnDelayUs(5);     continue;
+        case 0xF9:  RtwnDelayUs(1);     continue;
+        }
+        if (!RtwnRfWrite(pAd, wReg, g_Rtl8188euRfVals[i]))
+            return FALSE;
+    }
+
+    // Restore the RF_ENV control type (as OpenBSD writes it).
+    if (!RtwnBbRead(pAd, R92C_FPGA0_RFIFACESW(0), &dwReg))
+        return FALSE;
+    dwReg &= ~0x10UL | dwType;
+    if (!RtwnBbWrite(pAd, R92C_FPGA0_RFIFACESW(0), dwReg))
+        return FALSE;
+
+    return RtwnRfRead(pAd, R92C_RF_CHNLBW, &pAd->dwRfChnlBw);
+}
+
+//------------------------------------------------------------------------------
+// LC calibration (rtwn_lc_calib)
+//------------------------------------------------------------------------------
+static BOOL RtwnLcCalib(PRTWN_ADAPTER pAd)
+{
+    DWORD dwRfAc = 0, dwChnlBw;
+    UCHAR bTxMode;
+    BOOL fOk;
+
+    if (!RtwnRead1(pAd, R92C_OFDM1_LSTF + 3, &bTxMode))
+        return FALSE;
+    if (bTxMode & 0x70)
+    {
+        // Continuous TX on: stop it and put the RF in standby.
+        if (!RtwnWrite1(pAd, R92C_OFDM1_LSTF + 3, (UCHAR)(bTxMode & ~0x70)) ||
+            !RtwnRfRead(pAd, R92C_RF_AC, &dwRfAc) ||
+            !RtwnRfWrite(pAd, R92C_RF_AC,
+                         (dwRfAc & ~R92C_RF_AC_MODE_M) |
+                         (R92C_RF_AC_MODE_STANDBY << R92C_RF_AC_MODE_S)))
+            return FALSE;
+    }
+    else if (!RtwnWrite1(pAd, R92C_TXPAUSE, R92C_TXPAUSE_ALL))
+    {
+        return FALSE;
+    }
+
+    fOk = RtwnRfRead(pAd, R92C_RF_CHNLBW, &dwChnlBw) &&
+          RtwnRfWrite(pAd, R92C_RF_CHNLBW, dwChnlBw | R92C_RF_CHNLBW_LCSTART);
+
+    // OpenBSD waits 100 us; Linux drivers wait 100 ms. Take the long one.
+    Sleep(100);
+
+    if (bTxMode & 0x70)
+        fOk = RtwnWrite1(pAd, R92C_OFDM1_LSTF + 3, bTxMode) &&
+              RtwnRfWrite(pAd, R92C_RF_AC, dwRfAc) && fOk;
+    else
+        fOk = RtwnWrite1(pAd, R92C_TXPAUSE, 0) && fOk;
+    return fOk;
+}
+
+//------------------------------------------------------------------------------
+// Channel (rtwn_set_chan, 20 MHz, RTL8188E). Transmit power is not set yet.
+//------------------------------------------------------------------------------
+BOOL RtwnSetChannel(PRTWN_ADAPTER pAd, UCHAR bChan)
+{
+    if (!pAd->fHwReady || bChan < 1 || bChan > 14)
+        return FALSE;
+
+    if (!RtwnSetBits1(pAd, R92C_BWOPMODE, 0, R92C_BWOPMODE_20MHZ) ||
+        !RtwnSetBits4(pAd, R92C_FPGA0_RFMOD, R92C_RFMOD_40MHZ, 0) ||
+        !RtwnSetBits4(pAd, R92C_FPGA1_RFMOD, R92C_RFMOD_40MHZ, 0) ||
+        !RtwnRfWrite(pAd, R92C_RF_CHNLBW,
+                     (pAd->dwRfChnlBw & ~0xFFFUL) | bChan | R88E_RF_CHNLBW_BW20))
+        return FALSE;
+
+    pAd->bChan = bChan;
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// Whole init (rtwn_init order), after RtwnPowerOn
+//------------------------------------------------------------------------------
+#define RTWN_STEP(name, expr)                                               \
+    do {                                                                    \
+        if (!(expr))                                                        \
+        {                                                                   \
+            RTWNERR((TEXT("RTWLANU: init step '%s' failed\r\n"), TEXT(name))); \
+            return FALSE;                                                   \
+        }                                                                   \
+    } while (0)
+
+static BOOL RtwnMacTable(PRTWN_ADAPTER pAd)
+{
+    DWORD i;
+
+    for (i = 0; i < RTWN_ARRAY_LEN(g_Rtl8188euMac); i++)
+        if (!RtwnWrite1(pAd, g_Rtl8188euMac[i].reg, g_Rtl8188euMac[i].val))
+            return FALSE;
+    return RtwnWrite1(pAd, R92C_MAX_AGGR_NUM, 0x07);
+}
+
+static BOOL RtwnSetMacAddr(PRTWN_ADAPTER pAd)
+{
+    DWORD i;
+
+    for (i = 0; i < 6; i++)
+        if (!RtwnWrite1(pAd, (WORD)(R92C_MACID + i), pAd->abMac[i]))
+            return FALSE;
+    return TRUE;
+}
+
+BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
+{
+    DWORD dwStart = GetTickCount(), dwT;
+
+    if (pAd->dwChip != RTWN_CHIP_88E)
+        return FALSE;
+    pAd->fHwReady = FALSE;
+
+    RTWN_STEP("DMA", RtwnDmaInit(pAd));
+
+    // PHY status size in RX descriptors (64-bit words).
+    RTWN_STEP("RX_DRVINFO_SZ", RtwnWrite1(pAd, R92C_RX_DRVINFO_SZ, 4));
+
+    // Interrupts (reported on the bulk IN pipe, there is no interrupt endpoint).
+    RTWN_STEP("interrupts",
+              RtwnWrite4(pAd, R88E_HISR, 0xFFFFFFFF) &&
+              RtwnWrite4(pAd, R88E_HIMR, R88E_HIMR_CPWM | R88E_HIMR_CPWM2 |
+                                         R88E_HIMR_TBDER | R88E_HIMR_PSTIMEOUT) &&
+              RtwnWrite4(pAd, R88E_HIMRE, R88E_HIMRE_RXFOVW | R88E_HIMRE_TXFOVW |
+                                          R88E_HIMRE_RXERR | R88E_HIMRE_TXERR) &&
+              RtwnSetBits1(pAd, R92C_USB_SPECIAL_OPTION, 0,
+                           R92C_USB_SPECIAL_OPTION_INT_BULK_SEL));
+
+    RTWN_STEP("MAC address", RtwnSetMacAddr(pAd));
+
+    // No link (monitor) mode.
+    RTWN_STEP("MSR", RtwnSetBits1(pAd, R92C_MSR, R92C_MSR_NETTYPE_MASK,
+                                  R92C_MSR_NETTYPE_NOLINK));
+
+    // RX filter: all frames to any address, multicast, broadcast, all
+    // management and data frames, no control frames; PHY status appended.
+    RTWN_STEP("RX filter",
+              RtwnWrite4(pAd, R92C_RCR,
+                         R92C_RCR_AAP | R92C_RCR_APM | R92C_RCR_AM | R92C_RCR_AB |
+                         R92C_RCR_APP_ICV | R92C_RCR_AMF | R92C_RCR_HTC_LOC_CTRL |
+                         R92C_RCR_APP_MIC | R92C_RCR_APP_PHYSTS) &&
+              RtwnWrite4(pAd, R92C_MAR, 0xFFFFFFFF) &&
+              RtwnWrite4(pAd, R92C_MAR + 4, 0xFFFFFFFF) &&
+              RtwnWrite2(pAd, R92C_RXFLTMAP0, 0xFFFF) &&
+              RtwnWrite2(pAd, R92C_RXFLTMAP1, 0x0000) &&
+              RtwnWrite2(pAd, R92C_RXFLTMAP2, 0xFFFF));
+
+    RTWN_STEP("RRSR", RtwnSetBits4(pAd, R92C_RRSR, R92C_RRSR_RATE_BITMAP_M,
+                                   R92C_RRSR_RATE_CCK_ONLY_1M));
+    RTWN_STEP("retry limits", RtwnWrite2(pAd, R92C_RL,
+                                         (0x30 << R92C_RL_SRL_S) | (0x30 << R92C_RL_LRL_S)));
+    RTWN_STEP("TXQ ctrl", RtwnSetBits1(pAd, R92C_FWHW_TXQ_CTRL, 0,
+                                       R92C_FWHW_TXQ_CTRL_AMPDU_RTY_NEW));
+    RTWN_STEP("ACK timeout", RtwnWrite1(pAd, R92C_ACKTO, 0x40));
+    RTWN_STEP("aggregation", RtwnAggrInit(pAd));
+
+    RTWN_STEP("beacon params",
+              RtwnWrite2(pAd, R92C_BCN_CTRL, (R92C_BCN_CTRL_DIS_TSF_UDT0 << 8) |
+                                             R92C_BCN_CTRL_DIS_TSF_UDT0) &&
+              RtwnWrite2(pAd, R92C_TBTT_PROHIBIT, 0x6404) &&
+              RtwnWrite1(pAd, R92C_DRVERLYINT, R92C_DRVERLYINT_INIT_TIME) &&
+              RtwnWrite1(pAd, R92C_BCNDMATIM, R92C_BCNDMATIM_INIT_TIME) &&
+              RtwnWrite2(pAd, R92C_BCNTCFG, 0x660F));
+
+    dwT = GetTickCount();
+    RTWNINIT((TEXT("RTWLANU: DMA/MAC setup done in %u ms\r\n"), dwT - dwStart));
+
+    if (!RtwnLoadFirmware(pAd))
+        return FALSE;
+
+    dwT = GetTickCount();
+    RTWN_STEP("MAC table", RtwnMacTable(pAd));
+    RTWN_STEP("BB init", RtwnBbInit(pAd));
+    RTWN_STEP("RF init", RtwnRfInit(pAd));
+    RTWNINIT((TEXT("RTWLANU: MAC/BB/RF tables written in %u ms (RF CHNLBW 0x%05x, xtal 0x%02x, CCK hipwr %u)\r\n"),
+              GetTickCount() - dwT, pAd->dwRfChnlBw, pAd->abRom[RTWN_ROM_XTAL] & 0x3F,
+              pAd->fCckHiPwr));
+
+    RTWN_STEP("MAC TX/RX enable", RtwnSetBits2(pAd, R92C_CR, 0,
+                                               R92C_CR_MACTXEN | R92C_CR_MACRXEN));
+    RTWN_STEP("CCK/OFDM enable",
+              RtwnSetBits4(pAd, R92C_FPGA0_RFMOD, 0, R92C_RFMOD_CCK_EN) &&
+              RtwnSetBits4(pAd, R92C_FPGA0_RFMOD, 0, R92C_RFMOD_OFDM_EN));
+    RTWN_STEP("CAM clear", RtwnWrite4(pAd, R92C_CAMCMD,
+                                      R92C_CAMCMD_POLLING | R92C_CAMCMD_CLR));
+    RTWN_STEP("SECCFG", RtwnWrite2(pAd, R92C_SECCFG,
+                                   R92C_SECCFG_TXUCKEY_DEF | R92C_SECCFG_RXUCKEY_DEF |
+                                   R92C_SECCFG_TXENC_ENA | R92C_SECCFG_RXENC_ENA |
+                                   R92C_SECCFG_TXBCKEY_DEF | R92C_SECCFG_RXBCKEY_DEF));
+    RTWN_STEP("HW sequence", RtwnWrite1(pAd, R92C_HWSEQ_CTRL, 0xFF));
+    RTWN_STEP("LC calibration", RtwnLcCalib(pAd));
+    RTWN_STEP("GPIO", RtwnSetBits1(pAd, R92C_GPIO_MUXCFG, R92C_GPIO_MUXCFG_ENBT, 0));
+
+    pAd->fHwReady = TRUE;
+    if (!RtwnSetChannel(pAd, 1))
+    {
+        pAd->fHwReady = FALSE;
+        RTWNERR((TEXT("RTWLANU: init step 'channel 1' failed\r\n")));
+        return FALSE;
+    }
+
+    // TX reports (for rate control later).
+    RTWN_STEP("TX reports", RtwnSetBits1(pAd, R88E_TX_RPT_CTRL, 0, R88E_TX_RPT_CTRL_EN));
+
+    RTWNINIT((TEXT("RTWLANU: %s radio ready on channel 1, init took %u ms\r\n"),
+              pAd->pszChip, GetTickCount() - dwStart));
+    return TRUE;
+}

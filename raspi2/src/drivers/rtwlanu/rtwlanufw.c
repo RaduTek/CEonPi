@@ -30,7 +30,7 @@
 //------------------------------------------------------------------------------
 // Register helpers
 //------------------------------------------------------------------------------
-static BOOL RtwnSetBits1(PRTWN_ADAPTER pAd, WORD wAddr, UCHAR bClr, UCHAR bSet)
+BOOL RtwnSetBits1(PRTWN_ADAPTER pAd, WORD wAddr, UCHAR bClr, UCHAR bSet)
 {
     UCHAR b;
 
@@ -49,7 +49,7 @@ static BOOL RtwnSetBits1Shift(PRTWN_ADAPTER pAd, WORD wAddr, DWORD dwClr,
                         (UCHAR)(dwSet >> (8 * dwShift)));
 }
 
-static BOOL RtwnSetBits2(PRTWN_ADAPTER pAd, WORD wAddr, WORD wClr, WORD wSet)
+BOOL RtwnSetBits2(PRTWN_ADAPTER pAd, WORD wAddr, WORD wClr, WORD wSet)
 {
     WORD w;
 
@@ -58,7 +58,7 @@ static BOOL RtwnSetBits2(PRTWN_ADAPTER pAd, WORD wAddr, WORD wClr, WORD wSet)
     return RtwnWrite2(pAd, wAddr, (WORD)((w & ~wClr) | wSet));
 }
 
-static BOOL RtwnSetBits4(PRTWN_ADAPTER pAd, WORD wAddr, DWORD dwClr, DWORD dwSet)
+BOOL RtwnSetBits4(PRTWN_ADAPTER pAd, WORD wAddr, DWORD dwClr, DWORD dwSet)
 {
     DWORD dw;
 
@@ -70,7 +70,7 @@ static BOOL RtwnSetBits4(PRTWN_ADAPTER pAd, WORD wAddr, DWORD dwClr, DWORD dwSet
 // Poll a register until (value & dwMask) == dwWant or dwTimeoutMs passes.
 // cb = register width (1, 2 or 4). Each poll is a control transfer, so
 // short waits need no sleep; dwSleepMs spaces out the long ones.
-static BOOL RtwnWaitBits(PRTWN_ADAPTER pAd, WORD wAddr, DWORD cb, DWORD dwMask,
+BOOL RtwnWaitBits(PRTWN_ADAPTER pAd, WORD wAddr, DWORD cb, DWORD dwMask,
                          DWORD dwWant, DWORD dwTimeoutMs, DWORD dwSleepMs,
                          DWORD *pdwLast)
 {

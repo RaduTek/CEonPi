@@ -150,4 +150,192 @@
 
 #define RTWN_ROM_ID_VALUE       0x8129
 
+//
+// W3: MAC, DMA, baseband (BB) and RF setup, receive path
+//
+#define R92C_SYS_FUNC_EN_USBA           0x0004
+#define R92C_SYS_FUNC_EN_USBD           0x0010
+#define R92C_SYS_FUNC_EN_DIO_RF         0x2000
+
+#define R92C_CR_MACTXEN                 0x0040
+#define R92C_CR_MACRXEN                 0x0080
+
+#define R92C_RF_CTRL            0x01F   // 8 bit
+#define R92C_RF_CTRL_EN                 0x01
+#define R92C_RF_CTRL_RSTB               0x02
+#define R92C_RF_CTRL_SDMRSTB            0x04
+#define R92C_AFE_XTAL_CTRL_ADDR_M       0x007FF800
+#define R92C_AFE_XTAL_CTRL_ADDR_S       11
+#define R92C_GPIO_MUXCFG        0x040
+#define R92C_GPIO_MUXCFG_ENBT           0x0020
+
+#define R88E_HIMR               0x0B0
+#define R88E_HISR               0x0B4
+#define R88E_HIMRE              0x0B8
+#define R88E_HIMR_CPWM                  0x00000100
+#define R88E_HIMR_CPWM2                 0x00000200
+#define R88E_HIMR_TBDER                 0x04000000
+#define R88E_HIMR_PSTIMEOUT             0x20000000
+#define R88E_HIMRE_RXFOVW               0x00000100
+#define R88E_HIMRE_TXFOVW               0x00000200
+#define R88E_HIMRE_RXERR                0x00000400
+#define R88E_HIMRE_TXERR                0x00000800
+
+#define R92C_MSR                0x102   // 8 bit
+#define R92C_MSR_NETTYPE_MASK           0x03
+#define R92C_MSR_NETTYPE_NOLINK         0x00
+#define R92C_PBP                0x104   // 8 bit
+#define R92C_PBP_128                    1
+#define R92C_PBP_PSRX_S                 0
+#define R92C_PBP_PSTX_S                 4
+#define R92C_TRXDMA_CTRL        0x10C   // 16 bit
+#define R92C_TRXDMA_CTRL_RXDMA_AGG_EN   0x0004
+#define R92C_TRXDMA_CTRL_QMAP_M         0xFFF0
+#define R92C_TRXDMA_CTRL_QMAP_HQ        0xFFF0
+#define R92C_TRXDMA_CTRL_QMAP_HQ_NQ     0xFAF0
+#define R92C_TRXDMA_CTRL_QMAP_3EP       0xF5B0
+#define R92C_TRXFF_BNDY         0x114
+#define R92C_LLT_INIT           0x1E0
+#define R92C_LLT_INIT_DATA_M            0x000000FF
+#define R92C_LLT_INIT_ADDR_S            8
+#define R92C_LLT_INIT_ADDR_M            0x0000FF00
+#define R92C_LLT_INIT_OP_S              30
+#define R92C_LLT_INIT_OP_M              0xC0000000
+#define R92C_LLT_INIT_OP_NO_ACTIVE      0
+#define R92C_LLT_INIT_OP_WRITE          1
+#define R92C_RQPN               0x200
+#define R92C_RQPN_HPQ_S                 0
+#define R92C_RQPN_LPQ_S                 8
+#define R92C_RQPN_PUBQ_S                16
+#define R92C_RQPN_LD                    0x80000000
+#define R92C_TDECTRL            0x208
+#define R92C_TDECTRL_BLK_DESC_NUM_M     0x000000F0
+#define R92C_TDECTRL_BLK_DESC_NUM_S     4
+#define R92C_TXDMA_OFFSET_CHK   0x20C
+#define R92C_TXDMA_OFFSET_CHK_DROP_DATA_EN 0x00000200
+#define R92C_RQPN_NPQ           0x214   // 8 bit
+#define R92C_RXDMA_AGG_PG_TH    0x280
+#define R92C_FWHW_TXQ_CTRL      0x420
+#define R92C_FWHW_TXQ_CTRL_AMPDU_RTY_NEW 0x80
+#define R92C_HWSEQ_CTRL         0x423
+#define R92C_TXPKTBUF_BCNQ_BDNY 0x424
+#define R92C_TXPKTBUF_MGQ_BDNY  0x425
+#define R92C_RL                 0x42A   // 16 bit
+#define R92C_RL_SRL_S                   8
+#define R92C_RL_LRL_S                   0
+#define R92C_RRSR               0x440
+#define R92C_RRSR_RATE_BITMAP_M         0x000FFFFF
+#define R92C_RRSR_RATE_CCK_ONLY_1M      0x000FFFF1
+#define R92C_TXPKTBUF_WMAC_LBK_BF_HD 0x45D
+#define R92C_MAX_AGGR_NUM       0x4CA
+#define R88E_TX_RPT_CTRL        0x4EC
+#define R88E_TX_RPT_CTRL_EN             0x01
+#define R92C_BCNTCFG            0x510
+#define R92C_TXPAUSE            0x522
+#define R92C_TXPAUSE_ALL                0xFF
+#define R92C_TBTT_PROHIBIT      0x540
+#define R92C_BCN_CTRL           0x550
+#define R92C_BCN_CTRL_DIS_TSF_UDT0      0x10
+#define R92C_DRVERLYINT         0x558
+#define R92C_DRVERLYINT_INIT_TIME       0x05
+#define R92C_BCNDMATIM          0x559
+#define R92C_BCNDMATIM_INIT_TIME        0x02
+#define R92C_BWOPMODE           0x603
+#define R92C_BWOPMODE_20MHZ             0x04
+#define R92C_RCR                0x608
+#define R92C_RCR_AAP                    0x00000001
+#define R92C_RCR_APM                    0x00000002
+#define R92C_RCR_AM                     0x00000004
+#define R92C_RCR_AB                     0x00000008
+#define R92C_RCR_AMF                    0x00002000
+#define R92C_RCR_HTC_LOC_CTRL           0x00004000
+#define R92C_RCR_APP_PHYSTS             0x10000000
+#define R92C_RCR_APP_ICV                0x20000000
+#define R92C_RCR_APP_MIC                0x40000000
+#define R92C_RX_DRVINFO_SZ      0x60F
+#define R92C_MACID              0x610
+#define R92C_MAR                0x620
+#define R92C_ACKTO              0x640
+#define R92C_CAMCMD             0x670
+#define R92C_CAMCMD_CLR                 0x40000000
+#define R92C_CAMCMD_POLLING             0x80000000
+#define R92C_SECCFG             0x680
+#define R92C_SECCFG_TXUCKEY_DEF         0x0001
+#define R92C_SECCFG_RXUCKEY_DEF         0x0002
+#define R92C_SECCFG_TXENC_ENA           0x0004
+#define R92C_SECCFG_RXENC_ENA           0x0008
+#define R92C_SECCFG_TXBCKEY_DEF         0x0040
+#define R92C_SECCFG_RXBCKEY_DEF         0x0080
+#define R92C_RXFLTMAP0          0x6A0
+#define R92C_RXFLTMAP1          0x6A2
+#define R92C_RXFLTMAP2          0x6A4
+#define R92C_USB_SPECIAL_OPTION 0xFE55
+#define R92C_USB_SPECIAL_OPTION_INT_BULK_SEL 0x10
+
+// RTL8188EU TX packet buffer layout (OpenBSD if_urtwn.c)
+#define R88E_HQ_NPAGES          0
+#define R88E_LQ_NPAGES          9
+#define R88E_NQ_NPAGES          0
+#define R88E_TXPKTBUF_COUNT     177
+#define R88E_TX_PAGE_COUNT      168
+#define R88E_MAX_RX_DMA_SIZE    0x2400
+
+// Baseband registers (32 bit, same vendor request)
+#define R92C_FPGA0_RFMOD        0x800
+#define R92C_RFMOD_40MHZ                0x00000001
+#define R92C_RFMOD_CCK_EN               0x01000000
+#define R92C_RFMOD_OFDM_EN              0x02000000
+#define R92C_HSSI_PARAM1(c)     (0x820 + (c) * 8)
+#define R92C_HSSI_PARAM1_PI             0x00000100
+#define R92C_HSSI_PARAM2(c)     (0x824 + (c) * 8)
+#define R92C_HSSI_PARAM2_CCK_HIPWR      0x00000200
+#define R92C_HSSI_PARAM2_ADDR_LENGTH    0x00000400
+#define R92C_HSSI_PARAM2_DATA_LENGTH    0x00000800
+#define R92C_HSSI_PARAM2_READ_ADDR_M    0x7F800000
+#define R92C_HSSI_PARAM2_READ_ADDR_S    23
+#define R92C_HSSI_PARAM2_READ_EDGE      0x80000000
+#define R92C_LSSI_PARAM(c)      (0x840 + (c) * 4)
+#define R88E_LSSI_PARAM_ADDR_M          0x0FF00000
+#define R88E_LSSI_PARAM_ADDR_S          20
+#define R92C_LSSI_PARAM_DATA_M          0x000FFFFF
+#define R92C_FPGA0_RFIFACEOE(c) (0x860 + (c) * 4)
+#define R92C_FPGA0_RFIFACESW(i) (0x870 + (i) * 4)
+#define R92C_LSSI_READBACK(c)   (0x8A0 + (c) * 4)
+#define R92C_HSPI_READBACK(c)   (0x8B8 + (c) * 4)
+#define R92C_LSSI_READBACK_DATA_M       0x000FFFFF
+#define R92C_FPGA1_RFMOD        0x900
+#define R92C_OFDM0_AGCCORE1(c)  (0xC50 + (c) * 8)
+#define R92C_OFDM0_AGCRSSITABLE 0xC78
+#define R92C_OFDM1_LSTF         0xD00
+
+// RF registers (20 bit, through LSSI)
+#define R92C_RF_CHNLBW          0x18
+#define R92C_RF_CHNLBW_LCSTART          0x08000
+#define R88E_RF_CHNLBW_BW20             0x00C00
+
+//
+// USB receive descriptor (24 bytes) in front of every frame, followed by
+// INFOSZ * 8 bytes of PHY status, then the 802.11 frame. Several frames
+// may share one bulk transfer (PKTCNT in the first descriptor); each
+// descriptor + PHY status + frame is padded to 128 bytes on the RTL8188EU.
+//
+#define RTWN_RX_DESC_SIZE       24
+#define R92C_RXDW0_PKTLEN_M             0x00003FFF
+#define R92C_RXDW0_CRCERR               0x00004000
+#define R92C_RXDW0_ICVERR               0x00008000
+#define R92C_RXDW0_INFOSZ_M             0x000F0000
+#define R92C_RXDW0_INFOSZ_S             16
+#define R92C_RXDW0_PHYST                0x04000000
+#define R92C_RXDW2_PKTCNT_M             0x00FF0000
+#define R92C_RXDW2_PKTCNT_S             16
+#define R92C_RXDW3_RATE_M               0x0000003F
+#define R88E_RXDW3_RPT_M                0x0000C000
+#define R88E_RXDW3_RPT_S                14
+#define R88E_RXDW3_RPT_RX               0
+#define R88E_RX_ALIGN           128
+
+// PHY status (r88e_rx_phystat) byte offsets used for the RSSI
+#define R88E_PHYST_SQ_RPT       4
+#define R88E_PHYST_AGC_RPT      5
+
 #endif // __RTWLANUREG_H__
