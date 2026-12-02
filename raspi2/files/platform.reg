@@ -497,7 +497,16 @@ IF BSP_CIR
    ; 0 = no log, 1 = one line per frame (decoded code, or the durations of a
    ; frame that was not decoded), 2 = the durations of every frame (KITL
    ; costs ~30 ms per line, so tap buttons instead of holding them).
-   "LogFrames"=dword:1
+   "LogFrames"=dword:0
+   ; 1 = buttons of Windows Media Center (RC6 MCE) remotes send keys (built-in
+   ; key map, see docs\cir.md); 0 = no keys, frames only.
+   "MceKeymap"=dword:1
+   ; A held key goes up this long (ms, 250) after the last frame; MCE remotes
+   ; repeat every ~105 ms, so one missed frame does not release the key.
+   "KeyUpMs"=dword:FA
+   ; Auto-repeat while a button is held starts this long (ms, 500) after the
+   ; press, then follows the remote's frames.
+   "RepeatDelayMs"=dword:1F4
 ENDIF BSP_CIR
 
 ; USB Ethernet - SMSC LAN9512/LAN9514 (src\drivers\smsc95xx), the on-board

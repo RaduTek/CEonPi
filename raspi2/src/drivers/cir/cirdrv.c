@@ -8,7 +8,8 @@
 // two spaces longer than FrameGapMs. Frames are logged (LogFrames) and queued
 // for applications (IOCTL_CIR_GET_FRAME, src\INC\cirapi.h; test app
 // src\apps\irtest). Each frame is decoded first (cirdecode.c: RC6 mode 0 /
-// mode 6A incl. MCE remotes, NEC).
+// mode 6A incl. MCE remotes, NEC); buttons of Windows Media Center remotes
+// become key presses (cirkeys.c, built-in key map).
 //
 // Registry (Drivers\BuiltIn\CIR):
 //   Pin           GPIO of the receiver output (default 18, header pin 12).
@@ -21,7 +22,11 @@
 //   LogFrames     0 = nothing, 1 = one line per frame, plus the durations of
 //                 frames that were not decoded (at least 4 durations: not
 //                 noise), 2 = the durations of every frame (KITL costs
-//                 ~30 ms per line)
+//                 ~30 ms per line); 1 and 2 also log every key down / up
+//   MceKeymap     1 (default) = Media Center remote buttons send keys, 0 = off
+//   KeyUpMs       a held key goes up this long after the last frame
+//                 (default 250; MCE remotes repeat every ~105 ms)
+//   RepeatDelayMs auto-repeat starts this long after the press (default 500)
 //
 #include <windows.h>
 #include <nkintr.h>
@@ -31,17 +36,24 @@
 #include <image_cfg.h>
 #include <cirapi.h>
 #include "cirdecode.h"
+#include "cirkeys.h"
 
 #define REG_PIN                 L"Pin"
 #define REG_SYSINTR             L"SysIntr"
 #define REG_FRAME_GAP           L"FrameGapMs"
 #define REG_PRIORITY            L"Priority256"
 #define REG_LOG_FRAMES          L"LogFrames"
+#define REG_MCE_KEYMAP          L"MceKeymap"
+#define REG_KEY_UP              L"KeyUpMs"
+#define REG_REPEAT_DELAY        L"RepeatDelayMs"
 
 #define DEFAULT_PIN             18
 #define DEFAULT_FRAME_GAP_MS    10
 #define DEFAULT_PRIORITY        140
 #define DEFAULT_LOG_FRAMES      1
+#define DEFAULT_MCE_KEYMAP      1
+#define DEFAULT_KEY_UP_MS       250
+#define DEFAULT_REPEAT_DELAY_MS 500
 
 #define READ_EDGES              64          // edges per IOCTL_HAL_MY_CIR READ
 #define STUCK_LOW_US            200000      // a mark this long: pin stuck low
@@ -172,6 +184,7 @@ static void EndFrame(void)
     PulseEvent(g.hFrameEvent);
 
     LogFrame(&g.cur);
+    CirKeysFrame(&g.cur);
 }
 
 static void ProcessEdge(DWORD dwTime, DWORD dwLevel)
@@ -226,15 +239,18 @@ static DWORD WINAPI CirIst(LPVOID pv)
     DWORD adwBuf[(RASPI_CIR_EDGES_HDR / sizeof(DWORD)) + READ_EDGES * 2];
     RASPI_CIR_EDGES *pEdges = (RASPI_CIR_EDGES *)adwBuf;
     RASPI_CIR_REQ req;
-    DWORD dwWait, dwResult, cb, i;
+    DWORD dwWait, dwKeyWait, dwResult, cb, i;
 
     (void)pv;
     req.dwCommand = RASPI_CIR_READ;
     req.dwPin = 0;
 
     while (!g.fStop) {
-        // While a frame is open, wake up when its end gap has passed
+        // While a frame is open, wake up when its end gap has passed; while
+        // a key is down, when it must go up
         dwWait = g.fInFrame ? (g.dwGapUs / 1000 + 2) : INFINITE;
+        dwKeyWait = CirKeysPoll();
+        if (dwKeyWait < dwWait) dwWait = dwKeyWait;
         dwResult = WaitForSingleObject(g.hIntrEvent, dwWait);
         if (g.fStop) break;
         if (dwResult == WAIT_OBJECT_0) InterruptDone(g.dwSysIntr);
@@ -332,6 +348,7 @@ static void Cleanup(void)
         CloseHandle(g.hIst);
         g.hIst = NULL;
     }
+    CirKeysReleaseAll();
     if (g.fIntrInit) {
         InterruptDisable(g.dwSysIntr);
         g.fIntrInit = FALSE;
@@ -351,6 +368,7 @@ DWORD CIR_Init(LPCTSTR pContext, LPCVOID lpvBusContext)
 {
     RASPI_CIR_REQ req;
     HKEY hKey;
+    DWORD dwMce, dwKeyUpMs, dwRepeatDelayMs;
 
     (void)lpvBusContext;
 
@@ -366,8 +384,13 @@ DWORD CIR_Init(LPCTSTR pContext, LPCVOID lpvBusContext)
     g.dwGapUs = RegReadDword(hKey, REG_FRAME_GAP, DEFAULT_FRAME_GAP_MS) * 1000;
     g.nPriority = (int)RegReadDword(hKey, REG_PRIORITY, DEFAULT_PRIORITY);
     g.dwLog = RegReadDword(hKey, REG_LOG_FRAMES, DEFAULT_LOG_FRAMES);
+    dwMce = RegReadDword(hKey, REG_MCE_KEYMAP, DEFAULT_MCE_KEYMAP);
+    dwKeyUpMs = RegReadDword(hKey, REG_KEY_UP, DEFAULT_KEY_UP_MS);
+    dwRepeatDelayMs = RegReadDword(hKey, REG_REPEAT_DELAY, DEFAULT_REPEAT_DELAY_MS);
     if (hKey != NULL) RegCloseKey(hKey);
     if (g.dwGapUs < 5000) g.dwGapUs = 5000;
+    if (dwKeyUpMs < 50) dwKeyUpMs = 50;
+    CirKeysInit(dwMce != 0, dwKeyUpMs, dwRepeatDelayMs, g.dwLog);
 
     InitializeCriticalSection(&g.cs);
     g.dwNextSeq = 1;
@@ -408,6 +431,8 @@ DWORD CIR_Init(LPCTSTR pContext, LPCVOID lpvBusContext)
     RETAILMSG(1, (L"cir: receiver on GPIO %u, SysIntr %u, frame gap %u ms, IST "
         L"priority %d, log %u\r\n", g.dwPin, g.dwSysIntr, g.dwGapUs / 1000,
         g.nPriority, g.dwLog));
+    RETAILMSG(1, (L"cir: MCE key map %s, key up %u ms, repeat delay %u ms\r\n",
+        dwMce ? L"on" : L"off", dwKeyUpMs, dwRepeatDelayMs));
     return (DWORD)&g_dev;
 
 fail:

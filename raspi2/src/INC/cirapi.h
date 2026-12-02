@@ -26,8 +26,10 @@
 //   dwFlags     CIR_FLAG_TOGGLE: RC6 mode 0 trailer bit / MCE toggle bit
 //               (changes with every key press, not on repeats);
 //               CIR_FLAG_REPEAT: the same code again while a button is
-//               held (NEC repeat frame, or an RC6 frame with the same code
-//               and toggle within CIR_REPEAT_GAP_US of the previous one)
+//               held: an NEC repeat frame (within CIR_NEC_REPEAT_GAP_US
+//               of the previous NEC frame or repeat), or a full frame with
+//               the same protocol, code and toggle within CIR_REPEAT_GAP_US
+//               of the previous one (some NEC remotes resend full frames)
 //
 #ifndef __CIRAPI_H
 #define __CIRAPI_H
@@ -55,8 +57,13 @@
 #define CIR_FLAG_TOGGLE             0x0001
 #define CIR_FLAG_REPEAT             0x0002
 
-// A frame repeats the previous code only if it starts this soon after it
+// A full frame repeats the previous code only if it starts this soon after it
 #define CIR_REPEAT_GAP_US           200000
+
+// An NEC repeat frame carries no code: accept it this long after the previous
+// NEC frame or repeat (normally ~41 ms, then ~96 ms; longer when the
+// receiver missed a repeat in between)
+#define CIR_NEC_REPEAT_GAP_US       350000
 
 typedef struct {
     DWORD dwLastSeq;        // last frame seen (0 = none yet)

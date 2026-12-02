@@ -143,7 +143,7 @@ static BOOL DecodeNec(CIR_FRAME *pf)
     // Repeat frame: valid only right after an NEC frame or repeat
     if (pf->nDurations == 3) {
         if (!Near(d[1], NEC_REPEAT_SPACE) || !Near(d[2], NEC_BIT_MARK)) return FALSE;
-        if (!IsNec(s_dwLastProtocol) || pf->dwGapUs >= CIR_REPEAT_GAP_US) return FALSE;
+        if (!IsNec(s_dwLastProtocol) || pf->dwGapUs >= CIR_NEC_REPEAT_GAP_US) return FALSE;
         pf->dwProtocol = s_dwLastProtocol;
         pf->dwBits = s_dwLastBits;
         pf->dwScancode = s_dwLastScancode;
@@ -208,10 +208,11 @@ void CirDecode(CIR_FRAME *pf)
         return;
     }
 
-    // RC6: the same code and toggle soon after the previous frame is the
-    // button still held (a new press flips the toggle bit on MCE remotes)
+    // A full frame with the same code and toggle soon after the previous one
+    // is the button still held (a new press flips the toggle bit on RC6
+    // remotes; some NEC remotes resend full frames instead of repeat frames)
     dwToggle = pf->dwFlags & CIR_FLAG_TOGGLE;
-    if (!(pf->dwFlags & CIR_FLAG_REPEAT) && !IsNec(pf->dwProtocol) &&
+    if (!(pf->dwFlags & CIR_FLAG_REPEAT) &&
         pf->dwProtocol == s_dwLastProtocol && pf->dwScancode == s_dwLastScancode &&
         dwToggle == s_dwLastToggle && pf->dwGapUs < CIR_REPEAT_GAP_US) {
         pf->dwFlags |= CIR_FLAG_REPEAT;

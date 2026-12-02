@@ -13,4 +13,5 @@ TARGETLIBS= \
 
 SOURCES= \
     cirdecode.c \
+    cirkeys.c \
     cirdrv.c
