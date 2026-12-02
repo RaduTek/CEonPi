@@ -1,5 +1,5 @@
 //
-// raspinfocpl.rc - resources for raspinfo.cpl (src\apps\raspinfocpl)
+// raspinfocpl.rc - resources for raspinfocpl.cpl (src\apps\raspinfocpl)
 //
 // The applet icon is the first icon resource, so the shell uses it for the
 // file as well.

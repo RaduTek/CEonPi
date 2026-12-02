@@ -88,7 +88,7 @@ if "%BSP_VOLTRAY%"=="1" set SYSGEN_STANDARDSHELL=1
 @REM the command processor)
 if "%BSP_SERTEST%"=="1" set SYSGEN_CONSOLE=1
 
-@REM "System information (raspinfo.exe, raspinfo.cpl)": Common Controls (tab
+@REM "System information (raspinfo.exe, raspinfocpl.cpl)": Common Controls (tab
 @REM control), Control Panel
 if "%BSP_RASPINFO%"=="1" set SYSGEN_COMMCTRL=1
 if "%BSP_RASPINFO%"=="1" set SYSGEN_CTLPNL=1

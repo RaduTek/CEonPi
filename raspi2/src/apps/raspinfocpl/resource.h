@@ -1,5 +1,5 @@
 //
-// resource.h - resource IDs for raspinfo.cpl (src\apps\raspinfocpl)
+// resource.h - resource IDs for raspinfocpl.cpl (src\apps\raspinfocpl)
 //
 #ifndef __RASPINFOCPL_RESOURCE_H
 #define __RASPINFOCPL_RESOURCE_H

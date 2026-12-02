@@ -1,7 +1,7 @@
 ;
 ; Control panel applet "Raspberry Pi Info" (src\apps\raspinfocpl).
 ;
-LIBRARY         RASPINFO
+LIBRARY         RASPINFOCPL
 
 EXPORTS
                 CPlApplet

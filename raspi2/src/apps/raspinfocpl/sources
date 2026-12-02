@@ -1,13 +1,13 @@
-# Control panel applet "Raspberry Pi Info" (src\apps\raspinfocpl, raspinfo.cpl).
+# Control panel applet "Raspberry Pi Info" (src\apps\raspinfocpl, raspinfocpl.cpl).
 #
 # Double-clicking it starts \Windows\raspinfo.exe (src\apps\raspinfo). Goes
 # into the image with BSP_RASPINFO=1 (catalog item "System information
-# (raspinfo.exe, raspinfo.cpl)"); the control panel lists every \Windows\*.cpl.
+# (raspinfo.exe, raspinfocpl.cpl)"); the control panel lists every \Windows\*.cpl.
 # See docs\raspinfo.md.
 
-TARGETNAME=raspinfo
+TARGETNAME=raspinfocpl
 TARGETTYPE=DYNLINK
-# CPL=1: the DLL is named raspinfo.cpl
+# CPL=1: the DLL is named raspinfocpl.cpl
 CPL=1
 DLLENTRY=_DllEntryCRTStartup
 

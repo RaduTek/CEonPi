@@ -1,4 +1,4 @@
-# System information (raspinfo.exe, raspinfo.cpl)
+# System information (raspinfo.exe, raspinfocpl.cpl)
 
 A tabbed dialog about the board, and a Control Panel icon "Raspberry Pi Info" that starts it.
 Status: built, not yet tested on hardware; every firmware tag below is unverified until a run
@@ -6,8 +6,8 @@ shows it.
 
 ## Using it
 
-Catalog item "System information (raspinfo.exe, raspinfo.cpl)" (`BSP_RASPINFO=1`). It selects
-Common Controls and Control Panel. `raspinfo.exe` and `raspinfo.cpl` go to `\Windows`; the
+Catalog item "System information (raspinfo.exe, raspinfocpl.cpl)" (`BSP_RASPINFO=1`). It selects
+Common Controls and Control Panel. `raspinfo.exe` and `raspinfocpl.cpl` go to `\Windows`; the
 control panel lists every `\Windows\*.cpl`. The source is `src\apps\raspinfo` (exe) and
 `src\apps\raspinfocpl` (applet, only `CreateProcess` of the exe). A second start brings the open
 window to the front. The dialog uses the system font and can be dragged; OK/X in the title bar

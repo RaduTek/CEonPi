@@ -1,5 +1,5 @@
 //
-// raspinfocpl.cpp - control panel applet "Raspberry Pi Info" (raspinfo.cpl)
+// raspinfocpl.cpp - control panel applet "Raspberry Pi Info" (raspinfocpl.cpl)
 //
 // No dialog of its own: double-clicking the icon starts \Windows\raspinfo.exe
 // (src\apps\raspinfo), which brings an already open window to the front.

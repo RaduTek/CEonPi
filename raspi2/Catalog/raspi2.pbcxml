@@ -138,7 +138,7 @@
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:RaspInfo:raspi2">
-    <Title>System information (raspinfo.exe, raspinfo.cpl)</Title>
+    <Title>System information (raspinfo.exe, raspinfocpl.cpl)</Title>
     <Description>Tabbed dialog about the board: model, SoC, CPU and frequency, serial number, LAN MAC, firmware version, memory split between GPU and CE, available memory and uptime; also a Control Panel icon "Raspberry Pi Info". The firmware version string needs the VCHIQ driver. Sets BSP_RASPINFO=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_RASPINFO</Variable>

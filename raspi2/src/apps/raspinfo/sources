@@ -2,7 +2,7 @@
 #
 # Tabbed dialog (Board, Memory) about the Pi board; see raspinfo.cpp and
 # docs\raspinfo.md. Included in the image only when BSP_RASPINFO=1 (catalog
-# item "System information (raspinfo.exe, raspinfo.cpl)"). Needs GWES and the
+# item "System information (raspinfo.exe, raspinfocpl.cpl)"). Needs GWES and the
 # common controls (SYSGEN_COMMCTRL); the firmware version string needs the
 # VCHIQ driver (BSP_VCHIQ), else the build date is shown.
 

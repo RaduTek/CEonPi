@@ -296,7 +296,7 @@ controller so keyboards, mice and USB Ethernet work.
 
 ## System information (`raspinfo`) - built, untested
 - **Read `docs/raspinfo.md`.** `src\apps\raspinfo` (`raspinfo.exe`, tabbed dialog) and
-  `src\apps\raspinfocpl` (`raspinfo.cpl`, launches the exe), catalog item `BSP_RASPINFO`. Board data
+  `src\apps\raspinfocpl` (`raspinfocpl.cpl`, launches the exe), catalog item `BSP_RASPINFO`. Board data
   through the new `IOCTL_HAL_MY_GET_BOARD_INFO` (OAL rebuild needed); firmware string via VCHIQ gencmd.
 
 ## Consumer IR receiver (`cir`) - working (2026-12-02): capture, RC6/NEC decode, MCE keys
