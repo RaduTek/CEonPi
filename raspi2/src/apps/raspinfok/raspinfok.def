@@ -1,0 +1,7 @@
+;
+; Kernel library for raspinfo.exe (src\apps\raspinfok).
+;
+LIBRARY         RASPINFOK
+
+EXPORTS
+                IOControl

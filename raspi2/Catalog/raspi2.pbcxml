@@ -14,6 +14,7 @@
     <CpuId>Cpu:ARMV6</CpuId>
     <BspItemId>Item:CEonPi:IdleMon:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:PowerOff:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:RaspInfo:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdOffload:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Audio:raspi2</BspItemId>
@@ -60,6 +61,17 @@
     <SourceCode>
       <Title>SHUT DOWN DIALOG SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\POWEROFF</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:RaspInfo:raspi2">
+    <Title>System information (raspinfo.exe, raspinfo.cpl)</Title>
+    <Description>Tabbed dialog about the board: model, SoC, CPU and frequency, serial number, LAN MAC, firmware version, memory split between GPU and CE, available memory and uptime; also a Control Panel icon "Raspberry Pi Info". The firmware version string needs the VCHIQ driver. Sets BSP_RASPINFO=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_RASPINFO</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>SYSTEM INFORMATION SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\RASPINFO</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:GdiBench:raspi2">

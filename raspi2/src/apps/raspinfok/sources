@@ -1,0 +1,15 @@
+# Kernel library for raspinfo.exe (src\apps\raspinfok, raspinfok.dll).
+#
+# Loaded with LoadKernelLibrary by raspinfo.exe, which cannot call our OEM
+# IOCTL from user mode; see raspinfok.c and docs\raspinfo.md. Goes into the
+# image with BSP_RASPINFO=1, with the K flag (kernel mode).
+
+TARGETNAME=raspinfok
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllEntryCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+
+SOURCES= \
+    raspinfok.c

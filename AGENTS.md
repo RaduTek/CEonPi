@@ -286,6 +286,11 @@ controller so keyboards, mice and USB Ethernet work.
   of the previous sound).
 - **Registry `Order` is hex** (vchiq `dword:28` = 40): vcaudio `dword:2C` loads after vchiq.
 
+## System information (`raspinfo`) - built, untested
+- **Read `docs/raspinfo.md`.** `src\apps\raspinfo` (`raspinfo.exe`, tabbed dialog) and
+  `src\apps\raspinfocpl` (`raspinfo.cpl`, launches the exe), catalog item `BSP_RASPINFO`. Board data
+  through the new `IOCTL_HAL_MY_GET_BOARD_INFO` (OAL rebuild needed); firmware string via VCHIQ gencmd.
+
 ## Reference code
 CSUD (Chadderz's Simple USB Driver), Linux dwc2, FreeBSD dwc_otg and the USPi and Circle
 projects all drive the USB controller. For the SD host, FreeBSD `bcm2835_sdhci.c`/`bcm2835_sdhost.c`

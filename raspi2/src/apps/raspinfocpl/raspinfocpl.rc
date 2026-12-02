@@ -1,0 +1,17 @@
+//
+// raspinfocpl.rc - resources for raspinfo.cpl (src\apps\raspinfocpl)
+//
+// The applet icon is the first icon resource, so the shell uses it for the
+// file as well.
+//
+#include <windows.h>
+#include "resource.h"
+
+IDI_RASPINFOCPL ICON    "raspinfo.ico"
+
+STRINGTABLE
+BEGIN
+    IDS_NAME        "Raspberry Pi Info"
+    IDS_INFO        "Shows the board model, firmware, memory and uptime."
+    IDS_NOEXE       "raspinfo.exe could not be started."
+END

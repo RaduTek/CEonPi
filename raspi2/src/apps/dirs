@@ -7,6 +7,9 @@ DIRS= \
     audiotest \
     voltray \
     vcaudiocpl \
+    raspinfok \
+    raspinfo \
+    raspinfocpl \
     gdibench \
     ovltest \
     osdtest \

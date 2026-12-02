@@ -46,6 +46,7 @@ These are hardware features that are functional
 | Feature | Driver State | Comments |
 |-|-|-|
 | UART | Basic | Used for KITL debugger connection with Visual Studio |
+| [System information](docs/raspinfo.md) | Untested | `raspinfo.exe` tabbed dialog and Control Panel icon: board model, firmware, memory split, uptime |
 | [Audio](docs/vcaudio.md) | Complete | Support HDMI and analog audio through the VideoCore firmware, as well as [audio through PWM directly](docs/audio.md) |
 | Display | Accelerated (CPU/DMA/GPU) | HDMI or composite TV output at the native display resolution (from the firmware, or set in `config.txt`), 16 bpp. Faster software drawing (cached framebuffer, optimized blits), DMA fills, VideoCore hardware cursor, direct framebuffer access for video players. DirectDraw with a hardware video overlay[^3]: YV12 video scaled and colour-converted by the VideoCore. See [catalog items](docs/catalog_items.md) |
 | [Hardware video decode](docs/hwdecode.md) | Working | VideoCore H.264, MPEG-4 Part 2, H.263, MPEG-2 and VC-1 (WVC1) decoding through VCHIQ/MMAL, shown zero copy on the HVS overlay[^4] |

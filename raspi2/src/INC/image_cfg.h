@@ -156,6 +156,46 @@ typedef struct {
 	DWORD cbMessage;        // SEND: message size in bytes (= its first word)
 } RASPI_MAILBOX_ASYNC;
 
+// raspinfo.exe uses this to read the board identity from the VideoCore
+// firmware (property tags: firmware version, board model and revision,
+// serial, ARM and VideoCore memory, ARM clock, MAC). Output: one
+// RASPI_BOARD_INFO. Each field is only meaningful if its RASPI_BI_xxx bit is set
+// in dwValid (the firmware did not answer that tag otherwise). Handler:
+// OALIoCtlHalGetBoardInfo in ioctl.c. Only kernel mode callers reach it (a
+// user mode KernelIoControl goes to the stock oalioctl.dll, which answers
+// ERROR_NOT_SUPPORTED for it): raspinfo.exe loads the kernel library
+// raspinfok.dll (src\apps\raspinfok) and calls IOCTL_RASPINFOK_GET_BOARD_INFO
+// on it with KernelLibIoControl; the DLL forwards to this IOCTL.
+#define RASPINFOK_DLL                        L"raspinfok.dll"
+#define IOCTL_RASPINFOK_GET_BOARD_INFO       1
+#define IOCTL_HAL_MY_GET_BOARD_INFO         CTL_CODE(FILE_DEVICE_HAL, 2048+16, METHOD_BUFFERED, FILE_ANY_ACCESS)
+
+#define RASPI_BI_FWVERSION    0x00000001
+#define RASPI_BI_MODEL        0x00000002
+#define RASPI_BI_REVISION     0x00000004
+#define RASPI_BI_SERIAL       0x00000008
+#define RASPI_BI_ARMMEM       0x00000010
+#define RASPI_BI_VCMEM        0x00000020
+#define RASPI_BI_ARMCLOCK     0x00000040
+#define RASPI_BI_ARMMAXCLOCK  0x00000080
+#define RASPI_BI_MAC          0x00000100
+
+typedef struct {
+	DWORD dwValid;          // RASPI_BI_xxx bits of the fields that were read
+	DWORD dwFwVersion;      // firmware build time (seconds since 1970)
+	DWORD dwBoardModel;     // legacy board model (often 0)
+	DWORD dwBoardRevision;  // board revision code
+	DWORD dwSerialLow;      // board serial number, low word
+	DWORD dwSerialHigh;     // board serial number, high word
+	DWORD dwArmBase;        // memory given to the ARM (CE): base, size in bytes
+	DWORD dwArmSize;
+	DWORD dwVcBase;         // memory given to the VideoCore (GPU): base, size
+	DWORD dwVcSize;
+	DWORD dwArmClockHz;     // current and maximum ARM clock
+	DWORD dwArmMaxClockHz;
+	BYTE  abMac[8];         // MAC address in transmission order (6 bytes used)
+} RASPI_BOARD_INFO;
+
 // Structure used by the interrupt code to manage the serial FIFO buffers
 typedef struct {
 	PBYTE pRecvBuff;

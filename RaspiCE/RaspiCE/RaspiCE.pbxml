@@ -47,6 +47,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
@@ -77,6 +78,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
@@ -109,6 +111,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />

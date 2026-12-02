@@ -7,6 +7,7 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
 - **Applications**
     - **CPU Idle Monitor (demo)** (`BSP_IDLEMON`) - shows CPU load, the % of idle CPU time and `GetIdleTime()`
     - **Shut Down dialog (poweroff.exe)** (`BSP_POWEROFF`) - convenient way of shutting down or restarting the OS, with a desktop shortcut
+    - **System information (raspinfo.exe, raspinfo.cpl)** (`BSP_RASPINFO`) - tabbed dialog and Control Panel icon with the board model, SoC, CPU, serial, MAC, firmware version, memory split and uptime ([details](raspinfo.md)) <br> Selects Common Controls and Control Panel
     - **Audio test (audiotest.exe)** (`BSP_AUDIOTEST`) - lists the output devices, plays left/right test tones in several formats and reports timing; `audiotest -dev N` plays them on device N, `audiotest file.wav` plays a WAV file <br> Selects Waveform Audio. Needs an audio driver
     - **Volume tray icon (voltray.exe)** (`BSP_VOLTRAY`) - speaker icon in the taskbar with a volume slider and a Mute box, started from the Startup folder <br> Selects Waveform Audio, Common Control and Standard Shell. Needs an audio driver
     - **GDI benchmark (gdibench.exe)** (`BSP_GDIBENCH`) - times the display driver (fills, inverts, scrolling, text, image copies from 16/24/32 bpp bitmaps, stretch, transparent and alpha blits, screen readbacks); results on screen and in the debug output

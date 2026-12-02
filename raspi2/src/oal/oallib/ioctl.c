@@ -57,6 +57,10 @@ BOOL OALIoCtlHalReboot(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 BOOL OALIoCtlHalGetMacAddress(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 							  VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
 
+// Returns the board identity from the firmware (for raspinfo.exe).
+BOOL OALIoCtlHalGetBoardInfo(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
+							 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
+
 // Sends a list of frame buffer / cursor property tags (for the display driver).
 BOOL OALIoCtlHalMailboxProperty(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 								VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
@@ -122,6 +126,7 @@ const OAL_IOCTL_HANDLER g_MyoalIoCtlTable[] =
 { IOCTL_HAL_MY_GET_HARDWARE_POINTERS,         0,  OALIoCtlHalGetHardwarePtrs     },
 { IOCTL_HAL_MY_GET_EMMC_CLOCK,                0,  OALIoCtlHalGetEmmcClock        },
 { IOCTL_HAL_MY_GET_MAC_ADDRESS,               0,  OALIoCtlHalGetMacAddress       },
+{ IOCTL_HAL_MY_GET_BOARD_INFO,                0,  OALIoCtlHalGetBoardInfo        },
 { IOCTL_HAL_MY_MAILBOX_PROPERTY,              0,  OALIoCtlHalMailboxProperty     },
 { IOCTL_HAL_MY_MAILBOX_ASYNC,                 0,  OALIoCtlHalMailboxAsync        },
 { IOCTL_HAL_DDI,                              0,  OALIoctlHalDdi   },
@@ -1057,6 +1062,107 @@ BOOL OALIoCtlHalGetMacAddress(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 		*pOutSize = RASPI_MAC_ADDRESS_LEN;
 
 	return (dwAll != 0);
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  OALIoCtlHalGetBoardInfo
+//
+//  Implements IOCTL_HAL_MY_GET_BOARD_INFO for raspinfo.exe: one property tag
+//  per field through OALMailboxPropertyTag; a tag the firmware does not
+//  answer only leaves its RASPI_BI_xxx bit clear. The IOCTL succeeds as long
+//  as the output buffer is big enough.
+//
+#define RASPI_PROPTAG_GET_FW_VERSION   0x00000001
+#define RASPI_PROPTAG_GET_BOARD_MODEL  0x00010001
+#define RASPI_PROPTAG_GET_BOARD_REV    0x00010002
+#define RASPI_PROPTAG_GET_BOARD_SERIAL 0x00010004
+#define RASPI_PROPTAG_GET_ARM_MEMORY   0x00010005
+#define RASPI_PROPTAG_GET_VC_MEMORY    0x00010006
+#define RASPI_PROPTAG_GET_MAX_CLOCK    0x00030004
+
+BOOL OALIoCtlHalGetBoardInfo(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
+							 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize)
+{
+	RASPI_BOARD_INFO *pInfo = (RASPI_BOARD_INFO *)pOutBuffer;
+	DWORD adw[2];
+
+	UNREFERENCED_PARAMETER(code);
+	UNREFERENCED_PARAMETER(pInpBuffer);
+	UNREFERENCED_PARAMETER(inpSize);
+
+	if ((pOutBuffer == 0) || (outSize < sizeof(RASPI_BOARD_INFO)))
+	{
+		NKSetLastError(ERROR_INSUFFICIENT_BUFFER);
+		return FALSE;
+	}
+	memset(pInfo, 0, sizeof(RASPI_BOARD_INFO));
+
+	adw[0] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_FW_VERSION, adw, 1))
+	{
+		pInfo->dwFwVersion = adw[0];
+		pInfo->dwValid |= RASPI_BI_FWVERSION;
+	}
+	adw[0] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_BOARD_MODEL, adw, 1))
+	{
+		pInfo->dwBoardModel = adw[0];
+		pInfo->dwValid |= RASPI_BI_MODEL;
+	}
+	adw[0] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_BOARD_REV, adw, 1))
+	{
+		pInfo->dwBoardRevision = adw[0];
+		pInfo->dwValid |= RASPI_BI_REVISION;
+	}
+	adw[0] = adw[1] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_BOARD_SERIAL, adw, 2))
+	{
+		pInfo->dwSerialLow = adw[0];
+		pInfo->dwSerialHigh = adw[1];
+		pInfo->dwValid |= RASPI_BI_SERIAL;
+	}
+	adw[0] = adw[1] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_ARM_MEMORY, adw, 2))
+	{
+		pInfo->dwArmBase = adw[0];
+		pInfo->dwArmSize = adw[1];
+		pInfo->dwValid |= RASPI_BI_ARMMEM;
+	}
+	adw[0] = adw[1] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_VC_MEMORY, adw, 2))
+	{
+		pInfo->dwVcBase = adw[0];
+		pInfo->dwVcSize = adw[1];
+		pInfo->dwValid |= RASPI_BI_VCMEM;
+	}
+	adw[0] = RASPI_CLOCK_ID_ARM;
+	adw[1] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_CLOCK_RATE, adw, 2) && (adw[1] != 0))
+	{
+		pInfo->dwArmClockHz = adw[1];
+		pInfo->dwValid |= RASPI_BI_ARMCLOCK;
+	}
+	adw[0] = RASPI_CLOCK_ID_ARM;
+	adw[1] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_MAX_CLOCK, adw, 2) && (adw[1] != 0))
+	{
+		pInfo->dwArmMaxClockHz = adw[1];
+		pInfo->dwValid |= RASPI_BI_ARMMAXCLOCK;
+	}
+	// MAC: 6 bytes in transmission order, little-endian in the two value words
+	adw[0] = adw[1] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_BOARD_MAC, adw, 2) &&
+		((adw[0] | (adw[1] & 0xFFFF)) != 0))
+	{
+		memcpy(pInfo->abMac, adw, 8);
+		pInfo->dwValid |= RASPI_BI_MAC;
+	}
+
+	if (pOutSize != 0)
+		*pOutSize = sizeof(RASPI_BOARD_INFO);
+	return TRUE;
 }
 
 //------------------------------------------------------------------------------

@@ -84,6 +84,11 @@ if "%BSP_VOLTRAY%"=="1" set SYSGEN_AUDIO=1
 if "%BSP_VOLTRAY%"=="1" set SYSGEN_COMMCTRL=1
 if "%BSP_VOLTRAY%"=="1" set SYSGEN_STANDARDSHELL=1
 
+@REM "System information (raspinfo.exe, raspinfo.cpl)": Common Controls (tab
+@REM control), Control Panel
+if "%BSP_RASPINFO%"=="1" set SYSGEN_COMMCTRL=1
+if "%BSP_RASPINFO%"=="1" set SYSGEN_CTLPNL=1
+
 @REM "Media Player (ceplayer.exe)": DirectShow, WMP OCX, Common Controls,
 @REM Common Dialogs
 if "%BSP_CEPLAYER%"=="1" set SYSGEN_DSHOW=1

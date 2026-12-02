@@ -1,0 +1,63 @@
+//
+// raspinfo.rc - resources for raspinfo.exe (src\apps\raspinfo)
+//
+// The application icon is the first icon resource.
+//
+#include <windows.h>
+#include "resource.h"
+
+IDI_RASPINFO    ICON    "raspinfo.ico"
+
+// CE control panel style: OK in the title bar (WS_EX_CAPTIONOKBTN) closes.
+// No FONT statement (system dialog font) and no WS_EX_NODRAG (the window can
+// be dragged). The tab control is the class SysTabControl32; its pages are
+// the child dialogs below, placed into the tab's display area at run time.
+IDD_RASPINFO DIALOG 0, 0, 200, 172
+STYLE DS_MODALFRAME | DS_CENTER | DS_SETFOREGROUND | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_CAPTIONOKBTN
+CAPTION "Raspberry Pi System Information"
+BEGIN
+    CONTROL         "", IDC_TAB, "SysTabControl32", WS_TABSTOP, 4, 4, 192, 164
+END
+
+IDD_BOARD DIALOG 0, 0, 184, 144
+STYLE DS_CONTROL | WS_CHILD
+BEGIN
+    LTEXT           "Model:", IDC_STATIC, 6, 6, 52, 10
+    LTEXT           "", IDC_MODEL, 62, 6, 120, 10
+    LTEXT           "SoC:", IDC_STATIC, 6, 18, 52, 10
+    LTEXT           "", IDC_SOC, 62, 18, 120, 10
+    LTEXT           "CPU:", IDC_STATIC, 6, 30, 52, 10
+    LTEXT           "", IDC_CPU, 62, 30, 120, 10
+    LTEXT           "CPU frequency:", IDC_STATIC, 6, 42, 52, 10
+    LTEXT           "", IDC_FREQ, 62, 42, 120, 10
+    LTEXT           "Serial number:", IDC_STATIC, 6, 54, 52, 10
+    LTEXT           "", IDC_SERIAL, 62, 54, 120, 10
+    LTEXT           "Revision:", IDC_STATIC, 6, 66, 52, 10
+    LTEXT           "", IDC_REVISION, 62, 66, 120, 10
+    LTEXT           "LAN MAC:", IDC_STATIC, 6, 78, 52, 10
+    LTEXT           "", IDC_MAC, 62, 78, 120, 10
+    LTEXT           "Firmware:", IDC_STATIC, 6, 90, 52, 10
+    LTEXT           "", IDC_FIRMWARE, 62, 90, 120, 46
+END
+
+IDD_MEMORY DIALOG 0, 0, 184, 144
+STYLE DS_CONTROL | WS_CHILD
+BEGIN
+    LTEXT           "Total memory:", IDC_STATIC, 6, 6, 62, 10
+    LTEXT           "", IDC_MEMTOTAL, 72, 6, 110, 10
+    LTEXT           "GPU (VideoCore):", IDC_STATIC, 6, 18, 62, 10
+    LTEXT           "", IDC_MEMGPU, 72, 18, 110, 10
+    LTEXT           "System (ARM):", IDC_STATIC, 6, 30, 62, 10
+    LTEXT           "", IDC_MEMCE, 72, 30, 110, 10
+    LTEXT           "Usable by CE:", IDC_STATIC, 6, 42, 62, 10
+    LTEXT           "", IDC_MEMUSABLE, 72, 42, 110, 10
+    LTEXT           "In use:", IDC_STATIC, 6, 54, 62, 10
+    LTEXT           "", IDC_MEMINUSE, 72, 54, 110, 10
+    LTEXT           "Available:", IDC_STATIC, 6, 66, 62, 10
+    LTEXT           "", IDC_MEMAVAIL, 72, 66, 110, 10
+    LTEXT           "Memory load:", IDC_STATIC, 6, 78, 62, 10
+    LTEXT           "", IDC_MEMLOAD, 72, 78, 110, 10
+    LTEXT           "Uptime:", IDC_STATIC, 6, 96, 62, 10
+    LTEXT           "", IDC_UPTIME, 72, 96, 110, 10
+END

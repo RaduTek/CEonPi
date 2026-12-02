@@ -179,6 +179,16 @@ IF BSP_POWEROFF
     poweroff.exe       $(_FLATRELEASEDIR)\poweroff.exe                 NK
 ENDIF BSP_POWEROFF
 
+; System information (src\apps\raspinfo, src\apps\raspinfocpl): tabbed dialog
+; plus the Control Panel icon that starts it. Optional: set BSP_RASPINFO=1
+; (catalog item "System information (raspinfo.exe, raspinfo.cpl)") to include
+; them. The control panel lists every \Windows\*.cpl.
+IF BSP_RASPINFO
+    raspinfo.exe       $(_FLATRELEASEDIR)\raspinfo.exe                 NK
+    raspinfok.dll      $(_FLATRELEASEDIR)\raspinfok.dll                NK  SHK
+    raspinfo.cpl       $(_FLATRELEASEDIR)\raspinfo.cpl                 NK  SH
+ENDIF BSP_RASPINFO
+
 ; GDI benchmark (src\apps\gdibench): times the display driver's fill, scroll,
 ; text and blit paths. Optional: set BSP_GDIBENCH=1 (catalog item "GDI
 ; benchmark (gdibench.exe)").

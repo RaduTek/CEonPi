@@ -60,6 +60,14 @@ rem
 rem set BSP_POWEROFF=1
 
 rem
+rem BSP_RASPINFO=1 adds the system information dialog (src\apps\raspinfo) and
+rem the Control Panel icon "Raspberry Pi Info" (src\apps\raspinfocpl) to the
+rem image. The catalog item "System information (raspinfo.exe, raspinfo.cpl)"
+rem sets the same variable.
+rem
+rem set BSP_RASPINFO=1
+
+rem
 rem BSP_SDROOT=1 mounts the SD card (the FAT boot partition) as the root file
 rem system "\" instead of "\Storage Card", loading the SD drivers in boot
 rem phase 1. The card's Windows folder is merged into \Windows over the ROM
