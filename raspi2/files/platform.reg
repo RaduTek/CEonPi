@@ -891,3 +891,11 @@ ENDIF BSP_CEPLAYER
    "TraceInfo"=dword:0
    "TraceLevel"=dword:0
    "TraceSinks"=dword:0
+
+; Key click and screen tap sounds off. cplmain's Volume & Sounds applet and
+; GWE read these values (LOWORD: 0 = off, 1 = soft, 2 = loud; the stock
+; wceshellfe.reg sets both to 0x10002). voltray keeps writing only "Volume"
+; in the same key.
+[HKEY_CURRENT_USER\ControlPanel\Volume]
+   "Key"=dword:0
+   "Screen"=dword:0
