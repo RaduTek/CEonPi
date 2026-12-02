@@ -1,0 +1,11 @@
+;
+; Consumer IR receiver driver: stream interface exports (cirdrv.c).
+;
+LIBRARY         CIR
+
+EXPORTS
+                CIR_Init
+                CIR_Deinit
+                CIR_Open
+                CIR_Close
+                CIR_IOControl

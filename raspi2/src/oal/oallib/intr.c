@@ -22,6 +22,9 @@ void ResetSchedulerTimer(UINT32 countsPerMSec);
 // rtc.c: SYSINTR_RTC_ALARM once the software RTC alarm is due, else SYSINTR_NOP
 DWORD OALRtcCheckAlarm(void);
 
+// cir.c: timestamps a consumer IR receiver edge; SYSINTR_CIR or SYSINTR_NOP
+DWORD OALCirIsr(void);
+
 // Kernel-defined SYSINTRs below SYSINTR_FIRMWARE have no hardware IRQ on this
 // board (nkintr.h: SYSINTR_PROFILE 9, SYSINTR_TIMING 10, SYSINTR_IST_BGT 11,
 // SYSINTR_RTC_ALARM 13, ...). The kernel enables some of them, e.g.
@@ -201,6 +204,14 @@ BOOL OEMInterruptEnable(DWORD dwSysIntr, LPVOID pvData, DWORD cbData)
 		}
 		break;
 
+	case SYSINTR_CIR:
+		{
+			// GPIO bank 0 (GPU IRQ 49), second IRQ register. Only the IR
+			// receiver pin has edge detection enabled (cir.c).
+			*pIrqEnabIrq2Reg = RASPI_IRQR2_GPIO0;
+		}
+		break;
+
 	case SYSINTR_RESCHED:
 		{
 			*pIrqEnabIrq1Reg = RASPI_IRQR1_TIMER3;
@@ -263,6 +274,12 @@ void OEMInterruptDisable(DWORD dwSysIntr)
 	case SYSINTR_VCHIQ:
 		{
 			*pIrqDisabBaseReg = RASPI_BASE_ARMDOORBEL0;
+		}
+		break;
+
+	case SYSINTR_CIR:
+		{
+			*pIrqDisabIrq2Reg = RASPI_IRQR2_GPIO0;
 		}
 		break;
 
@@ -338,6 +355,11 @@ void OEMInterruptDone(DWORD dwSysIntr)
 		{
 			*pIrqEnabBaseReg = RASPI_BASE_ARMDOORBEL0;
 		}
+		break;
+
+		// Nothing to do here. The ISR never masks the GPIO interrupt: it
+		// must keep timestamping edges while the driver works.
+	case SYSINTR_CIR:
 		break;
 
 		// Nothing to do here
@@ -487,6 +509,14 @@ VidCON_WriteDebugByteExtern('~');
 			// Mask all bits
 			*pUARTIrqMask = 0;
 
+		}
+		// ------------------------------------
+		// GPIO bank 0: consumer IR receiver edge (cir.c). Not masked; the
+		// ISR clears the GPIO event itself.
+		// ------------------------------------
+		else if (dwIrq2Pend & RASPI_IRQR2_GPIO0)
+		{
+			SysIntr = OALCirIsr();
 		}
 	}
 

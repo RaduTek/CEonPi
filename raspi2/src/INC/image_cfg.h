@@ -196,6 +196,45 @@ typedef struct {
 	BYTE  abMac[8];         // MAC address in transmission order (6 bytes used)
 } RASPI_BOARD_INFO;
 
+// Consumer IR receiver capture for cir.dll (src\drivers\cir). The OAL
+// timestamps every edge of the receiver output in OEMInterruptHandler (GPIO
+// bank 0 interrupt, GPU IRQ 49, raised as SYSINTR_CIR) and keeps the edges in
+// a ring; the driver sets the pin up and reads the edges with this IOCTL.
+// Input: RASPI_CIR_REQ.
+//  START: dwPin (GPIO 0..31, not 14..17: UART0/KITL and the status LED)
+//         becomes an input with pull-up, edge detection on both edges; the
+//         ring and the overrun count are cleared.
+//  STOP:  edge detection off.
+//  READ:  output RASPI_CIR_EDGES: the edges taken out of the ring (as many
+//         as fit in the output buffer), dwNow = system timer at the read,
+//         dwOverruns = edges dropped since START (ring full).
+// Times are the 1 MHz system timer (CLO, wraps every ~71 minutes). Handler:
+// OALIoCtlHalCir in cir.c. Kernel mode callers only.
+#define IOCTL_HAL_MY_CIR                    CTL_CODE(FILE_DEVICE_HAL, 2048+17, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define RASPI_CIR_START                     1
+#define RASPI_CIR_STOP                      2
+#define RASPI_CIR_READ                      3
+
+typedef struct {
+	DWORD dwCommand;        // RASPI_CIR_xxx
+	DWORD dwPin;            // START: GPIO number
+} RASPI_CIR_REQ;
+
+typedef struct {
+	DWORD dwTime;           // system timer (us) when the ISR saw the edge
+	DWORD dwLevel;          // pin level read just after it: 0 = low (on a
+	                        // TSOP-type receiver: IR carrier present)
+} RASPI_CIR_EDGE;
+
+typedef struct {
+	DWORD dwNow;            // system timer (us) at the read
+	DWORD dwOverruns;       // edges dropped since START
+	DWORD nEdges;           // edges in aEdges
+	RASPI_CIR_EDGE aEdges[1];
+} RASPI_CIR_EDGES;
+
+#define RASPI_CIR_EDGES_HDR                 (3 * sizeof(DWORD))
+
 // Structure used by the interrupt code to manage the serial FIFO buffers
 typedef struct {
 	PBYTE pRecvBuff;

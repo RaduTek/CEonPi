@@ -59,6 +59,7 @@ SOURCES= \
     rtc.c \
     vector.c \
     ddi.c \
+    cir.c \
 
 
 ARM_SOURCES =    \

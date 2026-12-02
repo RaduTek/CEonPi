@@ -1,0 +1,15 @@
+# Consumer IR receiver driver (src\drivers\cir, cir.dll).
+#
+# Builds frames of mark/space durations from the receiver edges the OAL
+# timestamps (src\oal\oallib\cir.c). Opt-in: the image only gets it with
+# BSP_CIR=1 (catalog item "Consumer IR receiver (GPIO)").
+
+TARGETNAME=cir
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+
+SOURCES= \
+    cirdrv.c

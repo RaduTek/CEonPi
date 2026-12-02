@@ -1,0 +1,16 @@
+# IR receiver test app (src\apps\irtest, irtest.exe).
+#
+# Shows the mark/space frames cir.dll (CIR1:) captures. Included in the
+# image only when BSP_IRTEST=1 (catalog item "IR receiver test
+# (irtest.exe)"); needs the receiver driver (BSP_CIR).
+
+TARGETNAME=irtest
+TARGETTYPE=PROGRAM
+EXEENTRY=WinMainCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    irtest.cpp

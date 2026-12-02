@@ -474,6 +474,31 @@ IF BSP_VCHIQ
    "Probe"=dword:1
 ENDIF BSP_VCHIQ
 
+; Consumer IR receiver (src\drivers\cir): IR receiver module (TSOP38238 /
+; VS1838B type, 3.3 V) on a GPIO. Optional: catalog item "Consumer IR receiver
+; (GPIO)" sets BSP_CIR=1. See docs\cir.md.
+IF BSP_CIR
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\CIR]
+   "Prefix"="CIR"
+   "Dll"="cir.dll"
+   "Index"=dword:1
+   "Order"=dword:30
+   ; Receiver output GPIO (decimal 18 = header pin 12). Bank 0 only; 14..17
+   ; are refused (UART0/KITL, status LED).
+   "Pin"=dword:12
+   ; Static SysIntr for the GPIO bank 0 interrupt (GPU IRQ 49), wired in the
+   ; OAL as SYSINTR_CIR (= 23).
+   "SysIntr"=dword:17
+   ; A space at least this long (ms) ends a frame.
+   "FrameGapMs"=dword:A
+   ; IST priority (140). The OAL ISR timestamps the edges, so this only
+   ; decides how soon frames are delivered.
+   "Priority256"=dword:8C
+   ; 0 = no log, 1 = one line per frame, 2 = also every duration (bring-up;
+   ; KITL costs ~30 ms per line, so tap buttons instead of holding them).
+   "LogFrames"=dword:2
+ENDIF BSP_CIR
+
 ; USB Ethernet - SMSC LAN9512/LAN9514 (src\drivers\smsc95xx), the on-board
 ; Ethernet of the Pi 1 Model B/B+. USBD loads it for the Ethernet function,
 ; VID 0x0424 (1060) / PID 0xEC00 (60416). Optional: set BSP_ETHERNET=1

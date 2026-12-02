@@ -14,5 +14,6 @@ DIRS= \
     ovltest \
     osdtest \
     vdectest \
+    irtest \
     ceplayer \
 
