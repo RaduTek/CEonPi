@@ -10,12 +10,9 @@ receive-only scan of channels 1-13 that logs the networks it hears
 points found with correct SSID, channel and plausible RSSI). It transmits
 nothing and registers no network adapter yet.
 
-Open: the receiver triggers on noise as if it were OFDM frames (hundreds of
-OFDM CRC-error "frames" per second, even on a channel with no OFDM network)
-and misses real frames while it decodes them; at the default OFDM initial
-gain index (IGI 0x20) about half the beacons are lost. Raising the IGI stops
-it (verified with an IGI sweep, see below). An automatic threshold (DIG) is
-not done yet.
+The receive sensitivity is set by a dynamic initial gain loop (DIG, see
+below); verified on both adapter positions tested: every nearby network gets
+its full beacon count once it settles.
 
 ## Use
 
@@ -78,11 +75,12 @@ not done yet.
 - Queues: with two bulk OUT endpoints the map is HQ + NQ (`QMAP_HQ_NQ`),
   all 168 TX pages public (the 88E reserves no HQ/NQ pages).
 - IQ calibration (FreeBSD `r88e_iq_calib`, ~125 ms): measures the TX and RX
-  I/Q imbalance and writes the OFDM corrections. Without it OFDM reception
-  barely works (an 802.11g-and-newer access point, whose beacons are OFDM,
-  was heard once in three sweeps). Verified: stable after 2 runs, the same
-  values on every boot (TX `0x0fa 0x3f8`, RX `0x0fd 0x3fd` on the test
-  adapter).
+  I/Q imbalance and writes the OFDM corrections; needed for transmit. Seen:
+  stable after 2 runs on three boots (TX `0x0fa 0x3f8`, RX `0x0fd 0x3fd` on
+  the test adapter); on one boot every TX pass failed and nothing was
+  applied, yet OFDM beacons were still received in full once the IGI was
+  high enough, so the receive gain came from the IGI, not from the IQ
+  calibration. Cause of the failed boot: open.
 - Not done yet (transmit side, W5): per-channel TX power, EDCA, rate
   fallback.
 - Receive: 4 bulk IN transfers of 16 KB stay queued. One transfer holds
@@ -96,17 +94,46 @@ not done yet.
   (`RTWN_SCAN_*` in `rtwlanu.h`). Each new network is logged once
   (`new BSS`, with the rate of its beacon), a counter line after each
   sweep, the table at the end.
-- Dwell test after the scan: 10 s on each channel a network was heard on
+- Dwell test after the scan: 20 s on each channel a network was heard on
   (at most 3), with CRC-error frames let through (`RCR.ACRC32`) and counted
-  by modulation (CCK / OFDM / HT, from the RX descriptor rate), in five 2 s
-  steps of rising OFDM IGI (`OFDM0_AGCCORE1` bits 6:0: 0x20, 0x26, 0x2C, 0x32,
-  0x38); then beacons per network against the count its interval predicts.
-- Verified with the dwell test: OFDM false detections depend on where the
-  adapter sits. Plugged into the Pi above a 2.4 GHz keyboard dongle it needs
-  IGI 0x32-0x38; on a 30 cm extension cable 0x26-0x2C is clean. Once the
-  false detections stop, every network gets its full beacon count (one per
-  100 TU), including one at -74 dBm at IGI 0x38. No RX FIFO overflow
-  (`HISRE` bit 8) was ever seen, and every transfer held one frame.
+  by modulation (CCK / OFDM / HT, from the RX descriptor rate). One log line
+  per DIG period (IGI, false alarms, frames, beacons per network), then
+  beacons per network against the count its interval predicts.
+- No RX FIFO overflow (`HISRE` bit 8) was ever seen, and every transfer held
+  one frame: the USB receive path keeps up.
+
+## Receive sensitivity: dynamic initial gain (DIG)
+
+- Problem: the receiver triggers on noise as if it were OFDM frames and is
+  busy decoding garbage (hundreds of OFDM CRC-error "frames" per second,
+  even on a channel with no OFDM network), so it misses real frames, CCK
+  ones too. At the baseband table's OFDM initial gain index (IGI 0x20, in
+  `OFDM0_AGCCORE1` bits 6:0; higher = less sensitive) about half the
+  beacons were lost. How much noise depends on where the adapter sits:
+  plugged into the Pi above a 2.4 GHz keyboard dongle it needs IGI ~0x32-0x34,
+  on a 30 cm extension cable ~0x29-0x2C.
+- `RtwnDigUpdate` (`rtwlanuinit.c`) runs every 2 s (`RTWN_DIG_*` in
+  `rtwlanu.h`): it reads and resets the baseband false alarm counters
+  (OFDM: fast fsync, SB search, parity, illegal rate, CRC8, MCS fail; CCK is
+  read and logged only) and moves the IGI: above 4096 +4, above 2000 +2,
+  above 1200 +1, below 400 -1, within [floor, 0x3E]. Counter registers and
+  the hold/reset sequence are documented by the Linux rtlwifi `rtl8188ee`
+  driver (register facts only; the code is ours).
+- Measured: a clean channel shows 0-1000 OFDM false alarms per 2 s with full
+  beacon counts. The noise starts like a cliff: one IGI step lower gives
+  5000-20000. So a period above 4096 makes its IGI forbidden: the floor
+  stays one above it for 5 minutes (150 periods), then drops back to 0x1E.
+  Without it the loop stepped down onto the cliff every third period and lost
+  half the beacons of that period.
+- The CCK false alarm count does not follow the IGI (stayed ~350 per period
+  from IGI 0x26 to 0x37 on a noisy channel), so it is left out of the decision.
+  Some OFDM noise is not reducible either (~1000 per period at any IGI on
+  channel 1 here); the 1200 threshold leaves it alone.
+- Verified (both adapter positions): from a 33000-47000 false alarm start
+  the loop reaches a clean IGI within one or two periods, and each noise
+  cliff costs one period (about half its beacons) before the floor holds.
+- Not done: the CCK detection threshold (`CCK0_CCA`), and an upper limit
+  from the RSSI of the access point once associated (W5).
 
 ## Operating system side
 

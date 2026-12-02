@@ -80,8 +80,25 @@
 // Beacon-rate check after the sweeps: stay on each channel a network was
 // heard on (at most RTWN_DWELL_MAX_CHANS) this long and compare the beacons
 // received with the interval
-#define RTWN_DWELL_MS           10000
+#define RTWN_DWELL_MS           20000
 #define RTWN_DWELL_MAX_CHANS    3
+
+// Dynamic initial gain (DIG): every RTWN_DIG_PERIOD_MS the OFDM false
+// alarm count of the period moves the OFDM initial gain index (IGI;
+// higher = less sensitive) within [floor, MAX]: above LARGE +4, above HIGH
+// +2, above MID +1, below LOW -1. Thresholds are counts per period.
+// Measured: a clean channel (few OFDM CRC-error frames, full beacon counts)
+// shows 150-900 per period; the noise sets in like a cliff (one IGI step
+// lower: 5000-20000). So a LARGE period makes its IGI "forbidden": the floor
+// stays one above it for RTWN_DIG_FLOOR_PERIODS, then falls back to MIN.
+#define RTWN_DIG_PERIOD_MS      2000
+#define RTWN_DIG_IGI_MIN        0x1E
+#define RTWN_DIG_IGI_MAX        0x3E
+#define RTWN_DIG_FA_LARGE       4096
+#define RTWN_DIG_FA_HIGH        2000
+#define RTWN_DIG_FA_MID         1200
+#define RTWN_DIG_FA_LOW         400
+#define RTWN_DIG_FLOOR_PERIODS  150     // 5 minutes
 
 // Received frames by modulation (RX descriptor rate index)
 #define RTWN_RATE_CCK           0       // 1-11 Mbit/s, 802.11b
@@ -149,6 +166,9 @@ typedef struct _RTWN_ADAPTER
     BOOL                fCckHiPwr;      // HSSI_PARAM2 CCK high power (RSSI)
     DWORD               dwRfChnlBw;     // cached RF CHNLBW of chain 0
     volatile UCHAR      bChan;          // current channel
+    UCHAR               bIgi;           // current OFDM initial gain index
+    UCHAR               bIgiFloor;      // DIG lower bound (forbidden IGI + 1)
+    DWORD               dwIgiFloorLeft; // periods until the floor resets
 
     // Receive (W3)
     USB_PIPE            hPipeIn;
@@ -199,6 +219,7 @@ BOOL RtwnLoadFirmware(PRTWN_ADAPTER pAd);
 // rtwlanuinit.c (RTL8188EU only so far)
 BOOL RtwnHwInit(PRTWN_ADAPTER pAd);
 BOOL RtwnSetChannel(PRTWN_ADAPTER pAd, UCHAR bChan);
+BOOL RtwnDigUpdate(PRTWN_ADAPTER pAd, DWORD *pdwOfdmFa, DWORD *pdwCckFa);
 
 // rtwlanurx.c
 BOOL RtwnRxStart(PRTWN_ADAPTER pAd);

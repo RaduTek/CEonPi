@@ -392,14 +392,10 @@ static DWORD WINAPI RtwnRxThread(LPVOID lpv)
 // network's beacons with what its interval predicts. Frames with CRC errors
 // are let through (RCR ACRC32) during the dwell and counted by modulation:
 // many CRC errors mean frames are detected but decoded badly, few mean they
-// are not detected at all. Also logs the interrupt status registers (RX FIFO
+// are not detected at all. DIG runs every RTWN_DIG_PERIOD_MS, with one log
+// line per period. Also logs the interrupt status registers (RX FIFO
 // overflow is HISRE bit 8) and how the frames arrived over USB.
 //------------------------------------------------------------------------------
-#define RTWN_ARRAY_LEN(a)   (sizeof(a) / sizeof((a)[0]))
-
-// OFDM initial gain values tried during each dwell (0x20 = BB table value)
-static const UCHAR g_abDwellIgi[] = { 0x20, 0x26, 0x2C, 0x32, 0x38 };
-
 static void RtwnDwellTest(PRTWN_ADAPTER pAd, UCHAR bChan)
 {
     DWORD i, nBss, dwRcr = 0, dwHisr = 0, dwHisre = 0, dwExpect;
@@ -407,7 +403,8 @@ static void RtwnDwellTest(PRTWN_ADAPTER pAd, UCHAR bChan)
     DWORD adwGood[RTWN_RATE_CLASSES], adwCrc[RTWN_RATE_CLASSES];
     DWORD adwStepGood[RTWN_RATE_CLASSES], adwStepCrc[RTWN_RATE_CLASSES];
     DWORD adwStepBase[RTWN_MAX_BSS];
-    DWORD dwStart, dwMs, dwStep, dwAgc = 0;
+    DWORD dwStart, dwMs, dwStep, dwFaOfdm, dwFaCck;
+    UCHAR bIgi;
     int cchList;
     RTWN_BSS bss;
     WCHAR szSsid[33];
@@ -447,13 +444,11 @@ static void RtwnDwellTest(PRTWN_ADAPTER pAd, UCHAR bChan)
     pAd->dwRxMaxPkts = 0;
     dwStart = GetTickCount();
 
-    // The dwell is split into steps, each with a higher OFDM initial gain
-    // index (IGI, AGCCORE1 bits 0-6; higher = less sensitive).
-    RtwnRead4(pAd, R92C_OFDM0_AGCCORE1(0), &dwAgc);
-    for (dwStep = 0; dwStep < RTWN_ARRAY_LEN(g_abDwellIgi); dwStep++)
+    // The dwell is split into DIG periods; each one logs the IGI it ran
+    // with, the false alarms the baseband counted and what was received.
+    for (dwStep = 0; dwStep < RTWN_DWELL_MS / RTWN_DIG_PERIOD_MS; dwStep++)
     {
-        RtwnSetBits4(pAd, R92C_OFDM0_AGCCORE1(0), R92C_OFDM0_AGCCORE1_IGI_M,
-                     g_abDwellIgi[dwStep]);
+        bIgi = pAd->bIgi;
         for (i = 0; i < RTWN_RATE_CLASSES; i++)
         {
             adwStepGood[i] = pAd->adwRxGood[i];
@@ -465,13 +460,12 @@ static void RtwnDwellTest(PRTWN_ADAPTER pAd, UCHAR bChan)
             adwStepBase[i] = pAd->aBss[i].dwBeacons;
         LeaveCriticalSection(&pAd->csBss);
 
-        if (WaitForSingleObject(pAd->hStopEvent,
-                                RTWN_DWELL_MS / RTWN_ARRAY_LEN(g_abDwellIgi)) == WAIT_OBJECT_0)
+        if (WaitForSingleObject(pAd->hStopEvent, RTWN_DIG_PERIOD_MS) == WAIT_OBJECT_0)
         {
-            RtwnWrite4(pAd, R92C_OFDM0_AGCCORE1(0), dwAgc);
             RtwnWrite4(pAd, R92C_RCR, dwRcr);
             return;
         }
+        RtwnDigUpdate(pAd, &dwFaOfdm, &dwFaCck);
 
         // Beacons per network on this channel in this step
         szList[0] = 0;
@@ -487,15 +481,14 @@ static void RtwnDwellTest(PRTWN_ADAPTER pAd, UCHAR bChan)
                                 pAd->aBss[i].dwBeacons - adwStepBase[i]);
         }
         LeaveCriticalSection(&pAd->csBss);
-        RTWNINIT((TEXT("RTWLANU:   IGI 0x%02x: OFDM good %u CRC %u, CCK good %u CRC %u, beacons:%s\r\n"),
-                  g_abDwellIgi[dwStep],
+        RTWNINIT((TEXT("RTWLANU:   IGI 0x%02x: FA OFDM %u CCK %u -> IGI 0x%02x (floor 0x%02x); OFDM good %u CRC %u, CCK good %u CRC %u, beacons:%s\r\n"),
+                  bIgi, dwFaOfdm, dwFaCck, pAd->bIgi, pAd->bIgiFloor,
                   pAd->adwRxGood[RTWN_RATE_OFDM] - adwStepGood[RTWN_RATE_OFDM],
                   pAd->adwRxCrc[RTWN_RATE_OFDM] - adwStepCrc[RTWN_RATE_OFDM],
                   pAd->adwRxGood[RTWN_RATE_CCK] - adwStepGood[RTWN_RATE_CCK],
                   pAd->adwRxCrc[RTWN_RATE_CCK] - adwStepCrc[RTWN_RATE_CCK], szList));
     }
     dwMs = GetTickCount() - dwStart;
-    RtwnWrite4(pAd, R92C_OFDM0_AGCCORE1(0), dwAgc);
     RtwnWrite4(pAd, R92C_RCR, dwRcr);
 
     RtwnRead4(pAd, R88E_HISR, &dwHisr);
@@ -540,8 +533,8 @@ static void RtwnDwellTest(PRTWN_ADAPTER pAd, UCHAR bChan)
 static DWORD WINAPI RtwnScanThread(LPVOID lpv)
 {
     PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)lpv;
-    DWORD dwSweep, i, j, nBss, nChans;
-    UCHAR bChan, abChans[RTWN_DWELL_MAX_CHANS];
+    DWORD dwSweep, i, j, nBss, nChans, dwFaOfdm, dwFaCck;
+    UCHAR bChan, bIgi, abChans[RTWN_DWELL_MAX_CHANS];
     RTWN_BSS bss;
 
     for (dwSweep = 1; dwSweep <= RTWN_SCAN_SWEEPS && !pAd->fClosing; dwSweep++)
@@ -559,9 +552,13 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
                 return 0;
         }
 
-        RTWNINIT((TEXT("RTWLANU: sweep %u: %u transfers (%u failed), %u frames, %u beacons, %u reports, %u bad, %u networks\r\n"),
+        // One DIG step per sweep (~2.6 s, all channels)
+        bIgi = pAd->bIgi;
+        RtwnDigUpdate(pAd, &dwFaOfdm, &dwFaCck);
+        RTWNINIT((TEXT("RTWLANU: sweep %u: %u transfers (%u failed), %u frames, %u beacons, %u reports, %u bad, %u networks; IGI 0x%02x FA OFDM %u CCK %u -> IGI 0x%02x\r\n"),
                   dwSweep, pAd->dwRxXfers, pAd->dwRxXferErrors, pAd->dwRxFrames,
-                  pAd->dwRxBeacons, pAd->dwRxReports, pAd->dwRxBad, pAd->nBss));
+                  pAd->dwRxBeacons, pAd->dwRxReports, pAd->dwRxBad, pAd->nBss,
+                  bIgi, dwFaOfdm, dwFaCck, pAd->bIgi));
     }
 
     EnterCriticalSection(&pAd->csBss);

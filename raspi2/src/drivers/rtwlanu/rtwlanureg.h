@@ -311,9 +311,14 @@
 #define R92C_LSSI_READBACK_DATA_M       0x000FFFFF
 #define R92C_FPGA1_RFMOD        0x900
 #define R92C_CCK0_AFESETTING    0xA04
+#define R92C_CCK0_FAREPORT      0xA2C       // CCK false alarm counter hold/reset
+#define R92C_CCK0_FACNT_UPPER   0xA58       // bits 31:24 = count bits 15:8
+#define R92C_CCK0_FACNT_LOWER   0xA5C       // bits 7:0 = count bits 7:0
 #define R92C_CONFIG_ANT(c)      (0xB68 + (c) * 4)
+#define R92C_OFDM0_LSTF         0xC00       // bit 31: hold OFDM FA counters
 #define R92C_OFDM0_TRXPATHENA   0xC04
 #define R92C_OFDM0_TRMUXPAR     0xC08
+#define R92C_OFDM0_TRSWISOLATION 0xC0C      // bit 31: reset OFDM FA counters
 #define R92C_OFDM0_RXIQIMBALANCE(c) (0xC14 + (c) * 8)
 #define R92C_OFDM0_ECCATHRESHOLD 0xC4C
 #define R92C_OFDM0_AGCCORE1(c)  (0xC50 + (c) * 8)
@@ -322,7 +327,11 @@
 #define R92C_OFDM0_TXIQIMBALANCE(c) (0xC80 + (c) * 8)
 #define R92C_OFDM0_TXAFE(c)     (0xC94 + (c) * 8)
 #define R92C_OFDM0_RXIQEXTANTA  0xCA0
-#define R92C_OFDM1_LSTF         0xD00
+#define R92C_OFDM0_FRAMESYNC    0xCF0       // FA: fast fsync 15:0, SB search 31:16
+#define R92C_OFDM1_LSTF         0xD00       // bit 31 hold, bit 27 reset FA counters
+#define R92C_OFDM_PHYCNT1       0xDA0       // FA: parity fail 31:16
+#define R92C_OFDM_PHYCNT2       0xDA4       // FA: rate illegal 15:0, CRC8 31:16
+#define R92C_OFDM_PHYCNT3       0xDA8       // FA: MCS fail 15:0
 
 // IQ calibration (chain 0)
 #define R92C_FPGA0_IQK          0xE28

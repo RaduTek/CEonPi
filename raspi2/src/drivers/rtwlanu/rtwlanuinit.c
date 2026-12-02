@@ -32,6 +32,8 @@
 //
 // Copyright (c) 2016-2019 Andriy Voskoboinyk <avos@FreeBSD.org>
 //
+// Dynamic initial gain (RtwnDigUpdate) is our own; see its comment.
+//
 // Left out until transmit exists (W5): transmit power per channel, EDCA
 // parameters and rate fallback tables.
 //
@@ -380,9 +382,14 @@ static BOOL RtwnIqkModeTable(PRTWN_ADAPTER pAd, DWORD dwTxPaG1)
 
 // One TX pass then one RX pass. Returns 0 TX failed, 1 RX failed,
 // 3 both succeeded, -1 register access failed.
+// Raw values of the last TX pass, for the failure log line
+static DWORD g_dwIqkTxStatus, g_dwIqkTxBefore, g_dwIqkTxAfter;
+
 static int RtwnIqkChain(PRTWN_ADAPTER pAd, WORD awTx[2], WORD awRx[2])
 {
     DWORD dwStatus, dwVal;
+
+    g_dwIqkTxStatus = g_dwIqkTxBefore = g_dwIqkTxAfter = 0;
 
     // TX
     if (!RtwnIqkModeTable(pAd, 0xF117B) ||
@@ -399,13 +406,16 @@ static int RtwnIqkChain(PRTWN_ADAPTER pAd, WORD awTx[2], WORD awRx[2])
     Sleep(10);
     if (!RtwnBbRead(pAd, R92C_RX_POWER_IQK_AFTER(0), &dwStatus))
         return -1;
+    g_dwIqkTxStatus = dwStatus;
     if (dwStatus & (1 << 28))
         return 0;
     if (!RtwnBbRead(pAd, R92C_TX_POWER_IQK_BEFORE(0), &dwVal))
         return -1;
+    g_dwIqkTxBefore = dwVal;
     awTx[0] = RTWN_IQK_RESULT(dwVal);
     if (!RtwnBbRead(pAd, R92C_TX_POWER_IQK_AFTER(0), &dwVal))
         return -1;
+    g_dwIqkTxAfter = dwVal;
     awTx[1] = RTWN_IQK_RESULT(dwVal);
     if (awTx[0] == 0x142 || awTx[1] == 0x042)
         return 0;
@@ -625,7 +635,116 @@ static BOOL RtwnIqCalib(PRTWN_ADAPTER pAd)
     RTWNINIT((TEXT("RTWLANU: IQ calibration %s after %u run(s) in %u ms: TX 0x%03x 0x%03x, RX 0x%03x 0x%03x\r\n"),
               fValid ? TEXT("stable") : TEXT("NOT stable, not applied"), n + 1,
               GetTickCount() - dwStart, aawTx[n][0], aawTx[n][1], aawRx[n][0], aawRx[n][1]));
+    if (!fValid)
+        RTWNWARN((TEXT("RTWLANU: IQ calibration last TX pass: status 0x%08x (bit 28 = TX failed), before 0x%08x, after 0x%08x\r\n"),
+                  g_dwIqkTxStatus, g_dwIqkTxBefore, g_dwIqkTxAfter));
     return fValid ? RtwnIqkWrite(pAd, aawTx[n], aawRx[n]) : TRUE;
+}
+
+//------------------------------------------------------------------------------
+// Dynamic initial gain (DIG). The baseband counts false alarms: OFDM
+// (fast fsync, SB search, parity, illegal rate, CRC8, MCS fail) and CCK.
+// Too many mean the receiver triggers on noise and is busy decoding
+// garbage, missing real frames; then the OFDM initial gain index (IGI) is
+// raised. The counter hold/read/reset sequence is the RTL8188E one
+// documented by the Linux rtlwifi rtl8188ee driver (register facts only;
+// that code is GPL). The thresholds are ours (rtwlanu.h).
+//------------------------------------------------------------------------------
+static BOOL RtwnFaRead(PRTWN_ADAPTER pAd, DWORD *pdwOfdm, DWORD *pdwCck)
+{
+    DWORD dwSync, dwCnt1, dwCnt2, dwCnt3, dwLow, dwUp;
+
+    // Hold, read
+    if (!RtwnSetBits4(pAd, R92C_OFDM0_LSTF, 0, 0x80000000) ||
+        !RtwnSetBits4(pAd, R92C_OFDM1_LSTF, 0, 0x80000000) ||
+        !RtwnBbRead(pAd, R92C_OFDM0_FRAMESYNC, &dwSync) ||
+        !RtwnBbRead(pAd, R92C_OFDM_PHYCNT1, &dwCnt1) ||
+        !RtwnBbRead(pAd, R92C_OFDM_PHYCNT2, &dwCnt2) ||
+        !RtwnBbRead(pAd, R92C_OFDM_PHYCNT3, &dwCnt3) ||
+        !RtwnSetBits4(pAd, R92C_CCK0_FAREPORT, 0, 0x00005000) ||
+        !RtwnBbRead(pAd, R92C_CCK0_FACNT_LOWER, &dwLow) ||
+        !RtwnBbRead(pAd, R92C_CCK0_FACNT_UPPER, &dwUp))
+        return FALSE;
+
+    *pdwOfdm = (dwSync & 0xFFFF) + (dwSync >> 16) + (dwCnt1 >> 16) +
+               (dwCnt2 & 0xFFFF) + (dwCnt2 >> 16) + (dwCnt3 & 0xFFFF);
+    *pdwCck = (dwLow & 0xFF) | (((dwUp >> 24) & 0xFF) << 8);
+
+    // Reset, release
+    return RtwnSetBits4(pAd, R92C_OFDM0_TRSWISOLATION, 0, 0x80000000) &&
+           RtwnSetBits4(pAd, R92C_OFDM0_TRSWISOLATION, 0x80000000, 0) &&
+           RtwnSetBits4(pAd, R92C_OFDM1_LSTF, 0, 0x08000000) &&
+           RtwnSetBits4(pAd, R92C_OFDM1_LSTF, 0x08000000, 0) &&
+           RtwnSetBits4(pAd, R92C_OFDM0_LSTF, 0x80000000, 0) &&
+           RtwnSetBits4(pAd, R92C_OFDM1_LSTF, 0x80000000, 0) &&
+           RtwnSetBits4(pAd, R92C_CCK0_FAREPORT, 0x00003000, 0) &&
+           RtwnSetBits4(pAd, R92C_CCK0_FAREPORT, 0x00003000, 0x00002000) &&
+           RtwnSetBits4(pAd, R92C_CCK0_FAREPORT, 0x0000C000, 0) &&
+           RtwnSetBits4(pAd, R92C_CCK0_FAREPORT, 0x0000C000, 0x00008000);
+}
+
+static BOOL RtwnSetIgi(PRTWN_ADAPTER pAd, UCHAR bIgi)
+{
+    if (!RtwnSetBits4(pAd, R92C_OFDM0_AGCCORE1(0), R92C_OFDM0_AGCCORE1_IGI_M, bIgi))
+        return FALSE;
+    pAd->bIgi = bIgi;
+    return TRUE;
+}
+
+// Call every RTWN_DIG_PERIOD_MS. Returns the false alarms counted since the
+// last call and moves the IGI for the next period.
+BOOL RtwnDigUpdate(PRTWN_ADAPTER pAd, DWORD *pdwOfdmFa, DWORD *pdwCckFa)
+{
+    DWORD dwFa;
+    int iIgi;
+
+    *pdwOfdmFa = *pdwCckFa = 0;
+    if (!pAd->fHwReady || !RtwnFaRead(pAd, pdwOfdmFa, pdwCckFa))
+        return FALSE;
+
+    // OFDM only: the CCK false alarm count does not follow the IGI (it stayed
+    // ~350 per period from IGI 0x26 to 0x35 on a noisy channel).
+    dwFa = *pdwOfdmFa;
+    iIgi = pAd->bIgi;
+
+    // The floor expires after a quiet while.
+    if (pAd->dwIgiFloorLeft > 0 && --pAd->dwIgiFloorLeft == 0)
+        pAd->bIgiFloor = RTWN_DIG_IGI_MIN;
+
+    if (dwFa > RTWN_DIG_FA_LARGE)
+    {
+        // This IGI is below the noise cliff: never step back down to it
+        // for a while.
+        if (iIgi + 1 > pAd->bIgiFloor)
+            pAd->bIgiFloor = (UCHAR)((iIgi < RTWN_DIG_IGI_MAX) ? iIgi + 1 : RTWN_DIG_IGI_MAX);
+        pAd->dwIgiFloorLeft = RTWN_DIG_FLOOR_PERIODS;
+        iIgi += 4;
+    }
+    else if (dwFa > RTWN_DIG_FA_HIGH)
+        iIgi += 2;
+    else if (dwFa > RTWN_DIG_FA_MID)
+        iIgi++;
+    else if (dwFa < RTWN_DIG_FA_LOW)
+        iIgi--;
+    if (iIgi < pAd->bIgiFloor)
+        iIgi = pAd->bIgiFloor;
+    else if (iIgi > RTWN_DIG_IGI_MAX)
+        iIgi = RTWN_DIG_IGI_MAX;
+
+    return (iIgi == pAd->bIgi) || RtwnSetIgi(pAd, (UCHAR)iIgi);
+}
+
+static BOOL RtwnDigInit(PRTWN_ADAPTER pAd)
+{
+    DWORD dwAgc, dwOfdm, dwCck;
+
+    // Start from the baseband table's IGI; clear the counters.
+    if (!RtwnBbRead(pAd, R92C_OFDM0_AGCCORE1(0), &dwAgc))
+        return FALSE;
+    pAd->bIgi = (UCHAR)(dwAgc & R92C_OFDM0_AGCCORE1_IGI_M);
+    pAd->bIgiFloor = RTWN_DIG_IGI_MIN;
+    pAd->dwIgiFloorLeft = 0;
+    return RtwnFaRead(pAd, &dwOfdm, &dwCck);
 }
 
 //------------------------------------------------------------------------------
@@ -778,6 +897,7 @@ BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
 
     // TX reports (for rate control later).
     RTWN_STEP("TX reports", RtwnSetBits1(pAd, R88E_TX_RPT_CTRL, 0, R88E_TX_RPT_CTRL_EN));
+    RTWN_STEP("DIG", RtwnDigInit(pAd));
 
     RTWNINIT((TEXT("RTWLANU: %s radio ready on channel 1, init took %u ms\r\n"),
               pAd->pszChip, GetTickCount() - dwStart));
