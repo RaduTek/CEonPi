@@ -73,6 +73,10 @@ BOOL OALIoCtlHalMailboxAsync(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 BOOL OALIoCtlHalGetDeviceInfo(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 							  VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
 
+// Consumer IR receiver edge capture: start / stop / read (cir.c).
+BOOL OALIoCtlHalCir(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
+					VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
+
 // Tells filesys never to delete the registry hives at boot (defined below).
 BOOL OALIoCtlHalGetHiveCleanFlag(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 								 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
@@ -133,6 +137,7 @@ const OAL_IOCTL_HANDLER g_MyoalIoCtlTable[] =
 { IOCTL_HAL_MY_GET_BOARD_INFO,                0,  OALIoCtlHalGetBoardInfo        },
 { IOCTL_HAL_MY_MAILBOX_PROPERTY,              0,  OALIoCtlHalMailboxProperty     },
 { IOCTL_HAL_MY_MAILBOX_ASYNC,                 0,  OALIoCtlHalMailboxAsync        },
+{ IOCTL_HAL_MY_CIR,                           0,  OALIoCtlHalCir                 },
 { IOCTL_HAL_DDI,                              0,  OALIoctlHalDdi   },
 
 // Required Termination
@@ -182,9 +187,11 @@ BOOL OEMIoControl(DWORD dwIoControlCode, LPVOID lpInBuf, DWORD nInBufSize, PVOID
 	// Not for the mailbox IOCTLs: the display driver's cursor thread calls
 	// them for every cursor move (polling every millisecond), and each KITL
 	// debug line costs about 30 ms. Nor for IOCTL_HAL_GET_FAST_COUNTER (Fn 85),
-	// which the system calls often (e.g. on every key click sound).
+	// which the system calls often (e.g. on every key click sound), nor for
+	// IOCTL_HAL_MY_CIR (cir.dll reads the IR edges after every edge).
 	if ((dwIoControlCode != IOCTL_HAL_MY_MAILBOX_PROPERTY) &&
 		(dwIoControlCode != IOCTL_HAL_MY_MAILBOX_ASYNC) &&
+		(dwIoControlCode != IOCTL_HAL_MY_CIR) &&
 		(dwIoControlCode != IOCTL_HAL_GET_FAST_COUNTER))
 		NKDbgPrintfW(L"OEMIoControl: Code 0x%x Fn:%d\r\n", dwIoControlCode, (dwIoControlCode >> 2) & 0x0fff);
 #endif

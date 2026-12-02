@@ -163,6 +163,13 @@ IF BSP_VCHIQ
     vchiq.dll          $(_FLATRELEASEDIR)\vchiq.dll                    NK     SHK
 ENDIF BSP_VCHIQ
 
+; Consumer IR receiver (src\drivers\cir): IR receiver module on a GPIO
+; (default 18), edges timestamped by the OAL. Optional: set BSP_CIR=1 (catalog
+; item "Consumer IR receiver (GPIO)").
+IF BSP_CIR
+    cir.dll            $(_FLATRELEASEDIR)\cir.dll                      NK     SHK
+ENDIF BSP_CIR
+
 ; @CESYSGEN ENDIF CE_MODULES_DEVICE
 
 ; CPU idle monitor demo (src\apps\idlemon): shows CPU load, idle % and
@@ -216,6 +223,13 @@ ENDIF BSP_OSDTEST
 IF BSP_VDECTEST
     vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
 ENDIF BSP_VDECTEST
+
+; IR receiver test (src\apps\irtest): shows the frames cir.dll captures.
+; Optional: set BSP_IRTEST=1 (catalog item "IR receiver test (irtest.exe)");
+; needs BSP_CIR=1.
+IF BSP_IRTEST
+    irtest.exe         $(_FLATRELEASEDIR)\irtest.exe                   NK
+ENDIF BSP_IRTEST
 
 ; Media Player (src\apps\ceplayer, CE 6 CEPlayer sample ported for WEC7).
 ; Optional: set BSP_CEPLAYER=1 (catalog item "Media Player (ceplayer.exe)").

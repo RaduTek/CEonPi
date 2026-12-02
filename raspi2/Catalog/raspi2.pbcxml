@@ -40,7 +40,31 @@
     <BspItemId>Item:CEonPi:DshowAacDec:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowLpcm:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Cir:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:IrTest:raspi2</BspItemId>
   </Bsp>
+  <Item Id="Item:CEonPi:Cir:raspi2">
+    <Title>Consumer IR receiver (GPIO)</Title>
+    <Description>Driver (cir.dll) for a 38 kHz IR receiver module (TSOP38238, VS1838B; 3.3 V supply) whose output is wired to a GPIO, GPIO18 (header pin 12) by default; registry Pin chooses another bank 0 pin (not 14..17). The OAL timestamps every edge; the driver builds mark/space frames and logs them. Sets BSP_CIR=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_CIR</Variable>
+    <Location>Device Drivers\Input</Location>
+    <SourceCode>
+      <Title>CONSUMER IR DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\CIR</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:IrTest:raspi2">
+    <Title>IR receiver test (irtest.exe)</Title>
+    <Description>Test app that shows every frame the consumer IR receiver driver captures (mark/space durations in microseconds). Needs the "Consumer IR receiver (GPIO)" item (BSP_CIR). Sets BSP_IRTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_IRTEST</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>IR RECEIVER TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\IRTEST</Path>
+    </SourceCode>
+  </Item>
   <Item Id="Item:CEonPi:IdleMon:raspi2">
     <Title>CPU Idle Monitor (demo)</Title>
     <Description>Small window showing CPU load, idle percentage and GetIdleTime(). Sets BSP_IDLEMON=1.</Description>

@@ -39,7 +39,11 @@ extern "C" {
 // with SetInterruptEvent; the OAL accepts them as no-ops (intr.c).
 #define SYSINTR_VCAUDIO    (SYSINTR_FIRMWARE+6)   // vcaudio.dll (HDMI audio over VCHIQ)
 
-#define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+6)
+// Consumer IR receiver: GPIO bank 0 interrupt (GPU IRQ 49). The OAL ISR
+// timestamps each edge (cir.c) and returns it for every edge it records.
+#define SYSINTR_CIR          (SYSINTR_FIRMWARE+7)
+
+#define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+7)
 
 // DMA channel used by the PWM audio driver (pwmaudio.dll). Fixed because the
 // OAL routes its interrupt (GPU IRQ 16 + channel) to SYSINTR_AUDIO. Channel 4

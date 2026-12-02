@@ -30,8 +30,8 @@ Most of the work was done on the Pi 1 Model B. Images are also tested on the Pi 
 
 | Board | Features |
 |-|-|
-| Pi 1 Model B | HDMI, USB host, Ethernet, 3.5mm Audio, hardware video decode |
-| Pi Zero (W) | HDMI, USB host, hardware video decode |
+| Pi 1 Model B | HDMI, USB host, Ethernet, 3.5mm Audio, hardware video decode, IR receiver |
+| Pi Zero (W) | HDMI, USB host, hardware video decode, IR receiver |
 
 ## Installation
 
@@ -54,6 +54,7 @@ These are hardware features that are functional
 | [USB Host](docs/usb.md) | Almost complete | Supports all speeds (low[^1], full, high), USB hubs, input devices and mass storage  |
 | [SD Host](docs/sdhost.md) | Basic | Mounts FAT/exFAT partitions from the SD card, read and write. PIO only[^2] |
 | [USB Ethernet](docs/ethernet.md) | Working | SMSC LAN9512 on the Pi 1 Model B: DHCP, IPv4/IPv6, firmware MAC address. ~5.6 MB/s receive, ~3.8 MB/s send (Release build) |
+| [Consumer IR receiver](docs/cir.md) | Working | IR receiver module on a GPIO (GPIO18 by default). Decodes RC6 (incl. Windows Media Center remotes) and NEC; MCE remote buttons work as keys (navigation, volume, media). Tested on Pi 1 Model B and Pi Zero |
 | Power | Basic | CPU idles with WFI. Restart through the SoC watchdog; Start > Suspend shuts down (firmware halt, power cycle to restart). Optional apps: CPU idle monitor, Shut Down dialog |
 | Real-Time Clock | Software | The Pi has no battery-backed RTC. The clock runs from the 1 MHz system timer and starts at the image build date on each boot; time set in Date/Time lasts until reboot |
 

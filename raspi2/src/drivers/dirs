@@ -32,6 +32,7 @@ DIRS= \
     pwmaudio \
     vchiq \
     vcaudio \
+    cir \
 
 
 #    TestDrv \
