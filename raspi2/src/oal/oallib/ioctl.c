@@ -69,6 +69,10 @@ BOOL OALIoCtlHalMailboxProperty(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 BOOL OALIoCtlHalMailboxAsync(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 							 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
 
+// SystemParametersInfo platform/OEM strings (defined below).
+BOOL OALIoCtlHalGetDeviceInfo(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
+							  VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
+
 // Tells filesys never to delete the registry hives at boot (defined below).
 BOOL OALIoCtlHalGetHiveCleanFlag(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 								 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
@@ -102,7 +106,7 @@ const OAL_IOCTL_HANDLER g_MyoalIoCtlTable[] =
 //
 { IOCTL_HAL_GET_CACHE_INFO,                 0,  OALIoCtlHalGetCacheInfo     },
 //{ IOCTL_HAL_GET_DEVICEID,                   0,  OALIoCtlHalGetDeviceId      },
-//{ IOCTL_HAL_GET_DEVICE_INFO,                0,  OALIoCtlHalGetDeviceInfo    },
+{ IOCTL_HAL_GET_DEVICE_INFO,                0,  OALIoCtlHalGetDeviceInfo    },
 //{ IOCTL_HAL_GET_UUID,                       0,  OALIoCtlHalGetUUID          },
 //{ IOCTL_HAL_GET_RANDOM_SEED,                0,  OALIoCtlHalGetRandomSeed    },
 { IOCTL_PROCESSOR_INFORMATION,              0,  OALIoCtlProcessorInfo       },
@@ -1163,6 +1167,122 @@ BOOL OALIoCtlHalGetBoardInfo(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 	if (pOutSize != 0)
 		*pOutSize = sizeof(RASPI_BOARD_INFO);
 	return TRUE;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  OALIoCtlHalGetDeviceInfo
+//
+//  Implements IOCTL_HAL_GET_DEVICE_INFO, behind SystemParametersInfo's
+//  platform queries (.NET Compact Framework asks SPI_GETPLATFORMTYPE when an
+//  application starts). Same behaviour as the stock
+//  platform\common\src\common\ioctl\deviceinfo.cpp, which this OAL does not
+//  link (no oal_ioctl.lib), with the strings from image_cfg.h. Like the stock
+//  code, SPI_GETPLATFORMTYPE answers the platform name: "PocketPC" or
+//  "SmartPhone" would make applications assume a Windows Mobile shell.
+//  SPI_GETUUID and SPI_GETBOOTMENAME are not supported.
+//
+#ifndef SPI_GETPLATFORMVERSION
+#define SPI_GETPLATFORMVERSION        224     // pwinuser.h (SPI_PROJECT1)
+#endif
+#ifndef SPI_GETPLATFORMTYPE
+#define SPI_GETPLATFORMTYPE           257     // pwinuser.h
+#endif
+#ifndef SPI_GETOEMINFO
+#define SPI_GETOEMINFO                258     // winuser.h
+#endif
+#ifndef SPI_GETPROJECTNAME
+#define SPI_GETPROJECTNAME            259
+#endif
+#ifndef SPI_GETPLATFORMNAME
+#define SPI_GETPLATFORMNAME           260
+#endif
+#ifndef SPI_GETPLATFORMMANUFACTURER
+#define SPI_GETPLATFORMMANUFACTURER   262
+#endif
+#ifndef SPI_GETGUIDPATTERN
+#define SPI_GETGUIDPATTERN            264
+#endif
+
+// Common CE GUID pattern (deviceinfo.cpp g_oalIoCtlPlatformGuidPattern)
+static const GUID g_RaspiGuidPattern = {0x600cc7d0, 0xde3a, 0x4713,
+	{0xa5, 0xb0, 0x56, 0x0e, 0x6c, 0x36, 0x4e, 0xde}};
+
+// Copies cb bytes to the caller, or reports the size needed.
+static BOOL OALDeviceInfoCopy(const VOID *pData, UINT32 cb,
+							  VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize)
+{
+	if ((pOutBuffer == 0) && (outSize > 0))
+	{
+		NKSetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	if (pOutSize != 0)
+		*pOutSize = cb;
+	if ((pOutBuffer == 0) || (outSize < cb))
+	{
+		NKSetLastError(ERROR_INSUFFICIENT_BUFFER);
+		return FALSE;
+	}
+	memcpy(pOutBuffer, pData, cb);
+	return TRUE;
+}
+
+static BOOL OALDeviceInfoString(LPCWSTR psz,
+								VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize)
+{
+	return OALDeviceInfoCopy(psz, (NKwcslen(psz) + 1) * sizeof(WCHAR),
+		pOutBuffer, outSize, pOutSize);
+}
+
+BOOL OALIoCtlHalGetDeviceInfo(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
+							  VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize)
+{
+	DWORD dwSpi, adwVersion[2];
+	BOOL rc = FALSE;
+
+	UNREFERENCED_PARAMETER(code);
+
+	if ((pInpBuffer == 0) || (inpSize != sizeof(DWORD)) || (((DWORD)pInpBuffer) & 3))
+	{
+		NKSetLastError(ERROR_INVALID_PARAMETER);
+		return FALSE;
+	}
+	dwSpi = *(DWORD *)pInpBuffer;
+
+	switch (dwSpi)
+	{
+	case SPI_GETPLATFORMTYPE:
+	case SPI_GETPLATFORMNAME:
+		rc = OALDeviceInfoString(IOCTL_PLATFORM_NAME, pOutBuffer, outSize, pOutSize);
+		break;
+	case SPI_GETOEMINFO:
+		rc = OALDeviceInfoString(IOCTL_PLATFORM_OEM, pOutBuffer, outSize, pOutSize);
+		break;
+	case SPI_GETPLATFORMMANUFACTURER:
+		rc = OALDeviceInfoString(IOCTL_PLATFORM_MANUFACTURER, pOutBuffer, outSize, pOutSize);
+		break;
+	case SPI_GETPROJECTNAME:
+		rc = OALDeviceInfoString(L"CEBase", pOutBuffer, outSize, pOutSize);
+		break;
+	case SPI_GETPLATFORMVERSION:
+		adwVersion[0] = 7;      // CE_MAJOR_VER (bldver.h)
+		adwVersion[1] = 0;      // CE_MINOR_VER
+		rc = OALDeviceInfoCopy(adwVersion, sizeof(adwVersion), pOutBuffer, outSize, pOutSize);
+		break;
+	case SPI_GETGUIDPATTERN:
+		rc = OALDeviceInfoCopy(&g_RaspiGuidPattern, sizeof(g_RaspiGuidPattern),
+			pOutBuffer, outSize, pOutSize);
+		break;
+	default:
+		NKSetLastError(ERROR_NOT_SUPPORTED);
+		break;
+	}
+
+#ifdef DEBUG
+	NKDbgPrintfW(L"[OAL] GET_DEVICE_INFO SPI %u -> %d\r\n", dwSpi, rc);
+#endif
+	return rc;
 }
 
 //------------------------------------------------------------------------------
