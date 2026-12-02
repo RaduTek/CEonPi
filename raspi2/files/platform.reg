@@ -483,8 +483,8 @@ IF BSP_CIR
    "Dll"="cir.dll"
    "Index"=dword:1
    "Order"=dword:30
-   ; Receiver output GPIO (decimal 18 = header pin 12). Bank 0 only; 14..17
-   ; are refused (UART0/KITL, status LED).
+   ; Receiver output GPIO (decimal 18 = header pin 12). Bank 0 only; 14..16
+   ; are refused (UART0, status LED), 17 too unless BSP_UART_NORTS=1 (RTS).
    "Pin"=dword:12
    ; Static SysIntr for the GPIO bank 0 interrupt (GPU IRQ 49), wired in the
    ; OAL as SYSINTR_CIR (= 23).

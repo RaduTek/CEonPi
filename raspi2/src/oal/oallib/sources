@@ -35,6 +35,11 @@ CDEFINES=$(CDEFINES) -DSERIAL_KITL=1
 CDEFINES=$(CDEFINES) -DVIDEO_DEBUG_OUT=1
 !ENDIF
 
+# UART0 without RTS on GPIO17 (catalog item BSP_UART_NORTS, see uart.c)
+!IF "$(BSP_UART_NORTS)" == "1"
+CDEFINES=$(CDEFINES) -DBSP_UART_NORTS
+!ENDIF
+
 # 32 bpp desktop (catalog item BSP_VID32, see image_cfg.h VID_BITSPP)
 !IF "$(BSP_VID32)" == "1"
 CDEFINES=$(CDEFINES) -DBSP_VID32
@@ -60,6 +65,7 @@ SOURCES= \
     vector.c \
     ddi.c \
     cir.c \
+    uart.c \
 
 
 ARM_SOURCES =    \

@@ -42,10 +42,22 @@
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Cir:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:IrTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:UartNoRts:raspi2</BspItemId>
   </Bsp>
+  <Item Id="Item:CEonPi:UartNoRts:raspi2">
+    <Title>UART0: no RTS on GPIO17</Title>
+    <Description>UART0 (GPIO14/15) runs without hardware flow control: GPIO17 is left as the firmware set it (free for other uses) instead of becoming RTS. Turn off hardware flow control in Platform Builder's serial KITL transport settings. Meant for the serial debug log of images without KITL (transmit only, so nothing is lost); KITL still works but its polled receive overruns the 16-byte FIFO now and then (UART_readData Error 8xx, bad checksum, packet resent). Built into the OAL, so rebuild the BSP (not just make the image) after changing it. Sets BSP_UART_NORTS=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_UART_NORTS</Variable>
+    <Location>Device Drivers\Serial Options</Location>
+    <SourceCode>
+      <Title>UART0 SETUP SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
+    </SourceCode>
+  </Item>
   <Item Id="Item:CEonPi:Cir:raspi2">
     <Title>Consumer IR receiver (GPIO)</Title>
-    <Description>Driver (cir.dll) for a 38 kHz IR receiver module (TSOP38238, VS1838B; 3.3 V supply) whose output is wired to a GPIO, GPIO18 (header pin 12) by default; registry Pin chooses another bank 0 pin (not 14..17). The OAL timestamps every edge; the driver builds mark/space frames and logs them. Sets BSP_CIR=1.</Description>
+    <Description>Driver (cir.dll) for a 38 kHz IR receiver module (TSOP38238, VS1838B; 3.3 V supply) whose output is wired to a GPIO, GPIO18 (header pin 12) by default; registry Pin chooses another bank 0 pin (not 14..16; 17 only with "UART0: no RTS on GPIO17"). The OAL timestamps every edge; the driver builds mark/space frames and logs them. Sets BSP_CIR=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_CIR</Variable>
     <Location>Device Drivers\Input</Location>

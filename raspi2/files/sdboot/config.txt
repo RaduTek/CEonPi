@@ -1,9 +1,6 @@
 # Raspberry Pi firmware settings for the CEonPi Windows CE 7 BSP.
 # Copied to the SD card root by mksdcard.ps1 (release dir\sdcard\config.txt).
 
-# 3 MHz UART clock: the BSP hard-codes the PL011 divisors (KITL at 115200) for it.
-init_uart_clock=3000000
-
 # ====== Video Settings ======
 
 # VideoCore memory in MB; the rest is CE RAM. 16 needs start_cd.elf/fixup_cd.dat.

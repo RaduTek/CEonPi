@@ -313,6 +313,47 @@ void GetBootDisplaySize(BOOL fVirtualMem, int *pnWidth, int *pnHeight)
 		Debug (TEXT("Video: firmware display %dx%d\r\n"), *pnWidth, *pnHeight);
 	}
 }
+
+//----------------------------------------------------------------------------------
+// GetBootClockRate - Asks the VideoCore for the current rate of one of its
+// clocks (property tag 0x00030002, "get clock rate"; clock id 2 = UART). Same
+// uncached buffer and bus alias as GetBootDisplaySize, so it works from
+// OEMInitDebugSerial. Returns the rate in Hz, or 0 if the query failed.
+//
+#define VIDPROP_TAG_GET_CLOCK_RATE	0x00030002
+
+DWORD GetBootClockRate(BOOL fVirtualMem, DWORD dwClockId)
+{
+	volatile DWORD *pBuff;
+	DWORD dwResp = 0;
+	int rc;
+
+	if (fVirtualMem)
+		pBuff = (volatile DWORD *)(0xA0000000 | VIDPROP_BUFF_PA);
+	else
+		pBuff = (volatile DWORD *)VIDPROP_BUFF_PA;
+
+	// [0] buffer size, [1] request code, [2] tag, [3] value size,
+	// [4] tag request code, [5] clock id, [6] rate, [7] end tag
+	pBuff[0] = 8 * sizeof(DWORD);
+	pBuff[1] = 0;
+	pBuff[2] = VIDPROP_TAG_GET_CLOCK_RATE;
+	pBuff[3] = 2 * sizeof(DWORD);
+	pBuff[4] = 0;
+	pBuff[5] = dwClockId;
+	pBuff[6] = 0;
+	pBuff[7] = 0;
+
+	rc = MailboxSendMail (0, MAILBOX_CHAN_PROPARM2VC, (VIDPROP_BUS_UNCACHED | VIDPROP_BUFF_PA) >> 4);
+	if (rc == 0)
+		rc = MailboxGetMail (0, MAILBOX_CHAN_PROPARM2VC, &dwResp);
+
+	if ((rc == 0) && (pBuff[1] == VIDPROP_RESPONSE_OK) && (pBuff[4] & VIDPROP_RESPONSE_OK) &&
+		(pBuff[5] == dwClockId))
+		return pBuff[6];
+
+	return 0;
+}
 // ---------------------------------------------------------------------------
 // AllocFrameBufferProp - Allocates the framebuffer with one property message
 // (32 bpp desktop, BSP_VID32): set physical and virtual size, depth, pixel

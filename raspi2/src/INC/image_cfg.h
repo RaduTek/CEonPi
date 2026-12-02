@@ -201,7 +201,8 @@ typedef struct {
 // bank 0 interrupt, GPU IRQ 49, raised as SYSINTR_CIR) and keeps the edges in
 // a ring; the driver sets the pin up and reads the edges with this IOCTL.
 // Input: RASPI_CIR_REQ.
-//  START: dwPin (GPIO 0..31, not 14..17: UART0/KITL and the status LED)
+//  START: dwPin (GPIO 0..31, not 14..16: UART0 and the status LED;
+//         not 17, UART0 RTS, unless BSP_UART_NORTS)
 //         becomes an input with pull-up, edge detection on both edges; the
 //         ring and the overrun count are cleared.
 //  STOP:  edge detection off.

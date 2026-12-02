@@ -97,13 +97,19 @@ controller so keyboards, mice and USB Ethernet work.
 - SD card root (FAT32): `bootcode.bin`, `start.elf`, `fixup.dat`, `kernel.img`, `config.txt`
   (all generated into `<release dir>\sdcard` by the build; `config.txt` source is
   `files/sdboot/config.txt`).
-- `config.txt` needs:
-  - `hdmi_force_hotplug=1` (display).
-  - `init_uart_clock=3000000`. The BSP hard-codes the UART divisors (integer 1, fractional 40,
-    in three `startup.s` files) for a 3 MHz UART clock. Current firmware defaults to 48 MHz. For
-    that clock the divisors would be 26 and 3.
+- `config.txt` needs `hdmi_force_hotplug=1` (display). No `init_uart_clock`: `OALUartInit`
+  (`src\oal\oallib\uart.c`, called from `OEMInitDebugSerial`) asks the firmware for the UART clock
+  (property tag `0x00030002`, clock id 2, via `GetBootClockRate` in `video.cpp`; fallback 48 MHz)
+  and computes the PL011 divisors (48 MHz -> 26/3, 3 MHz -> 1/40; both verified 2026-12-02 on a
+  Pi 1 Model B, with and without `init_uart_clock=3000000`). `startup.s` no longer touches
+  the UART. The unused `sboot`/`sloader` bootloaders hard-code 26/3 (48 MHz).
 - KITL runs over **UART0 (PL011)**: GPIO14 TX, GPIO15 RX, GPIO17 RTS, 115200 8N1, hardware flow
-  control in Platform Builder. The README calls it "UART1" but the code uses UART0.
+  control in Platform Builder. `BSP_UART_NORTS` (catalog item "UART0: no RTS on GPIO17") leaves
+  GPIO17 alone and drops `CR_RTSEN` (turn PB's flow control off). Verified: the serial log
+  needs no RTS (transmit only); KITL works but its polled receive overruns the 16-byte FIFO
+  now and then (`UART_readData Error! 86B`: `DR_OE` 0x800 + data byte; SerialRecv bad checksum,
+  packet resent). There is no CTS (CTS0 would be
+  GPIO16, the status LED). The README calls it "UART1" but the code uses UART0.
   `UART_readData Error! 500` means a baud-rate mismatch.
 - KITL is on by default (`IMGNOKITL=1` disables it). The boot waits for Platform Builder.
 - The image links at `0x80008000` when `IMGFLASH=1`. The whole `kernel.img` is resident RAM

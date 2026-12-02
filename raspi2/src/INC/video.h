@@ -44,6 +44,12 @@ int InitVideoSystem(int nWidth, int nHeight, int nBitsPerPixel, HSURF *phVidFram
 void GetBootDisplaySize(BOOL fVirtualMem, int *pnWidth, int *pnHeight);
 
 //----------------------------------------------------------------------------------
+// GetBootClockRate - Current rate in Hz of a VideoCore clock (property tag
+// 0x00030002; clock id 2 = UART), usable before OEMInit. Returns 0 on failure.
+//
+DWORD GetBootClockRate(BOOL fVirtualMem, DWORD dwClockId);
+
+//----------------------------------------------------------------------------------
 // GetVideoSettings - Returns the parameters of the video frame buffer
 //
 BOOL GetVideoSettings (PMYDISPLAYSETTTNGS pSettings);

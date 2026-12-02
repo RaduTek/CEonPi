@@ -24,6 +24,7 @@
 //#define VIDEO_DEBUG_OUT  
 
 void OEMWriteDebugByte_Serial(BYTE ch);
+void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd);
 
 OEMWRITEDEBUGBYTPROC *pWriteCharFunc = 0;
 
@@ -62,6 +63,7 @@ volatile PDWORD pGPIOClrReg0 = 0;
 void OEMInitDebugSerial(void)
 {
 	DWORD dwSurf;
+	DWORD dwUartClock, dwUartIbrd, dwUartFbrd;
 #ifndef VIDEO_DEBUG_OUT
 	int nWidth, nHeight;
 #endif
@@ -71,6 +73,10 @@ void OEMInitDebugSerial(void)
 
 	if (g_p2835Regs == 0)
 		return;
+
+	// UART0 for KITL / the serial log, divisors from the firmware's UART
+	// clock (uart.c). Logged below, once the debug output is set up.
+	OALUartInit(&dwUartClock, &dwUartIbrd, &dwUartFbrd);
 
 	// Save ptrs to the regs we need
 	pUARTFlags = (PDWORD) (g_p2835Regs + UART0_BASEOFF + UART0_OFF_FR);
@@ -115,6 +121,8 @@ void OEMInitDebugSerial(void)
 		Debug (L"Video init failed\r\n");
 
 #endif //VIDEO_DEBUG_OUT
+
+	Debug (L"UART0: clock %d Hz, IBRD %d FBRD %d\r\n", dwUartClock, dwUartIbrd, dwUartFbrd);
 
 	return;
 }

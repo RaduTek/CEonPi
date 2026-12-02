@@ -107,8 +107,13 @@ static BOOL CirStart(DWORD dwPin)
 	volatile DWORD *pFsel;
 	BOOL fEnabled;
 
-	// Bank 0 only; 14/15 UART0 (KITL), 16 status LED, 17 UART0 RTS
-	if (dwPin > 31 || (dwPin >= 14 && dwPin <= 17))
+	// Bank 0 only; 14/15 UART0 (KITL), 16 status LED, 17 UART0 RTS (free
+	// with BSP_UART_NORTS, uart.c)
+	if (dwPin > 31 || (dwPin >= 14 && dwPin <= 16)
+#ifndef BSP_UART_NORTS
+		|| (dwPin == 17)
+#endif
+		)
 	{
 		OALMSG(1, (L"OALIoCtlHalCir: GPIO %u cannot be used\r\n", dwPin));
 		return FALSE;

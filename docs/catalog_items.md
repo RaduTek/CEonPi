@@ -28,6 +28,8 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
     - Choose one audio driver:
     - **Audio: VideoCore (HDMI + analog)** (`BSP_VCAUDIO`) - `vcaudio.dll`: sends PCM to the VideoCore firmware's audio service over VCHIQ. Plays on HDMI when the display runs in HDMI mode, on the 3.5 mm jack otherwise; the included control panel applet "VideoCore Audio" (or registry `Destination`) can fix one output. See [vcaudio.md](vcaudio.md) <br> Selects Waveform Audio. Needs the "VideoCore VCHIQ interface" item
     - **Audio: analog only (PWM, Pi 1 3.5 mm jack)** (`BSP_AUDIO`) - PWM audio driver for the 3.5 mm jack of the Pi 1 (the Pi Zero has no jack), for images without VCHIQ; no HDMI audio. See [audio.md](audio.md) <br> Selects Waveform Audio
+- **Device Drivers\Serial Options**
+    - **UART0: no RTS on GPIO17** (`BSP_UART_NORTS`) - UART0 without hardware flow control: GPIO17 stays as the firmware set it (free for other uses, e.g. the IR receiver). Turn off hardware flow control in Platform Builder's serial KITL settings. Meant for the serial log of images without KITL; KITL still works, but without RTS its receive FIFO overruns now and then (bad-checksum packets are resent). Built into the OAL: rebuild the BSP, not just the image
 - **Device Drivers\Display Options**
     - **32 bpp desktop (ARGB framebuffer)** (`BSP_VID32`) - boots with a 32 bpp ARGB framebuffer instead of 16 bpp RGB565 (OAL, boot console and splash; vc4disp follows). Experimental. Rebuild `src\oal` and `src\Common` after changing it
 - **Device Drivers\Display** (choose one; with neither the image has no BSP display driver, which is untested)

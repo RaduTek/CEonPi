@@ -1,0 +1,120 @@
+//
+// CEonPi BSP: UART0 (PL011) setup for KITL and the serial debug log.
+//
+// The PL011 runs off the VideoCore's UART clock: 48 MHz by default on current
+// firmware, or whatever config.txt sets with init_uart_clock. The divisors are
+// computed from the rate the firmware reports, so config.txt needs no
+// init_uart_clock. Runs from OEMInitDebugSerial (the first OAL function the
+// kernel calls), before any serial output.
+//
+// Pins: GPIO14 TXD0 and GPIO15 RXD0 (ALT0); GPIO17 RTS0 (ALT3) unless the
+// image is built with BSP_UART_NORTS=1, which leaves GPIO17 as the firmware
+// set it. There is no CTS: CTS0 would be GPIO16, the status LED.
+//
+#include <windows.h>
+#include <bsp.h>
+#include "video.h"
+
+#define UART_DEFAULT_CLOCK	48000000	// firmware default if the query fails
+#define UART_CLOCK_ID		2			// VideoCore clock id of the UART
+#define UART_KITL_BAUD		115200
+
+// GPIO function select values (3 bits per pin). The SETASxxx defines in
+// BCM2835.h are written as binary digits, which C reads as decimal/octal.
+#define GPFSEL_ALT0			4
+#define GPFSEL_ALT3			7
+#define GPFSEL_MASK			7
+
+#define UART_ICR_ALL		0x7FF
+
+extern PBYTE g_p2835Regs;
+
+//------------------------------------------------------------------------------
+// OALUartSetPinFunction - Sets the function of one GPIO pin.
+//
+static void OALUartSetPinFunction(DWORD dwPin, DWORD dwFunc)
+{
+	volatile DWORD *pSel;
+	DWORD dwShift, dwVal;
+
+	pSel = (volatile DWORD *)(g_p2835Regs + GPIO_BASEOFF + (dwPin / 10) * 4);
+	dwShift = (dwPin % 10) * 3;
+	dwVal = *pSel;
+	dwVal &= ~(GPFSEL_MASK << dwShift);
+	dwVal |= (dwFunc << dwShift);
+	*pSel = dwVal;
+}
+
+//------------------------------------------------------------------------------
+// OALUartComputeDivisors - PL011 baud divisor: clock / (16 * baud) as a 16.6
+// fixed point value, rounded. 48 MHz -> 26 + 3/64, 3 MHz -> 1 + 40/64 at
+// 115200.
+//
+static void OALUartComputeDivisors(DWORD dwClock, DWORD dwBaud, DWORD *pdwIbrd, DWORD *pdwFbrd)
+{
+	DWORD dwDiv64;
+
+	dwDiv64 = (4 * dwClock + dwBaud / 2) / dwBaud;
+	*pdwIbrd = (dwDiv64 >> 6) & IBRD_MASK;
+	*pdwFbrd = dwDiv64 & BBRD_MASK;
+}
+
+//------------------------------------------------------------------------------
+// OALUartInit - Muxes the pins and programs UART0 for 115200 8N1 with FIFOs.
+// Returns the clock and divisors so the caller can log them once the debug
+// output is set up.
+//
+void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
+{
+	volatile DWORD *pUart;
+	DWORD dwClock, dwIbrd, dwFbrd, dwCr;
+	DWORD dwTimeout;
+
+	*pdwClock = 0;
+	*pdwIbrd = 0;
+	*pdwFbrd = 0;
+
+	if (g_p2835Regs == 0)
+		return;
+
+	pUart = (volatile DWORD *)(g_p2835Regs + UART0_BASEOFF);
+
+	dwClock = GetBootClockRate(TRUE, UART_CLOCK_ID);
+	if (dwClock == 0)
+		dwClock = UART_DEFAULT_CLOCK;
+	OALUartComputeDivisors(dwClock, UART_KITL_BAUD, &dwIbrd, &dwFbrd);
+
+	// Disable the UART and let the character in progress finish (the
+	// firmware may have left it enabled), then flush the FIFOs (FEN = 0).
+	pUart[UART0_OFF_CR / 4] = 0;
+	for (dwTimeout = 0; dwTimeout < 1000000; dwTimeout++)
+	{
+		if ((pUart[UART0_OFF_FR / 4] & FR_BUSY) == 0)
+			break;
+	}
+	pUart[UART0_OFF_LCRH / 4] = 0;
+	pUart[UART0_OFF_IMSC / 4] = 0;
+	pUart[UART0_OFF_ICR / 4] = UART_ICR_ALL;
+
+	OALUartSetPinFunction(14, GPFSEL_ALT0);
+	OALUartSetPinFunction(15, GPFSEL_ALT0);
+#ifndef BSP_UART_NORTS
+	OALUartSetPinFunction(17, GPFSEL_ALT3);
+#endif
+
+	// The divisors take effect with the LCRH write that follows them.
+	pUart[UART0_OFF_IBRD / 4] = dwIbrd;
+	pUart[UART0_OFF_BBRD / 4] = dwFbrd;
+	pUart[UART0_OFF_LCRH / 4] = LCRH_WLEN_8BITS | LCRH_FEN;
+
+	dwCr = CR_RXE | CR_TXE | CR_UARTEN;
+#ifndef BSP_UART_NORTS
+	// Hardware receive flow control: RTS drops when the receive FIFO fills.
+	dwCr |= CR_RTSEN;
+#endif
+	pUart[UART0_OFF_CR / 4] = dwCr;
+
+	*pdwClock = dwClock;
+	*pdwIbrd = dwIbrd;
+	*pdwFbrd = dwFbrd;
+}
