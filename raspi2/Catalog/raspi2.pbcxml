@@ -373,7 +373,7 @@
   </Item>
   <Item Id="Item:CEonPi:rtwlanu:raspi2">
     <Title>USB Wi-Fi (Realtek RTL8188EU/RTL8188FTV)</Title>
-    <Description>USB Wi-Fi driver (rtwlanu.dll) for Realtek RTL8188EU (0bda:8179) and RTL8188FTV (0bda:f179) adapters. In development: identifies the chip, reads its MAC address and (RTL8188EU) starts its firmware (rtl8188eufw.bin, Realtek licence); no network adapter yet. Requires &quot;USB host controller (DWC OTG)&quot;. Sysgen adds the USB Host Support component. Sets BSP_WIFI=1.</Description>
+    <Description>USB Wi-Fi driver (rtwlanu.dll) for Realtek RTL8188EU (0bda:8179) and RTL8188FTV (0bda:f179) adapters. In development: (RTL8188EU) starts its firmware (rtl8188eufw.bin, Realtek licence), scans and registers an NDIS 6 Native 802.11 adapter that lists the networks heard; cannot connect yet. Requires &quot;USB host controller (DWC OTG)&quot;. Sysgen adds the USB Host Support and Native Wi-Fi components (Native Wi-Fi brings NDIS, DCOM, MSXML, CNG and EAPHost). Sets BSP_WIFI=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_WIFI</Variable>
     <Location>Device Drivers\Network</Location>

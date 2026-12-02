@@ -9,8 +9,9 @@
 // chip, reads the eFuse map and logs the MAC address (rtwlanuchip.c). On the
 // RTL8188EU it then powers the chip on (rtwlanufw.c), sets up the MAC, DMA,
 // baseband and radio and starts the 8051 firmware (rtwlanuinit.c), and runs
-// a receive-only test scan that logs the networks it hears (rtwlanurx.c).
-// Nothing is sent over the air and no network adapter is registered yet.
+// a receive thread and a passive scan (rtwlanurx.c). Then it registers an
+// NDIS 6 Native 802.11 (ExtSTA) miniport (rtwlanundis.c): the OS asks for
+// scans and reads the networks heard. Nothing is sent over the air yet.
 //
 #ifndef __RTWLANU_H__
 #define __RTWLANU_H__
@@ -70,18 +71,28 @@
 #define RTWN_RX_BUFFERS         4
 #define RTWN_RX_BUF_SIZE        (16 * 1024)
 
-// W3 test scan: channels 1..13, dwell per channel (ms), number of sweeps
+// Passive scan: channels 1..13, dwell per channel (ms). One sweep at start,
+// then one per OS scan request (OID_DOT11_SCAN_REQUEST).
 #define RTWN_SCAN_FIRST_CHAN    1
 #define RTWN_SCAN_LAST_CHAN     13
 #define RTWN_SCAN_DWELL_MS      200
-#define RTWN_SCAN_SWEEPS        3
 #define RTWN_MAX_BSS            32
+// IEs kept per network (beacon body after the fixed fields; longer bodies
+// are cut at an IE boundary), and how long a network stays in the list
+// reported to the OS after its last beacon
+#define RTWN_BSS_IE_MAX         768
+#define RTWN_BSS_EXPIRE_MS      60000
 
-// Beacon-rate check after the sweeps: stay on each channel a network was
-// heard on (at most RTWN_DWELL_MAX_CHANS) this long and compare the beacons
-// received with the interval
+// Beacon-rate check (diagnostic, off): set RTWN_DWELL_TEST to 1 to stay on
+// each channel a network was heard on (at most RTWN_DWELL_MAX_CHANS) this
+// long after the first sweep, logging beacons and DIG per period
+#define RTWN_DWELL_TEST         0
 #define RTWN_DWELL_MS           20000
 #define RTWN_DWELL_MAX_CHANS    3
+
+// NDIS adapter registration retries (NDIS may not be up yet at boot)
+#define RTWN_REG_RETRIES        30
+#define RTWN_REG_RETRY_MS       2000
 
 // Dynamic initial gain (DIG): every RTWN_DIG_PERIOD_MS the OFDM false
 // alarm count of the period moves the OFDM initial gain index (IGI;
@@ -114,7 +125,7 @@ typedef struct
     ULONG               paData;
 } RTWN_RX_BUF;
 
-// One network heard during the W3 scan
+// One network heard by the scan
 typedef struct
 {
     UCHAR               abBssid[6];
@@ -123,12 +134,18 @@ typedef struct
     UCHAR               cbSsid;
     CHAR                szSsid[33];
     int                 iRssi;          // strongest seen, dBm
+    int                 iRssiLast;      // last beacon, dBm
     WORD                wCapInfo;
     WORD                wBcnInt;        // beacon interval, TU (1.024 ms)
     DWORD               dwBeacons;
     DWORD               dwDwellBase;    // dwBeacons when the dwell started
     UCHAR               bRate;          // rate index of the last beacon
     UCHAR               bRateClass;     // RTWN_RATE_* of the last beacon
+    DWORD               dwLastSeen;     // GetTickCount of the last beacon
+    ULONGLONG           ullTimestamp;   // TSF of the last beacon
+    ULONGLONG           ullHostTime;    // FILETIME of the last beacon
+    WORD                cbIes;
+    UCHAR               abIes[RTWN_BSS_IE_MAX];
 } RTWN_BSS;
 
 typedef struct _RTWN_ADAPTER
@@ -192,6 +209,20 @@ typedef struct _RTWN_ADAPTER
     DWORD               dwRxMaxPkts;    // most frames seen in one transfer
     DWORD               adwRxGood[RTWN_RATE_CLASSES];  // good frames by modulation
     DWORD               adwRxCrc[RTWN_RATE_CLASSES];   // CRC errors (dwell only)
+
+    // Scan requests from the OS (rtwlanundis.c -> scan thread)
+    HANDLE              hScanReqEvent;
+    volatile BOOL       fScanPending;
+    PVOID               pvScanRequestId;
+    DWORD               dwSweeps;
+
+    // NDIS miniport (rtwlanundis.c). csNdis guards fMiniportActive against
+    // status indications from the scan thread.
+    CRITICAL_SECTION    csNdis;
+    PVOID               hMiniport;      // NDIS_HANDLE
+    HANDLE              hRegThread;
+    BOOL                fNdisRegistered;
+    volatile BOOL       fMiniportActive;
 } RTWN_ADAPTER, *PRTWN_ADAPTER;
 
 // rtwlanuusb.c: register access. Never call from a USB transfer callback.
@@ -224,5 +255,12 @@ BOOL RtwnDigUpdate(PRTWN_ADAPTER pAd, DWORD *pdwOfdmFa, DWORD *pdwCckFa);
 // rtwlanurx.c
 BOOL RtwnRxStart(PRTWN_ADAPTER pAd);
 void RtwnRxStop(PRTWN_ADAPTER pAd);
+BOOL RtwnRequestScan(PRTWN_ADAPTER pAd, PVOID pvRequestId);
+void RtwnFlushBss(PRTWN_ADAPTER pAd);
+
+// rtwlanundis.c
+BOOL RtwnNdisAttach(PRTWN_ADAPTER pAd);
+void RtwnNdisDetach(PRTWN_ADAPTER pAd);
+void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk);
 
 #endif // __RTWLANU_H__

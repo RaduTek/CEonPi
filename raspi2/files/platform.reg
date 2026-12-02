@@ -598,6 +598,37 @@ IF BSP_WIFI
    "DLL"="rtwlanu.dll"
 [HKEY_LOCAL_MACHINE\Drivers\USB\ClientDrivers\RTWLANU]
    "DLL"="rtwlanu.dll"
+
+; The same DLL is an NDIS 6 Native 802.11 miniport. After USB attach the driver
+; calls NdisRegisterAdapter("RTWLANU", "RTWLANU1"); NDIS finds the DLL through
+; Comm\RTWLANU. "Wireless"=1 and the Native 802.11 media types (*MediaType 0x10
+; = NdisMediumNative802_11, *PhysicalMediaType 9, *IfType 0x47 = 71
+; IF_TYPE_IEEE80211) let Native Wi-Fi bind to it. No Linkage\Route, as for
+; SMSC95XX: the adapter must not be brought up before the USB device exists.
+[HKEY_LOCAL_MACHINE\Comm\RTWLANU]
+   "DisplayName"="Realtek RTL8188EU USB Wi-Fi"
+   "Group"="NDIS"
+   "ImagePath"="rtwlanu.dll"
+
+[HKEY_LOCAL_MACHINE\Comm\RTWLANU1]
+   "DisplayName"="Realtek RTL8188EU USB Wi-Fi"
+   "Group"="NDIS"
+   "ImagePath"="rtwlanu.dll"
+   "Wireless"=dword:1
+
+[HKEY_LOCAL_MACHINE\Comm\RTWLANU1\Parms]
+   "BusNumber"=dword:0
+   "BusType"=dword:0
+   "*PhysicalMediaType"=dword:9
+   "*MediaType"=dword:10
+   "*IfType"=dword:47
+
+[HKEY_LOCAL_MACHINE\Comm\RTWLANU1\Parms\TcpIp]
+   "EnableDHCP"=dword:1
+   "IpAddress"="0.0.0.0"
+   "Subnetmask"="0.0.0.0"
+   "DefaultGateway"="0.0.0.0"
+   "UseZeroBroadcast"=dword:0
 ENDIF BSP_WIFI
 ENDIF BSP_USBHOST
 ENDIF BSP_NOUSB !

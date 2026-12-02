@@ -1,9 +1,11 @@
 ;
 ; Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver.
-; USBD client entry points.
+; USBD client entry points, and DriverEntry for NDIS (the same DLL is the
+; NDIS 6 Native 802.11 miniport).
 ;
 LIBRARY         RTWLANU
 
 EXPORTS         USBDeviceAttach
                 USBInstallDriver
                 USBUnInstallDriver
+                DriverEntry

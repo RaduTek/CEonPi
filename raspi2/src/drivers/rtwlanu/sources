@@ -3,19 +3,26 @@
 # USB client driver for 0bda:8179 (RTL8188EU) and 0bda:f179 (RTL8188FTV).
 # Identifies the chip and reads the eFuse (MAC address); on the RTL8188EU
 # powers it on, starts the firmware (\Windows\rtl8188eufw.bin), sets up the
-# radio and logs the networks a passive scan hears. No network adapter yet.
-# Needs SYSGEN_USB (USBD).
+# radio and scans passively. The same DLL is an NDIS 6 Native 802.11 (ExtSTA)
+# miniport (scan and network list so far, no data path yet). Needs SYSGEN_USB
+# (USBD) and SYSGEN_ETH_80211_NWIFI (Native Wi-Fi, NDIS).
 
 TARGETNAME=rtwlanu
 TARGETTYPE=DYNLINK
 DLLENTRY=_DllEntryCRTStartup
+
+CDEFINES=$(CDEFINES) -DNDIS_MINIPORT_DRIVER -DNDIS60_MINIPORT=1 -DBINARY_COMPATIBLE=0 -DNDIS_WRAPPER
+
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\common\ddk\inc
 
 SOURCES= \
     rtwlanuusb.c \
     rtwlanuchip.c \
     rtwlanufw.c \
     rtwlanuinit.c \
-    rtwlanurx.c
+    rtwlanurx.c \
+    rtwlanundis.c
 
 TARGETLIBS= \
-    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ndis.lib

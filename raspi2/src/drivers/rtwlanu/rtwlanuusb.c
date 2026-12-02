@@ -190,6 +190,7 @@ static void RtwnFreeAdapter(PRTWN_ADAPTER pAd)
         CloseHandle(pAd->hCtlEvent);
     DeleteCriticalSection(&pAd->csCtl);
     DeleteCriticalSection(&pAd->csBss);
+    DeleteCriticalSection(&pAd->csNdis);
     LocalFree(pAd);
 }
 
@@ -316,6 +317,7 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
 
     InitializeCriticalSection(&pAd->csCtl);
     InitializeCriticalSection(&pAd->csBss);
+    InitializeCriticalSection(&pAd->csNdis);
     pAd->hDevice = hDevice;
     pAd->pUsbFuncs = lpUsbFuncs;
     pAd->pInterface = lpInterface;
@@ -349,9 +351,9 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
         return FALSE;
     }
 
-    // W2/W3: power on, MAC/BB/RF init with the firmware, then receive and
-    // scan (RTL8188EU only so far). A failure is logged but the device
-    // stays attached.
+    // Power on, MAC/BB/RF init with the firmware, then receive and scan
+    // (RTL8188EU only so far). A failure is logged but the device stays
+    // attached, without a network adapter.
     if (pAd->dwChip == RTWN_CHIP_88E)
     {
         if (!RtwnPowerOn(pAd))
@@ -380,8 +382,13 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
     }
 
     *fAcceptControl = TRUE;
-    RTWNINIT((TEXT("RTWLANU: %s attached (W3: receive test, no network adapter yet)\r\n"),
-              pAd->pszChip));
+
+    // With the radio receiving, register the NDIS adapter (in a thread).
+    if (pAd->hScanThread != NULL && !RtwnNdisAttach(pAd))
+        RTWNERR((TEXT("RTWLANU: cannot start the NDIS adapter registration\r\n")));
+
+    RTWNINIT((TEXT("RTWLANU: %s attached%s\r\n"), pAd->pszChip,
+              pAd->hRegThread ? TEXT("") : TEXT(" (no network adapter)")));
     return TRUE;
 }
 
@@ -403,8 +410,12 @@ static BOOL WINAPI RtwnDeviceNotify(LPVOID lpvNotifyParameter, DWORD dwCode,
     if (pAd != NULL)
     {
         pAd->fClosing = TRUE;
-        // Stop the receive and scan threads, wait out any register access
-        // still in flight, then free.
+        if (pAd->hStopEvent != NULL)
+            SetEvent(pAd->hStopEvent);
+        // Remove the NDIS adapter (halts the miniport), stop the receive
+        // and scan threads, wait out any register access still in flight,
+        // then free.
+        RtwnNdisDetach(pAd);
         RtwnRxStop(pAd);
         EnterCriticalSection(&pAd->csCtl);
         LeaveCriticalSection(&pAd->csCtl);

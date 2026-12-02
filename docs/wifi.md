@@ -8,7 +8,12 @@ It then sets up the MAC, DMA, baseband and radio, and runs a passive
 receive-only scan of channels 1-13 that logs the networks it hears
 (verified: radio init ~560 ms including the firmware, both nearby access
 points found with correct SSID, channel and plausible RSSI). It transmits
-nothing and registers no network adapter yet.
+nothing.
+
+Then it registers an NDIS 6 Native 802.11 (ExtSTA) miniport: the OS asks for
+scans and reads the list of networks heard (verified: Native Wi-Fi binds, and
+the networks appear in the CE wireless UI); connecting is not implemented
+yet (W5).
 
 The receive sensitivity is set by a dynamic initial gain loop (DIG, see
 below); verified on both adapter positions tested: every nearby network gets
@@ -18,6 +23,13 @@ its full beacon count once it settles.
 
 - Catalog item **USB Wi-Fi (Realtek RTL8188EU/RTL8188FTV)** (`BSP_WIFI`,
   `Device Drivers\Network`), together with the USB host controller item.
+  `cebasecesysgen.bat` adds USB host support and Native Wi-Fi
+  (`SYSGEN_ETH_80211_NWIFI`, which brings NDIS, DCOM, MSXML, CNG and EAPHost);
+  changing the item needs a sysgen.
+- Registry (`platform.reg`, under `BSP_WIFI`): the USB `LoadClients` keys, and
+  `Comm\RTWLANU` / `Comm\RTWLANU1` for the miniport (`"Wireless"=1`,
+  `*MediaType` 0x10, `*PhysicalMediaType` 9, `*IfType` 0x47, DHCP). No
+  `Linkage\Route`, as for the SMSC Ethernet driver.
 - Source `src\drivers\rtwlanu` (`rtwlanu.dll`). USBD loads it through
   `Drivers\USB\LoadClients\3034_33145` (0bda:8179, RTL8188EU) and
   `3034_61817` (0bda:f179, RTL8188FTV), `Default\Default\RTWLANU`. Log lines
@@ -90,15 +102,20 @@ its full beacon count once it settles.
   interrupts go to the bulk pipe, `USB_SPECIAL_OPTION.INT_BULK_SEL`).
 - RSSI (RTL8188E): CCK rates from the AGC report byte, OFDM/HT from the
   signal-quality byte (`rtwn_r88e_get_rssi`).
-- Test scan: channels 1-13, 200 ms each, 3 sweeps
-  (`RTWN_SCAN_*` in `rtwlanu.h`). Each new network is logged once
-  (`new BSS`, with the rate of its beacon), a counter line after each
-  sweep, the table at the end.
-- Dwell test after the scan: 20 s on each channel a network was heard on
-  (at most 3), with CRC-error frames let through (`RCR.ACRC32`) and counted
-  by modulation (CCK / OFDM / HT, from the RX descriptor rate). One log line
-  per DIG period (IGI, false alarms, frames, beacons per network), then
-  beacons per network against the count its interval predicts.
+- Scan (passive): channels 1-13, 200 ms each, ~2.6 s per sweep
+  (`RTWN_SCAN_*` in `rtwlanu.h`). One sweep at start (each new network logged
+  once as `new BSS`, then the table), then one per OS scan request. A counter
+  line (`sweep N`) after each sweep; DIG runs after each sweep and every 2 s
+  in between. Beacons and probe responses fill a table of up to 32 networks
+  with their IEs (up to 768 bytes, cut at an IE boundary); a network leaves
+  the list given to the OS 60 s after its last beacon, and its slot is reused
+  when the table is full.
+- Dwell test (diagnostic, off; `RTWN_DWELL_TEST` 1 in `rtwlanu.h`): after
+  the first sweep, 20 s on each channel a network was heard on (at most 3),
+  with CRC-error frames let through (`RCR.ACRC32`) and counted by modulation
+  (CCK / OFDM / HT, from the RX descriptor rate). One log line per DIG period
+  (IGI, false alarms, frames, beacons per network), then beacons per network
+  against the count its interval predicts.
 - No RX FIFO overflow (`HISRE` bit 8) was ever seen, and every transfer held
   one frame: the USB receive path keeps up.
 
@@ -134,6 +151,53 @@ its full beacon count once it settles.
   cliff costs one period (about half its beacons) before the floor holds.
 - Not done: the CCK detection threshold (`CCK0_CCA`), and an upper limit
   from the RSSI of the access point once associated (W5).
+
+## Network adapter: NDIS 6 Native 802.11 miniport (`rtwlanundis.c`)
+
+- Bring-up as in `smsc95xx`: after the radio and receive path start,
+  `RtwnNdisAttach` runs a thread that calls
+  `NdisRegisterAdapter(L"RTWLANU", L"RTWLANU1")` (retries every 2 s, 30 times,
+  while NDIS is not up). NDIS loads `rtwlanu.dll` for `Comm\RTWLANU` (the same
+  module USBD loaded, so globals are shared), calls `DriverEntry`
+  (`NdisMRegisterMiniportDriver`, NDIS 6.0), then `MiniportInitializeEx`,
+  which sets the registration, general (`NdisMediumNative802_11`, IfType 71,
+  MTU 1500, 54 Mbit/s) and Native 802.11 attributes (one ERP PHY with the
+  b/g rates, ExtSTA, open/none and RSNA-PSK/CCMP algorithm pairs). On USB
+  detach `NdisDeregisterAdapter` halts it before the USB side stops. Built
+  with `NDIS60_MINIPORT` and the defines of the in-tree `ar6k2_nwf` sample.
+- The general attributes report the media as connected, as `ar6k2_nwf`
+  does; the association state goes through the DOT11 indications.
+- OIDs: about 120, listed in `s_aSupportedOids`. Single values (BOOLEAN /
+  USHORT / ULONG) live in a table (`s_aValues`, settable ones keep what the
+  OS sets, reset by `OID_DOT11_RESET_REQUEST` with `bSetDefaultMIB`); lists
+  and structures are built per query. Nothing is pended. Unknown sets are
+  accepted, unknown queries return `NDIS_STATUS_NOT_SUPPORTED`; each OID is
+  logged the first time it is seen per request type
+  (`OID query|set|method 0x... len -> status`).
+- Scan: `OID_DOT11_SCAN_REQUEST` wakes the scan thread for one sweep and
+  returns; when the sweep ends the miniport indicates
+  `NDIS_STATUS_DOT11_SCAN_CONFIRM` with the request's `RequestId`. A request
+  while one is running gets `NDIS_STATUS_DOT11_MEDIA_IN_USE`. The scan is
+  passive whatever the request asks (no probe requests until TX exists).
+- `OID_DOT11_ENUM_BSS_LIST` (query or method): a `DOT11_BYTE_ARRAY` of packed
+  `DOT11_BSS_ENTRY`s (each built in an aligned local and copied, because the
+  64-bit fields of a packed entry can be unaligned): PHY 0, centre frequency
+  in MHz, BSSID, type from the capability bits, last RSSI, link quality
+  (-100 dBm = 0 .. -50 dBm = 100), beacon interval, TSF, host time,
+  capability, IEs. `OID_DOT11_FLUSH_BSS_LIST` empties the table.
+- `OID_DOT11_RESET_REQUEST` completes at once with `DOT11_STATUS_RESET_CONFIRM`.
+- Seen from CE 7 Native Wi-Fi (verified 2026-12-02): after initialize and
+  a few pause/restart cycles while protocols bind, a reset request (PHY+MAC,
+  default MIB), operation mode set to ExtSTA, then queries of the enabled
+  algorithms, rate set and power state. It queries `OID_DOT11_STATISTICS`
+  and `OID_GEN_SUPPORTED_GUIDS` (both refused, no harm). It reads the BSS
+  list after every scan confirm, first with a small buffer (overflow + bytes
+  needed), then whole. Picking a network in the UI sends: reset, desired
+  SSID, BSS type, authentication and cipher algorithms, then a scan.
+  `OID_DOT11_MEDIA_STREAMING_ENABLED` arrives as 4 bytes (we keep the first).
+- Not done (W5): sends complete with `NDIS_STATUS_MEDIA_DISCONNECTED`,
+  `OID_DOT11_CONNECT_REQUEST` fails, keys are accepted and ignored,
+  `OID_DOT11_STATISTICS` is not supported.
 
 ## Operating system side
 
