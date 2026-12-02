@@ -172,6 +172,7 @@
 #define R88E_HIMR               0x0B0
 #define R88E_HISR               0x0B4
 #define R88E_HIMRE              0x0B8
+#define R88E_HISRE              0x0BC
 #define R88E_HIMR_CPWM                  0x00000100
 #define R88E_HIMR_CPWM2                 0x00000200
 #define R88E_HIMR_TBDER                 0x04000000
@@ -233,8 +234,12 @@
 #define R92C_BCNTCFG            0x510
 #define R92C_TXPAUSE            0x522
 #define R92C_TXPAUSE_ALL                0xFF
+#define R92C_TXPAUSE_AC                 0x0F
+#define R92C_TXPAUSE_MGT                0x10
+#define R92C_TXPAUSE_HIGH               0x20
 #define R92C_TBTT_PROHIBIT      0x540
 #define R92C_BCN_CTRL           0x550
+#define R92C_BCN_CTRL_EN_BCN            0x08
 #define R92C_BCN_CTRL_DIS_TSF_UDT0      0x10
 #define R92C_DRVERLYINT         0x558
 #define R92C_DRVERLYINT_INIT_TIME       0x05
@@ -247,6 +252,7 @@
 #define R92C_RCR_APM                    0x00000002
 #define R92C_RCR_AM                     0x00000004
 #define R92C_RCR_AB                     0x00000008
+#define R92C_RCR_ACRC32                 0x00000100
 #define R92C_RCR_AMF                    0x00002000
 #define R92C_RCR_HTC_LOC_CTRL           0x00004000
 #define R92C_RCR_APP_PHYSTS             0x10000000
@@ -304,14 +310,44 @@
 #define R92C_HSPI_READBACK(c)   (0x8B8 + (c) * 4)
 #define R92C_LSSI_READBACK_DATA_M       0x000FFFFF
 #define R92C_FPGA1_RFMOD        0x900
+#define R92C_CCK0_AFESETTING    0xA04
+#define R92C_CONFIG_ANT(c)      (0xB68 + (c) * 4)
+#define R92C_OFDM0_TRXPATHENA   0xC04
+#define R92C_OFDM0_TRMUXPAR     0xC08
+#define R92C_OFDM0_RXIQIMBALANCE(c) (0xC14 + (c) * 8)
+#define R92C_OFDM0_ECCATHRESHOLD 0xC4C
 #define R92C_OFDM0_AGCCORE1(c)  (0xC50 + (c) * 8)
+#define R92C_OFDM0_AGCCORE1_IGI_M       0x0000007F  // initial gain index
 #define R92C_OFDM0_AGCRSSITABLE 0xC78
+#define R92C_OFDM0_TXIQIMBALANCE(c) (0xC80 + (c) * 8)
+#define R92C_OFDM0_TXAFE(c)     (0xC94 + (c) * 8)
+#define R92C_OFDM0_RXIQEXTANTA  0xCA0
 #define R92C_OFDM1_LSTF         0xD00
+
+// IQ calibration (chain 0)
+#define R92C_FPGA0_IQK          0xE28
+#define R92C_TX_IQK_TONE(c)     (0xE30 + (c) * 32)
+#define R92C_RX_IQK_TONE(c)     (0xE34 + (c) * 32)
+#define R92C_TX_IQK_PI(c)       (0xE38 + (c) * 32)
+#define R92C_RX_IQK_PI(c)       (0xE3C + (c) * 32)
+#define R92C_TX_IQK             0xE40
+#define R92C_RX_IQK             0xE44
+#define R92C_IQK_AGC_PTS        0xE48
+#define R92C_IQK_AGC_RSP        0xE4C
+#define R92C_TX_POWER_IQK_BEFORE(c) (0xE94 + (c) * 32)
+#define R92C_TX_POWER_IQK_AFTER(c)  (0xE9C + (c) * 32)
+#define R92C_RX_POWER_IQK_BEFORE(c) (0xEA4 + (c) * 32)
+#define R92C_RX_POWER_IQK_AFTER(c)  (0xEAC + (c) * 32)
+#define R92C_POWER_IQK_RESULT_M         0x03FF0000
+#define R92C_POWER_IQK_RESULT_S         16
 
 // RF registers (20 bit, through LSSI)
 #define R92C_RF_CHNLBW          0x18
 #define R92C_RF_CHNLBW_LCSTART          0x08000
 #define R88E_RF_CHNLBW_BW20             0x00C00
+#define R92C_RF_RCK_OS          0x30
+#define R92C_RF_TXPA_G(i)       (0x31 + (i))
+#define R88E_RF_WE_LUT          0xEF
 
 //
 // USB receive descriptor (24 bytes) in front of every frame, followed by
@@ -328,7 +364,8 @@
 #define R92C_RXDW0_PHYST                0x04000000
 #define R92C_RXDW2_PKTCNT_M             0x00FF0000
 #define R92C_RXDW2_PKTCNT_S             16
-#define R92C_RXDW3_RATE_M               0x0000003F
+#define R92C_RXDW3_RATE_M               0x0000003F  // 0-3 CCK, 4-11 OFDM
+#define R92C_RXDW3_HT                   0x00000040  // RATE is an HT MCS
 #define R88E_RXDW3_RPT_M                0x0000C000
 #define R88E_RXDW3_RPT_S                14
 #define R88E_RXDW3_RPT_RX               0

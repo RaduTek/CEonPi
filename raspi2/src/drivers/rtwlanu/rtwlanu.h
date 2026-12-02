@@ -77,6 +77,18 @@
 #define RTWN_SCAN_SWEEPS        3
 #define RTWN_MAX_BSS            32
 
+// Beacon-rate check after the sweeps: stay on each channel a network was
+// heard on (at most RTWN_DWELL_MAX_CHANS) this long and compare the beacons
+// received with the interval
+#define RTWN_DWELL_MS           10000
+#define RTWN_DWELL_MAX_CHANS    3
+
+// Received frames by modulation (RX descriptor rate index)
+#define RTWN_RATE_CCK           0       // 1-11 Mbit/s, 802.11b
+#define RTWN_RATE_OFDM          1       // 6-54 Mbit/s, 802.11g
+#define RTWN_RATE_HT            2       // MCS, 802.11n
+#define RTWN_RATE_CLASSES       3
+
 typedef struct
 {
     HANDLE              hEvent;
@@ -95,7 +107,11 @@ typedef struct
     CHAR                szSsid[33];
     int                 iRssi;          // strongest seen, dBm
     WORD                wCapInfo;
+    WORD                wBcnInt;        // beacon interval, TU (1.024 ms)
     DWORD               dwBeacons;
+    DWORD               dwDwellBase;    // dwBeacons when the dwell started
+    UCHAR               bRate;          // rate index of the last beacon
+    UCHAR               bRateClass;     // RTWN_RATE_* of the last beacon
 } RTWN_BSS;
 
 typedef struct _RTWN_ADAPTER
@@ -149,6 +165,13 @@ typedef struct _RTWN_ADAPTER
     DWORD               dwRxBeacons;
     DWORD               dwRxReports;    // non-frame (report) transfers
     DWORD               dwRxBad;        // bad descriptors / CRC errors
+    DWORD               dwRxBytes;      // bytes in successful transfers
+    DWORD               dwRxMgmt;       // good frames by 802.11 type
+    DWORD               dwRxCtrl;
+    DWORD               dwRxData;
+    DWORD               dwRxMaxPkts;    // most frames seen in one transfer
+    DWORD               adwRxGood[RTWN_RATE_CLASSES];  // good frames by modulation
+    DWORD               adwRxCrc[RTWN_RATE_CLASSES];   // CRC errors (dwell only)
 } RTWN_ADAPTER, *PRTWN_ADAPTER;
 
 // rtwlanuusb.c: register access. Never call from a USB transfer callback.

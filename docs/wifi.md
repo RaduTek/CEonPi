@@ -10,12 +10,12 @@ receive-only scan of channels 1-13 that logs the networks it hears
 points found with correct SSID, channel and plausible RSSI). It transmits
 nothing and registers no network adapter yet.
 
-Open: far fewer beacons than expected arrive (11 frames in three sweeps;
-an access point at -43 dBm on the tuned channel was heard once, where a
-102 ms beacon interval should give about two per 200 ms dwell). Every
-transfer held exactly one frame. Not yet known whether frames are lost in
-the radio (no IQ calibration yet), after the channel switch, or on the USB
-receive path.
+Open: the receiver triggers on noise as if it were OFDM frames (hundreds of
+OFDM CRC-error "frames" per second, even on a channel with no OFDM network)
+and misses real frames while it decodes them; at the default OFDM initial
+gain index (IGI 0x20) about half the beacons are lost. Raising the IGI stops
+it (verified with an IGI sweep, see below). An automatic threshold (DIG) is
+not done yet.
 
 ## Use
 
@@ -68,7 +68,7 @@ receive path.
 - Order follows OpenBSD `rtwn_init`: power on, DMA (LLT table, queue pages,
   queue-to-endpoint map), RX filter, aggregation, beacon registers, **then**
   the firmware, then the MAC, baseband (BB + AGC) and RF tables, MAC TX/RX
-  enable, CAM clear, LC calibration, channel 1.
+  enable, CAM clear, IQ calibration, LC calibration, channel 1.
 - The RTL8188EU tables (`rtwlanutbl.h`) are copied verbatim from OpenBSD
   `r92creg.h` by a script; do not edit them by hand. RF table entries
   0xF9..0xFE are delays, not registers.
@@ -77,8 +77,14 @@ receive path.
   88E) and read back through `HSSI_PARAM2` + `LSSI/HSPI_READBACK`.
 - Queues: with two bulk OUT endpoints the map is HQ + NQ (`QMAP_HQ_NQ`),
   all 168 TX pages public (the 88E reserves no HQ/NQ pages).
+- IQ calibration (FreeBSD `r88e_iq_calib`, ~125 ms): measures the TX and RX
+  I/Q imbalance and writes the OFDM corrections. Without it OFDM reception
+  barely works (an 802.11g-and-newer access point, whose beacons are OFDM,
+  was heard once in three sweeps). Verified: stable after 2 runs, the same
+  values on every boot (TX `0x0fa 0x3f8`, RX `0x0fd 0x3fd` on the test
+  adapter).
 - Not done yet (transmit side, W5): per-channel TX power, EDCA, rate
-  fallback, IQ calibration.
+  fallback.
 - Receive: 4 bulk IN transfers of 16 KB stay queued. One transfer holds
   `PKTCNT` frames, each a 24-byte descriptor + PHY status (`RX_DRVINFO_SZ`
   = 4, 32 bytes) + frame, padded to 128 bytes. Transfers whose first
@@ -88,7 +94,19 @@ receive path.
   signal-quality byte (`rtwn_r88e_get_rssi`).
 - Test scan: channels 1-13, 200 ms each, 3 sweeps
   (`RTWN_SCAN_*` in `rtwlanu.h`). Each new network is logged once
-  (`new BSS`), a counter line after each sweep, the table at the end.
+  (`new BSS`, with the rate of its beacon), a counter line after each
+  sweep, the table at the end.
+- Dwell test after the scan: 10 s on each channel a network was heard on
+  (at most 3), with CRC-error frames let through (`RCR.ACRC32`) and counted
+  by modulation (CCK / OFDM / HT, from the RX descriptor rate), in five 2 s
+  steps of rising OFDM IGI (`OFDM0_AGCCORE1` bits 6:0: 0x20, 0x26, 0x2C, 0x32,
+  0x38); then beacons per network against the count its interval predicts.
+- Verified with the dwell test: OFDM false detections depend on where the
+  adapter sits. Plugged into the Pi above a 2.4 GHz keyboard dongle it needs
+  IGI 0x32-0x38; on a 30 cm extension cable 0x26-0x2C is clean. Once the
+  false detections stop, every network gets its full beacon count (one per
+  100 TU), including one at -74 dBm at IGI 0x38. No RX FIFO overflow
+  (`HISRE` bit 8) was ever seen, and every transfer held one frame.
 
 ## Operating system side
 

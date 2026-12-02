@@ -27,10 +27,16 @@
 // ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 // OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 //
+// The IQ calibration follows FreeBSD r88e_iq_calib
+// (sys/dev/rtwn/rtl8188e/r88e_calib.c), same licence:
+//
+// Copyright (c) 2016-2019 Andriy Voskoboinyk <avos@FreeBSD.org>
+//
 // Left out until transmit exists (W5): transmit power per channel, EDCA
-// parameters, rate fallback tables and the IQ calibration.
+// parameters and rate fallback tables.
 //
 #include <windows.h>
+#include <stdlib.h>
 #include "rtwlanu.h"
 #include "rtwlanutbl.h"
 
@@ -328,6 +334,301 @@ static BOOL RtwnLcCalib(PRTWN_ADAPTER pAd)
 }
 
 //------------------------------------------------------------------------------
+// LO and IQ calibration, chain 0 (FreeBSD r88e_iq_calib). Measures the
+// transmit and receive I/Q imbalance and writes the corrections into the
+// OFDM baseband; without them OFDM reception suffers.
+//------------------------------------------------------------------------------
+#define RTWN_IQK_RUNS       3
+#define RTWN_IQK_TOLERANCE  5
+#define RTWN_IQK_FAIL       0xFF
+#define RTWN_IQK_RESULT(v)  ((WORD)(((v) & R92C_POWER_IQK_RESULT_M) >> R92C_POWER_IQK_RESULT_S))
+
+// Registers saved before the first run and restored after the last
+static const WORD g_awIqkAdda[16] =
+{
+    0x85C, 0xE6C, 0xE70, 0xE74, 0xE78, 0xE7C, 0xE80, 0xE84,
+    0xE88, 0xE8C, 0xED0, 0xED4, 0xED8, 0xEDC, 0xEE0, 0xEEC
+};
+
+typedef struct
+{
+    DWORD   adwAdda[16];
+    UCHAR   bTxPause;
+    UCHAR   abBcnCtrl[2];
+    DWORD   dwGpioMuxCfg;
+    DWORD   dwCck0AfeSetting;
+    DWORD   dwOfdm0TrxPathEna;
+    DWORD   dwOfdm0TrMuxPar;
+    DWORD   dwRfIfaceSw0;
+    DWORD   dwRfIfaceSw1;
+    DWORD   dwRfIfaceOe0;
+    DWORD   dwRfIfaceOe1;
+    DWORD   dwConfigAnt0;
+    DWORD   dwConfigAnt1;
+} RTWN_IQK_SAVE;
+
+// Sets the RF mode table for one calibration pass.
+static BOOL RtwnIqkModeTable(PRTWN_ADAPTER pAd, DWORD dwTxPaG1)
+{
+    return RtwnBbWrite(pAd, R92C_FPGA0_IQK, 0) &&
+           RtwnRfWrite(pAd, R88E_RF_WE_LUT, 0x800A0) &&
+           RtwnRfWrite(pAd, R92C_RF_RCK_OS, 0x30000) &&
+           RtwnRfWrite(pAd, R92C_RF_TXPA_G(0), 0xF) &&
+           RtwnRfWrite(pAd, R92C_RF_TXPA_G(1), dwTxPaG1) &&
+           RtwnBbWrite(pAd, R92C_FPGA0_IQK, 0x80800000);
+}
+
+// One TX pass then one RX pass. Returns 0 TX failed, 1 RX failed,
+// 3 both succeeded, -1 register access failed.
+static int RtwnIqkChain(PRTWN_ADAPTER pAd, WORD awTx[2], WORD awRx[2])
+{
+    DWORD dwStatus, dwVal;
+
+    // TX
+    if (!RtwnIqkModeTable(pAd, 0xF117B) ||
+        !RtwnBbWrite(pAd, R92C_TX_IQK, 0x01007C00) ||
+        !RtwnBbWrite(pAd, R92C_RX_IQK, 0x81004800) ||
+        !RtwnBbWrite(pAd, R92C_TX_IQK_TONE(0), 0x10008C1C) ||
+        !RtwnBbWrite(pAd, R92C_RX_IQK_TONE(0), 0x30008C1C) ||
+        !RtwnBbWrite(pAd, R92C_TX_IQK_PI(0), 0x82160804) ||
+        !RtwnBbWrite(pAd, R92C_RX_IQK_PI(0), 0x28160000) ||
+        !RtwnBbWrite(pAd, R92C_IQK_AGC_RSP, 0x0046A911) ||
+        !RtwnBbWrite(pAd, R92C_IQK_AGC_PTS, 0xF9000000) ||
+        !RtwnBbWrite(pAd, R92C_IQK_AGC_PTS, 0xF8000000))
+        return -1;
+    Sleep(10);
+    if (!RtwnBbRead(pAd, R92C_RX_POWER_IQK_AFTER(0), &dwStatus))
+        return -1;
+    if (dwStatus & (1 << 28))
+        return 0;
+    if (!RtwnBbRead(pAd, R92C_TX_POWER_IQK_BEFORE(0), &dwVal))
+        return -1;
+    awTx[0] = RTWN_IQK_RESULT(dwVal);
+    if (!RtwnBbRead(pAd, R92C_TX_POWER_IQK_AFTER(0), &dwVal))
+        return -1;
+    awTx[1] = RTWN_IQK_RESULT(dwVal);
+    if (awTx[0] == 0x142 || awTx[1] == 0x042)
+        return 0;
+
+    // RX, with the TX result applied
+    if (!RtwnBbWrite(pAd, R92C_TX_IQK, 0x80007C00 | ((DWORD)awTx[0] << 16) | awTx[1]) ||
+        !RtwnIqkModeTable(pAd, 0xF7FFA) ||
+        !RtwnBbWrite(pAd, R92C_RX_IQK, 0x01004800) ||
+        !RtwnBbWrite(pAd, R92C_TX_IQK_TONE(0), 0x30008C1C) ||
+        !RtwnBbWrite(pAd, R92C_RX_IQK_TONE(0), 0x10008C1C) ||
+        !RtwnBbWrite(pAd, R92C_TX_IQK_PI(0), 0x82160C05) ||
+        !RtwnBbWrite(pAd, R92C_RX_IQK_PI(0), 0x28160C05) ||
+        !RtwnBbWrite(pAd, R92C_IQK_AGC_RSP, 0x0046A911) ||
+        !RtwnBbWrite(pAd, R92C_IQK_AGC_PTS, 0xF9000000) ||
+        !RtwnBbWrite(pAd, R92C_IQK_AGC_PTS, 0xF8000000))
+        return -1;
+    Sleep(10);
+    if (!RtwnBbRead(pAd, R92C_RX_POWER_IQK_AFTER(0), &dwStatus))
+        return -1;
+    if (dwStatus & (1 << 27))
+        return 1;
+    if (!RtwnBbRead(pAd, R92C_RX_POWER_IQK_BEFORE(0), &dwVal))
+        return -1;
+    awRx[0] = RTWN_IQK_RESULT(dwVal);
+    awRx[1] = RTWN_IQK_RESULT(dwStatus);
+    if (awRx[0] == 0x132 || awRx[1] == 0x036)
+        return 1;
+    return 3;
+}
+
+static BOOL RtwnIqkRun(PRTWN_ADAPTER pAd, DWORD n, WORD awTx[2], WORD awRx[2],
+                       RTWN_IQK_SAVE *pSave)
+{
+    DWORD i, dwHssi1;
+    int iRet;
+
+    if (n == 0)
+    {
+        for (i = 0; i < 16; i++)
+            if (!RtwnBbRead(pAd, g_awIqkAdda[i], &pSave->adwAdda[i]))
+                return FALSE;
+        if (!RtwnRead1(pAd, R92C_TXPAUSE, &pSave->bTxPause) ||
+            !RtwnRead1(pAd, R92C_BCN_CTRL, &pSave->abBcnCtrl[0]) ||
+            !RtwnRead1(pAd, R92C_BCN_CTRL + 1, &pSave->abBcnCtrl[1]) ||
+            !RtwnRead4(pAd, R92C_GPIO_MUXCFG, &pSave->dwGpioMuxCfg))
+            return FALSE;
+    }
+
+    // AFE on for the calibration
+    if (!RtwnBbWrite(pAd, g_awIqkAdda[0], 0x0B1B25A0))
+        return FALSE;
+    for (i = 1; i < 16; i++)
+        if (!RtwnBbWrite(pAd, g_awIqkAdda[i], 0x0BDB25A0))
+            return FALSE;
+
+    // RF access in PI mode
+    if (!RtwnBbRead(pAd, R92C_HSSI_PARAM1(0), &dwHssi1))
+        return FALSE;
+    if (!(dwHssi1 & R92C_HSSI_PARAM1_PI) &&
+        (!RtwnBbWrite(pAd, R92C_HSSI_PARAM1(0), dwHssi1 | R92C_HSSI_PARAM1_PI) ||
+         !RtwnBbWrite(pAd, R92C_HSSI_PARAM1(1), dwHssi1 | R92C_HSSI_PARAM1_PI)))
+        return FALSE;
+
+    if (n == 0 &&
+        (!RtwnBbRead(pAd, R92C_CCK0_AFESETTING, &pSave->dwCck0AfeSetting) ||
+         !RtwnBbRead(pAd, R92C_OFDM0_TRXPATHENA, &pSave->dwOfdm0TrxPathEna) ||
+         !RtwnBbRead(pAd, R92C_OFDM0_TRMUXPAR, &pSave->dwOfdm0TrMuxPar) ||
+         !RtwnBbRead(pAd, R92C_FPGA0_RFIFACESW(0), &pSave->dwRfIfaceSw0) ||
+         !RtwnBbRead(pAd, R92C_FPGA0_RFIFACESW(1), &pSave->dwRfIfaceSw1) ||
+         !RtwnBbRead(pAd, R92C_FPGA0_RFIFACEOE(0), &pSave->dwRfIfaceOe0) ||
+         !RtwnBbRead(pAd, R92C_FPGA0_RFIFACEOE(1), &pSave->dwRfIfaceOe1) ||
+         !RtwnBbRead(pAd, R92C_CONFIG_ANT(0), &pSave->dwConfigAnt0) ||
+         !RtwnBbRead(pAd, R92C_CONFIG_ANT(1), &pSave->dwConfigAnt1)))
+        return FALSE;
+
+    if (!RtwnSetBits4(pAd, R92C_CCK0_AFESETTING, 0, 0x0F000000) ||
+        !RtwnBbWrite(pAd, R92C_OFDM0_TRXPATHENA, 0x03A05600) ||
+        !RtwnBbWrite(pAd, R92C_OFDM0_TRMUXPAR, 0x000800E4) ||
+        !RtwnBbWrite(pAd, R92C_FPGA0_RFIFACESW(1), 0x22204000) ||
+        !RtwnSetBits4(pAd, R92C_FPGA0_RFIFACESW(0), 0, 0x04000400) ||
+        !RtwnSetBits4(pAd, R92C_FPGA0_RFIFACEOE(0), 0x400, 0) ||
+        !RtwnSetBits4(pAd, R92C_FPGA0_RFIFACEOE(1), 0x400, 0) ||
+        !RtwnWrite1(pAd, R92C_TXPAUSE,
+                    R92C_TXPAUSE_AC | R92C_TXPAUSE_MGT | R92C_TXPAUSE_HIGH) ||
+        !RtwnWrite1(pAd, R92C_BCN_CTRL, (UCHAR)(pSave->abBcnCtrl[0] & ~R92C_BCN_CTRL_EN_BCN)) ||
+        !RtwnWrite1(pAd, R92C_BCN_CTRL + 1, (UCHAR)(pSave->abBcnCtrl[1] & ~R92C_BCN_CTRL_EN_BCN)) ||
+        !RtwnWrite1(pAd, R92C_GPIO_MUXCFG,
+                    (UCHAR)(pSave->dwGpioMuxCfg & ~R92C_GPIO_MUXCFG_ENBT)) ||
+        !RtwnBbWrite(pAd, R92C_CONFIG_ANT(0), 0x0F600000) ||
+        !RtwnBbWrite(pAd, R92C_FPGA0_IQK, 0x80800000) ||
+        !RtwnBbWrite(pAd, R92C_TX_IQK, 0x01007C00) ||
+        !RtwnBbWrite(pAd, R92C_RX_IQK, 0x01004800))
+        return FALSE;
+
+    // Calibrate twice; the second pass counts.
+    for (i = 0; i < 2; i++)
+    {
+        iRet = RtwnIqkChain(pAd, awTx, awRx);
+        if (iRet < 0)
+            return FALSE;
+        if (iRet == 0)
+            awTx[0] = awTx[1] = awRx[0] = awRx[1] = RTWN_IQK_FAIL;
+        else if (iRet == 1)
+            awRx[0] = awRx[1] = RTWN_IQK_FAIL;
+    }
+
+    if (!RtwnBbWrite(pAd, R92C_CCK0_AFESETTING, pSave->dwCck0AfeSetting) ||
+        !RtwnBbWrite(pAd, R92C_OFDM0_TRXPATHENA, pSave->dwOfdm0TrxPathEna) ||
+        !RtwnBbWrite(pAd, R92C_FPGA0_RFIFACESW(0), pSave->dwRfIfaceSw0) ||
+        !RtwnBbWrite(pAd, R92C_FPGA0_RFIFACESW(1), pSave->dwRfIfaceSw1) ||
+        !RtwnBbWrite(pAd, R92C_OFDM0_TRMUXPAR, pSave->dwOfdm0TrMuxPar) ||
+        !RtwnBbWrite(pAd, R92C_FPGA0_RFIFACEOE(0), pSave->dwRfIfaceOe0) ||
+        !RtwnBbWrite(pAd, R92C_FPGA0_RFIFACEOE(1), pSave->dwRfIfaceOe1) ||
+        !RtwnBbWrite(pAd, R92C_CONFIG_ANT(0), pSave->dwConfigAnt0) ||
+        !RtwnBbWrite(pAd, R92C_CONFIG_ANT(1), pSave->dwConfigAnt1) ||
+        !RtwnBbWrite(pAd, R92C_FPGA0_IQK, 0) ||
+        !RtwnBbWrite(pAd, R92C_LSSI_PARAM(0), 0x00032ED3))
+        return FALSE;
+
+    // FreeBSD restores the rest after every run but the first one.
+    if (n != 0)
+    {
+        if (!(dwHssi1 & R92C_HSSI_PARAM1_PI) &&
+            (!RtwnBbWrite(pAd, R92C_HSSI_PARAM1(0), dwHssi1) ||
+             !RtwnBbWrite(pAd, R92C_HSSI_PARAM1(1), dwHssi1)))
+            return FALSE;
+        for (i = 0; i < 16; i++)
+            if (!RtwnBbWrite(pAd, g_awIqkAdda[i], pSave->adwAdda[i]))
+                return FALSE;
+        if (!RtwnWrite1(pAd, R92C_TXPAUSE, pSave->bTxPause) ||
+            !RtwnWrite1(pAd, R92C_BCN_CTRL, pSave->abBcnCtrl[0]) ||
+            !RtwnWrite1(pAd, R92C_BCN_CTRL + 1, pSave->abBcnCtrl[1]) ||
+            !RtwnWrite4(pAd, R92C_GPIO_MUXCFG, pSave->dwGpioMuxCfg))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+// Two runs agree when every value is valid and within the tolerance.
+static BOOL RtwnIqkSame(const WORD awTx1[2], const WORD awRx1[2],
+                        const WORD awTx2[2], const WORD awRx2[2])
+{
+    DWORD i;
+
+    for (i = 0; i < 2; i++)
+    {
+        if (awTx1[i] == RTWN_IQK_FAIL || awTx2[i] == RTWN_IQK_FAIL ||
+            awRx1[i] == RTWN_IQK_FAIL || awRx2[i] == RTWN_IQK_FAIL)
+            return FALSE;
+        if (abs((int)awTx1[i] - (int)awTx2[i]) > RTWN_IQK_TOLERANCE ||
+            abs((int)awRx1[i] - (int)awRx2[i]) > RTWN_IQK_TOLERANCE)
+            return FALSE;
+    }
+    return TRUE;
+}
+
+static BOOL RtwnIqkWrite(PRTWN_ADAPTER pAd, const WORD awTx[2], const WORD awRx[2])
+{
+    DWORD dwReg, dwVal, x;
+    long y, lTxC;
+
+    if (awTx[0] == RTWN_IQK_FAIL || awTx[1] == RTWN_IQK_FAIL)
+        return TRUE;
+
+    if (!RtwnBbRead(pAd, R92C_OFDM0_TXIQIMBALANCE(0), &dwReg))
+        return FALSE;
+    dwVal = (dwReg >> 22) & 0x3FF;
+
+    // 10-bit signed results
+    x = awTx[0];
+    if (x & 0x200)
+        x |= 0xFFFFFC00;
+    if (!RtwnSetBits4(pAd, R92C_OFDM0_TXIQIMBALANCE(0), 0x3FF, ((x * dwVal) >> 8) & 0x3FF) ||
+        !RtwnSetBits4(pAd, R92C_OFDM0_ECCATHRESHOLD, 0x80000000, ((x * dwVal) & 0x80) << 24))
+        return FALSE;
+
+    y = awTx[1];
+    if (y & 0x200)
+        y |= 0xFFFFFC00;
+    lTxC = (y * (long)dwVal) >> 8;
+    if (!RtwnSetBits4(pAd, R92C_OFDM0_TXAFE(0), 0xF0000000, ((DWORD)lTxC & 0x3C0) << 22) ||
+        !RtwnSetBits4(pAd, R92C_OFDM0_TXIQIMBALANCE(0), 0x003F0000, ((DWORD)lTxC & 0x3F) << 16) ||
+        !RtwnSetBits4(pAd, R92C_OFDM0_ECCATHRESHOLD, 0x20000000,
+                      ((DWORD)(y * (long)dwVal) & 0x80) << 22))
+        return FALSE;
+
+    if (awRx[0] == RTWN_IQK_FAIL || awRx[1] == RTWN_IQK_FAIL)
+        return TRUE;
+
+    return RtwnSetBits4(pAd, R92C_OFDM0_RXIQIMBALANCE(0), 0x3FF, awRx[0] & 0x3FF) &&
+           RtwnSetBits4(pAd, R92C_OFDM0_RXIQIMBALANCE(0), 0xFC00, (awRx[1] & 0x3F) << 10) &&
+           RtwnSetBits4(pAd, R92C_OFDM0_RXIQEXTANTA, 0xF0000000, ((DWORD)awRx[1] & 0x3C0) << 22);
+}
+
+static BOOL RtwnIqCalib(PRTWN_ADAPTER pAd)
+{
+    RTWN_IQK_SAVE save;
+    WORD aawTx[RTWN_IQK_RUNS][2], aawRx[RTWN_IQK_RUNS][2];
+    DWORD n, dwStart = GetTickCount();
+    BOOL fValid = FALSE;
+
+    memset(&save, 0, sizeof(save));
+    for (n = 0; n < RTWN_IQK_RUNS; n++)
+    {
+        aawTx[n][0] = aawTx[n][1] = aawRx[n][0] = aawRx[n][1] = RTWN_IQK_FAIL;
+        if (!RtwnIqkRun(pAd, n, aawTx[n], aawRx[n], &save))
+            return FALSE;
+        if (n > 0 && RtwnIqkSame(aawTx[n - 1], aawRx[n - 1], aawTx[n], aawRx[n]))
+        {
+            fValid = TRUE;
+            break;
+        }
+    }
+    if (n == RTWN_IQK_RUNS)
+        n--;
+
+    RTWNINIT((TEXT("RTWLANU: IQ calibration %s after %u run(s) in %u ms: TX 0x%03x 0x%03x, RX 0x%03x 0x%03x\r\n"),
+              fValid ? TEXT("stable") : TEXT("NOT stable, not applied"), n + 1,
+              GetTickCount() - dwStart, aawTx[n][0], aawTx[n][1], aawRx[n][0], aawRx[n][1]));
+    return fValid ? RtwnIqkWrite(pAd, aawTx[n], aawRx[n]) : TRUE;
+}
+
+//------------------------------------------------------------------------------
 // Channel (rtwn_set_chan, 20 MHz, RTL8188E). Transmit power is not set yet.
 //------------------------------------------------------------------------------
 BOOL RtwnSetChannel(PRTWN_ADAPTER pAd, UCHAR bChan)
@@ -463,6 +764,7 @@ BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
                                    R92C_SECCFG_TXENC_ENA | R92C_SECCFG_RXENC_ENA |
                                    R92C_SECCFG_TXBCKEY_DEF | R92C_SECCFG_RXBCKEY_DEF));
     RTWN_STEP("HW sequence", RtwnWrite1(pAd, R92C_HWSEQ_CTRL, 0xFF));
+    RTWN_STEP("IQ calibration", RtwnIqCalib(pAd));
     RTWN_STEP("LC calibration", RtwnLcCalib(pAd));
     RTWN_STEP("GPIO", RtwnSetBits1(pAd, R92C_GPIO_MUXCFG, R92C_GPIO_MUXCFG_ENBT, 0));
 
