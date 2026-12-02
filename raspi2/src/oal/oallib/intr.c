@@ -506,9 +506,17 @@ VidCON_WriteDebugByteExtern('~');
 			SysIntr = SYSINTR_UART0;
 //#endif //USE_KITLINTERRUPTS
 
-			// Mask all bits
-			*pUARTIrqMask = 0;
-
+			if (pIntSerBuff)
+			{
+				// Interrupt-driven KITL: mask all bits
+				*pUARTIrqMask = 0;
+			}
+			else
+			{
+				// COM1 driver (pl011ser): mask at the controller until its
+				// IST has serviced the UART; OEMInterruptDone re-enables it.
+				*pIrqDisabIrq2Reg = RASPI_IRQR2_UART0;
+			}
 		}
 		// ------------------------------------
 		// GPIO bank 0: consumer IR receiver edge (cir.c). Not masked; the
@@ -645,7 +653,7 @@ VidCON_WriteDebugByteExtern('#');
 			SysIntr = SYSINTR_VCHIQ;
 		}
 		// ------------------------------------
-		// Check for UART 0 int (KITL)
+		// Check for UART 0 int (interrupt-driven KITL, or the COM1 driver)
 		// ------------------------------------
 		else if (dwBasePend & RASPI_BASE_UART0)
 		{
@@ -653,7 +661,15 @@ VidCON_WriteDebugByteExtern('#');
 			DWORD dwUARTMaskedIrq = *pUARTMaskedIrq;
 
 			SysIntr = SYSINTR_NOP;
-			if (pIntSerBuff)
+			if (pIntSerBuff == 0)
+			{
+				// No KITL serial buffers: UART0 is COM1 (pl011ser). Mask it
+				// at the controller until the driver's IST has serviced the
+				// UART; OEMInterruptDone re-enables it.
+				*pIrqDisabIrq2Reg = RASPI_IRQR2_UART0;
+				SysIntr = SYSINTR_UART0;
+			}
+			else
 			{
 				//
 				// KITL Receive

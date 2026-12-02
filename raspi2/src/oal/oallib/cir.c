@@ -107,11 +107,14 @@ static BOOL CirStart(DWORD dwPin)
 	volatile DWORD *pFsel;
 	BOOL fEnabled;
 
-	// Bank 0 only; 14/15 UART0 (KITL), 16 status LED, 17 UART0 RTS (free
-	// with BSP_UART_NORTS, uart.c)
-	if (dwPin > 31 || (dwPin >= 14 && dwPin <= 16)
+	// Bank 0 only; 16 status LED; 14/15 UART0 TX/RX and 17 UART0 RTS when
+	// UART0 is used (KITL or COM1; 17 is free with BSP_UART_NORTS, uart.c)
+	if (dwPin > 31 || (dwPin == 16)
+#if defined(UART_MODE_KITL) || defined(UART_MODE_COM1)
+		|| (dwPin == 14) || (dwPin == 15)
 #ifndef BSP_UART_NORTS
 		|| (dwPin == 17)
+#endif
 #endif
 		)
 	{

@@ -483,8 +483,9 @@ IF BSP_CIR
    "Dll"="cir.dll"
    "Index"=dword:1
    "Order"=dword:30
-   ; Receiver output GPIO (decimal 18 = header pin 12). Bank 0 only; 14..16
-   ; are refused (UART0, status LED), 17 too unless BSP_UART_NORTS=1 (RTS).
+   ; Receiver output GPIO (decimal 18 = header pin 12). Bank 0 only; 16 (status
+   ; LED) is refused, and while UART0 is KITL or COM1 so are 14/15 and 17
+   ; (RTS; free with BSP_UART_NORTS=1).
    "Pin"=dword:12
    ; Static SysIntr for the GPIO bank 0 interrupt (GPU IRQ 49), wired in the
    ; OAL as SYSINTR_CIR (= 23).
@@ -508,6 +509,35 @@ IF BSP_CIR
    ; press, then follows the remote's frames.
    "RepeatDelayMs"=dword:1F4
 ENDIF BSP_CIR
+
+; COM1 on UART0 (src\drivers\pl011ser): GPIO14 TX, GPIO15 RX, GPIO17 RTS.
+; Optional: catalog item "UART0: serial port COM1" sets BSP_UART_COM1=1; left
+; out if BSP_UART_KITL=1 is set too. See docs\serial.md.
+IF BSP_UART_COM1
+IF BSP_UART_KITL !
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\Serial1]
+   "Prefix"="COM"
+   "Index"=dword:1
+   "Dll"="pl011ser.dll"
+   "Order"=dword:20
+   "DeviceArrayIndex"=dword:0
+   ; Serial port device class
+   "IClass"="{CC5195AC-BA49-48a0-BE17-DF6D1B0173DD}"
+   ; Static SysIntr for UART0 (GPU IRQ 57), wired in the OAL as SYSINTR_UART0
+   ; (= 16); the OAL sends it to this driver when KITL does not own the UART.
+   "SysIntr"=dword:10
+   ; IST priority (100). The receive FIFO holds 16 bytes and interrupts at 8:
+   ; at 115200 that leaves the IST about 0.7 ms.
+   "Priority256"=dword:64
+   ; 1 = GPIO17 is RTS0 (RTS_CONTROL_* in the DCB work), 0 = no RTS line.
+IF BSP_UART_NORTS
+   "RtsPin"=dword:0
+ENDIF BSP_UART_NORTS
+IF BSP_UART_NORTS !
+   "RtsPin"=dword:1
+ENDIF BSP_UART_NORTS !
+ENDIF BSP_UART_KITL !
+ENDIF BSP_UART_COM1
 
 ; USB Ethernet - SMSC LAN9512/LAN9514 (src\drivers\smsc95xx), the on-board
 ; Ethernet of the Pi 1 Model B/B+. USBD loads it for the Ethernet function,

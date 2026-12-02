@@ -35,6 +35,18 @@ CDEFINES=$(CDEFINES) -DSERIAL_KITL=1
 CDEFINES=$(CDEFINES) -DVIDEO_DEBUG_OUT=1
 !ENDIF
 
+# What UART0 is for (choose-one catalog items, see uart.c): KITL and the
+# serial debug log (BSP_UART_KITL), or the COM1 driver pl011ser
+# (BSP_UART_COM1). Neither: UART0 and its pins are left alone. KITL wins if
+# both are set.
+!IF "$(BSP_UART_KITL)" == "1"
+CDEFINES=$(CDEFINES) -DUART_MODE_KITL
+!ELSE
+!IF "$(BSP_UART_COM1)" == "1"
+CDEFINES=$(CDEFINES) -DUART_MODE_COM1
+!ENDIF
+!ENDIF
+
 # UART0 without RTS on GPIO17 (catalog item BSP_UART_NORTS, see uart.c)
 !IF "$(BSP_UART_NORTS)" == "1"
 CDEFINES=$(CDEFINES) -DBSP_UART_NORTS

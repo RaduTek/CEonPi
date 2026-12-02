@@ -45,7 +45,7 @@ These are hardware features that are functional
 
 | Feature | Driver State | Comments |
 |-|-|-|
-| UART | Basic | Used for KITL debugger connection with Visual Studio |
+| [UART](docs/serial.md) | Basic | KITL debugger connection with Visual Studio or serial debug log (no `init_uart_clock` needed, RTS optional); COM1 serial port driver for applications |
 | [System information](docs/raspinfo.md) | Untested | `raspinfo.exe` tabbed dialog and Control Panel icon: board model, firmware, memory split, uptime |
 | [Audio](docs/vcaudio.md) | Complete | Support HDMI and analog audio through the VideoCore firmware, as well as [audio through PWM directly](docs/audio.md) |
 | Display | Accelerated (CPU/DMA/GPU) | HDMI or composite TV output at the native display resolution (from the firmware, or set in `config.txt`), 16 bpp. Faster software drawing (cached framebuffer, optimized blits), DMA fills, VideoCore hardware cursor, direct framebuffer access for video players. DirectDraw with a hardware video overlay[^3]: YV12 video scaled and colour-converted by the VideoCore. See [catalog items](docs/catalog_items.md) |
@@ -74,7 +74,7 @@ Things I plan on getting working, in order of priority
 
 | Feature | Comments |
 |-|-|
-| GPIO, I2C, SPI, UART | Let CE apps control pins and peripherals (need to see if there's a standard CE API for this) |
+| GPIO, I2C, SPI | Let CE apps control pins and peripherals (need to see if there's a standard CE API for this) |
 | SD Host DMA | Current SD driver is PIO only; add external BCM DMA engine support (DREQ-paced) for faster transfers |
 | USB Function | Useful only on the Pi Zero, let the Pi be connected as a USB device to a computer<br>(for ActiveSync or Mass Storage) |
 | USB Isochronous mode | Needed for USB audio and video class devices<br>CE only includes a USB audio driver |

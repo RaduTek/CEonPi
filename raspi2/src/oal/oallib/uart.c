@@ -1,5 +1,12 @@
 //
-// CEonPi BSP: UART0 (PL011) setup for KITL and the serial debug log.
+// CEonPi BSP: UART0 (PL011) setup.
+//
+// What UART0 is for is chosen at build time (catalog items, oallib\sources):
+//   UART_MODE_KITL  KITL and the serial debug log: pins and UART programmed
+//                   here for 115200 8N1.
+//   UART_MODE_COM1  COM1 (driver pl011ser.dll): pins muxed here, UART left
+//                   disabled for the driver to program.
+//   neither         UART0 and GPIO14/15/17 are not touched.
 //
 // The PL011 runs off the VideoCore's UART clock: 48 MHz by default on current
 // firmware, or whatever config.txt sets with init_uart_clock. The divisors are
@@ -60,15 +67,21 @@ static void OALUartComputeDivisors(DWORD dwClock, DWORD dwBaud, DWORD *pdwIbrd, 
 }
 
 //------------------------------------------------------------------------------
-// OALUartInit - Muxes the pins and programs UART0 for 115200 8N1 with FIFOs.
-// Returns the clock and divisors so the caller can log them once the debug
-// output is set up.
+// OALUartInit - Sets up UART0 for the mode the image was built for (see the
+// top of this file). In KITL mode: pins, then 115200 8N1 with FIFOs. In COM1
+// mode: pins only, UART left disabled. Returns the UART clock (and the KITL
+// divisors) so the caller can log them once the debug output is set up; all
+// zero when UART0 is not used.
 //
+#if defined(UART_MODE_KITL) || defined(UART_MODE_COM1)
+
 void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
 {
 	volatile DWORD *pUart;
-	DWORD dwClock, dwIbrd, dwFbrd, dwCr;
-	DWORD dwTimeout;
+	DWORD dwClock, dwTimeout;
+#ifdef UART_MODE_KITL
+	DWORD dwIbrd, dwFbrd, dwCr;
+#endif
 
 	*pdwClock = 0;
 	*pdwIbrd = 0;
@@ -82,7 +95,7 @@ void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
 	dwClock = GetBootClockRate(TRUE, UART_CLOCK_ID);
 	if (dwClock == 0)
 		dwClock = UART_DEFAULT_CLOCK;
-	OALUartComputeDivisors(dwClock, UART_KITL_BAUD, &dwIbrd, &dwFbrd);
+	*pdwClock = dwClock;
 
 	// Disable the UART and let the character in progress finish (the
 	// firmware may have left it enabled), then flush the FIFOs (FEN = 0).
@@ -102,6 +115,9 @@ void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
 	OALUartSetPinFunction(17, GPFSEL_ALT3);
 #endif
 
+#ifdef UART_MODE_KITL
+	OALUartComputeDivisors(dwClock, UART_KITL_BAUD, &dwIbrd, &dwFbrd);
+
 	// The divisors take effect with the LCRH write that follows them.
 	pUart[UART0_OFF_IBRD / 4] = dwIbrd;
 	pUart[UART0_OFF_BBRD / 4] = dwFbrd;
@@ -114,7 +130,19 @@ void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
 #endif
 	pUart[UART0_OFF_CR / 4] = dwCr;
 
-	*pdwClock = dwClock;
 	*pdwIbrd = dwIbrd;
 	*pdwFbrd = dwFbrd;
+#endif // UART_MODE_KITL
+	// COM1 mode: the driver (pl011ser) programs the UART when COM1 is opened.
 }
+
+#else // UART0 not used by this image
+
+void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
+{
+	*pdwClock = 0;
+	*pdwIbrd = 0;
+	*pdwFbrd = 0;
+}
+
+#endif
