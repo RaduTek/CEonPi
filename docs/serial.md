@@ -20,7 +20,7 @@ Two choose-one catalog items under **Device Drivers\Serial**:
   output" item).
 - If both variables are set, KITL wins (OAL, `platform.bib`/`platform.reg`).
 - All of these are built into the OAL and KITL: rebuild the BSP, not just the image, after a change.
-- **RTS is opt-in:** **UART0 mode: RTS on GPIO17** (`BSP_UART_RTS`, also under Device Drivers\Serial, independent of the choice)
+- **RTS is opt-in:** **GPIO17 mode: use as RTS for UART0** (`BSP_UART_RTS`, Device Drivers\GPIO)
   makes GPIO17 RTS0 in both modes. Without it GPIO17 is left as the firmware set it. The serial
   debug log needs no RTS (transmit only). Serial KITL works without it, but its polled receive
   overruns the 16-byte FIFO now and then (`UART_readData Error! 86B`: `DR_OE` plus the data byte;
@@ -33,7 +33,7 @@ Two choose-one catalog items under **Device Drivers\Serial**:
 
 - Any baud rate up to clock / 16 (3 Mbit/s with the default 48 MHz clock); 5-8 data bits; none,
   odd, even, mark or space parity; 1 or 2 stop bits (no 1.5); break (send and receive).
-- Flow control: RTS on GPIO17, with the "UART0 mode: RTS on GPIO17" item. `RTS_CONTROL_HANDSHAKE` uses the PL011's hardware RTS (drops when
+- Flow control: RTS on GPIO17, with the "GPIO17 mode: use as RTS for UART0" item. `RTS_CONTROL_HANDSHAKE` uses the PL011's hardware RTS (drops when
   the receive FIFO fills) and also drops it while the MDD's buffer is nearly full;
   `RTS_CONTROL_ENABLE`/`DISABLE`/`TOGGLE` and `EscapeCommFunction(SETRTS/CLRRTS)` drive it by hand.
   **No CTS, DTR, DSR or DCD**: CTS0 would be GPIO16, which is the status LED on this BSP.
