@@ -45,16 +45,15 @@ These are hardware features that are functional
 
 | Feature | Driver State | Comments |
 |-|-|-|
-| [UART](docs/serial.md) | Basic | KITL debugger connection with Visual Studio or serial debug log (no `init_uart_clock` needed, RTS optional); COM1 serial port driver for applications |
-| [System information](docs/raspinfo.md) | Untested | `raspinfo.exe` tabbed dialog and Control Panel icon: board model, firmware, memory split, uptime |
+| [UART](docs/serial.md) | Complete | Serial port as COM1 or KITL + boot log |
 | [Audio](docs/vcaudio.md) | Complete | Support HDMI and analog audio through the VideoCore firmware, as well as [audio through PWM directly](docs/audio.md) |
-| Display | Accelerated (CPU/DMA/GPU) | HDMI or composite TV output at the native display resolution (from the firmware, or set in `config.txt`), 16 bpp. Faster software drawing (cached framebuffer, optimized blits), DMA fills, VideoCore hardware cursor, direct framebuffer access for video players. DirectDraw with a hardware video overlay[^3]: YV12 video scaled and colour-converted by the VideoCore. See [catalog items](docs/catalog_items.md) |
+| [Display](docs/display.md) | Accelerated (CPU/DMA/GPU) | HDMI or composite TV output at the native display resolution.<br>Optimized drawing, hardware cursor, DirectDraw with a hardware video overlay[^3] |
 | [Hardware video decode](docs/hwdecode.md) | Working | VideoCore H.264, MPEG-4 Part 2, H.263, MPEG-2 and VC-1 (WVC1) decoding through VCHIQ/MMAL, shown zero copy on the HVS overlay[^4] |
 | [DirectShow](docs/dshow.md) | Working | VideoCore video decoder, zero-copy overlay renderer and AAC/DVD LPCM decoder filters, with the Media Player (`ceplayer.exe`) playing MP4, AVI, MPG and VOB files |
 | [USB Host](docs/usb.md) | Almost complete | Supports all speeds (low[^1], full, high), USB hubs, input devices and mass storage  |
 | [SD Host](docs/sdhost.md) | Basic | Mounts FAT/exFAT partitions from the SD card, read and write. PIO only[^2] |
 | [USB Ethernet](docs/ethernet.md) | Working | SMSC LAN9512 on the Pi 1 Model B: DHCP, IPv4/IPv6, firmware MAC address. ~5.6 MB/s receive, ~3.8 MB/s send (Release build) |
-| [Consumer IR receiver](docs/cir.md) | Working | IR receiver module on a GPIO (GPIO18 by default). Decodes RC6 (incl. Windows Media Center remotes) and NEC; MCE remote buttons work as keys (navigation, volume, media). Tested on Pi 1 Model B and Pi Zero |
+| [Consumer IR receiver](docs/cir.md) | Working | IR receiver module on a GPIO (GPIO18 by default). Decodes RC6 (incl. Windows Media Center remotes) and NEC; MCE remote buttons work as keys (navigation, volume, media) |
 | Power | Basic | CPU idles with WFI. Restart through the SoC watchdog; Start > Suspend shuts down (firmware halt, power cycle to restart). Optional apps: CPU idle monitor, Shut Down dialog |
 | Real-Time Clock | Software | The Pi has no battery-backed RTC. The clock runs from the 1 MHz system timer and starts at the image build date on each boot; time set in Date/Time lasts until reboot |
 
