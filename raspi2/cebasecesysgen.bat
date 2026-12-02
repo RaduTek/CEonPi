@@ -21,6 +21,10 @@ if "%BSP_USBHOST%"=="1" set SYSGEN_USB_HID_CLIENTS=1
 if "%BSP_ETHERNET%"=="1" set SYSGEN_USB=1
 if "%BSP_ETHERNET%"=="1" set SYSGEN_ETHERNET=1
 
+@REM "USB Wi-Fi (Realtek RTL8188EU/RTL8188FTV)": USB Host Support. Native Wi-Fi
+@REM (SYSGEN_ETH_80211_NWIFI) is added here once the driver is a miniport (W4).
+if "%BSP_WIFI%"=="1" set SYSGEN_USB=1
+
 @REM "SD card host controller (Arasan eMMC)", "SD card as root file system" and
 @REM "Load optional modules from the SD card": SD Bus Driver, SD Memory, SD
 @REM Standard Host Controller (sdhcbcm links its SDHCBase.lib), FAT File System,

@@ -583,6 +583,26 @@ ENDIF BSP_USBHOST
 ENDIF BSP_NOUSB !
 ; @CESYSGEN ENDIF CE_MODULES_USBD
 
+; USB Wi-Fi - Realtek RTL8188EU / RTL8188FTV (src\drivers\rtwlanu). USBD loads it
+; for VID 0x0BDA (3034) / PID 0x8179 (33145, RTL8188EU) and PID 0xF179
+; (61817, RTL8188FTV). Optional: set BSP_WIFI=1 (catalog item "USB Wi-Fi
+; (Realtek RTL8188EU/RTL8188FTV)"), needs BSP_USBHOST=1. BSP_NOUSB=1 leaves
+; it out.
+; @CESYSGEN IF CE_MODULES_USBD
+IF BSP_NOUSB !
+IF BSP_USBHOST
+IF BSP_WIFI
+[HKEY_LOCAL_MACHINE\Drivers\USB\LoadClients\3034_33145\Default\Default\RTWLANU]
+   "DLL"="rtwlanu.dll"
+[HKEY_LOCAL_MACHINE\Drivers\USB\LoadClients\3034_61817\Default\Default\RTWLANU]
+   "DLL"="rtwlanu.dll"
+[HKEY_LOCAL_MACHINE\Drivers\USB\ClientDrivers\RTWLANU]
+   "DLL"="rtwlanu.dll"
+ENDIF BSP_WIFI
+ENDIF BSP_USBHOST
+ENDIF BSP_NOUSB !
+; @CESYSGEN ENDIF CE_MODULES_USBD
+
 ; DirectShow probe sink filter (src\dshow\dsprobeflt, test only, BSP_DSPROBE=1):
 ; merit 0xF0000000 for every video and audio type, so intelligent connect puts
 ; it straight behind the demultiplexer and it logs what it is given. Nothing

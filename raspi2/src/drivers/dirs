@@ -29,6 +29,7 @@ DIRS= \
     dwchci \
     sdhcbcm \
     smsc95xx \
+    rtwlanu \
     pwmaudio \
     vchiq \
     vcaudio \

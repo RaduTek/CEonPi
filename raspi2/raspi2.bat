@@ -37,7 +37,9 @@ rem (see "Catalog items" in README.md):
 rem BSP_USBHOST=1  USB host controller driver (src\drivers\dwchci).
 rem BSP_ETHERNET=1 SMSC LAN95xx USB Ethernet (src\drivers\smsc95xx), needs
 rem                BSP_USBHOST=1.
-rem BSP_SDHOST=1   SD card host controller driver (src\drivers\sdhcbcm).
+rem BSP_WIFI=1     Realtek RTL8188EU/RTL8188FTV USB Wi-Fi (src\drivers\rtwlanu),
+rem                needs BSP_USBHOST=1.
+rem BSP_SDHOST=1  SD card host controller driver (src\drivers\sdhcbcm).
 rem BSP_NOUSB=1 (a standard variable, also read by common.bib/common.reg)
 rem leaves out the whole USB stack, the BSP drivers included.
 rem

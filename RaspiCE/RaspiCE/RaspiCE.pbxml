@@ -42,6 +42,7 @@
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_rdp_audio" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_pword" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dotnetv35" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_eth_80211_nwifi" />
   </FeatureCollection>
   <ConfigurationCollection Name="Configurations" EnforceUniqueItems="False">
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Debug" FriendlyName="raspi2 ARMV6 Debug">
@@ -65,6 +66,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -98,6 +100,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -133,6 +136,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">

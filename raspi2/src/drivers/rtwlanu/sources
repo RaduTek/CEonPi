@@ -1,0 +1,18 @@
+# Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver (src\drivers\rtwlanu, rtwlanu.dll).
+#
+# USB client driver for 0bda:8179 (RTL8188EU) and 0bda:f179 (RTL8188FTV).
+# Identifies the chip and reads the eFuse (MAC address); on the RTL8188EU
+# powers it on and starts the firmware (\Windows\rtl8188eufw.bin). No network
+# adapter yet. Needs SYSGEN_USB (USBD).
+
+TARGETNAME=rtwlanu
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllEntryCRTStartup
+
+SOURCES= \
+    rtwlanuusb.c \
+    rtwlanuchip.c \
+    rtwlanufw.c
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib

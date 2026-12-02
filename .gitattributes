@@ -34,3 +34,5 @@ Thumbs.db    binary
 raspi2/files/sdboot/*.bin  binary
 raspi2/files/sdboot/*.elf  binary
 raspi2/files/sdboot/*.dat  binary
+# Realtek Wi-Fi firmware (see raspi2/files/LICENCE.rtlwifi_firmware.txt)
+raspi2/files/rtl*fw.bin    binary

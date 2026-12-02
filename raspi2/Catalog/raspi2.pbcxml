@@ -24,6 +24,7 @@
     <BspItemId>Item:CEonPi:VolTray:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UsbHost:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Ethernet:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:rtwlanu:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdHost:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VidDebug:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vc4Disp:raspi2</BspItemId>
@@ -364,10 +365,21 @@
     <Description>USB Ethernet driver (smsc95xx.dll, USB client and NDIS miniport) for the SMSC LAN9512/LAN9514 built into the Pi 1 Model B/B+ (0424:ec00), with the MAC address from the firmware and DHCP. The Pi Zero has no Ethernet. Requires &quot;USB host controller (DWC OTG)&quot;. Sysgen adds the USB Host Support and Wired Local Area Network (NDIS, TCP/IP) components. Sets BSP_ETHERNET=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_ETHERNET</Variable>
-    <Location>Device Drivers\Ethernet</Location>
+    <Location>Device Drivers\Network</Location>
     <SourceCode>
       <Title>USB ETHERNET DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\SMSC95XX</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:rtwlanu:raspi2">
+    <Title>USB Wi-Fi (Realtek RTL8188EU/RTL8188FTV)</Title>
+    <Description>USB Wi-Fi driver (rtwlanu.dll) for Realtek RTL8188EU (0bda:8179) and RTL8188FTV (0bda:f179) adapters. In development: identifies the chip, reads its MAC address and (RTL8188EU) starts its firmware (rtl8188eufw.bin, Realtek licence); no network adapter yet. Requires &quot;USB host controller (DWC OTG)&quot;. Sysgen adds the USB Host Support component. Sets BSP_WIFI=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_WIFI</Variable>
+    <Location>Device Drivers\Network</Location>
+    <SourceCode>
+      <Title>USB WI-FI DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\RTWLANU</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:SdHost:raspi2">

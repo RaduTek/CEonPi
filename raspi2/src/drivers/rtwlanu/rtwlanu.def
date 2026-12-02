@@ -1,0 +1,9 @@
+;
+; Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver.
+; USBD client entry points.
+;
+LIBRARY         RTWLANU
+
+EXPORTS         USBDeviceAttach
+                USBInstallDriver
+                USBUnInstallDriver

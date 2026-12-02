@@ -47,8 +47,9 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
         - DirectDraw, with a hardware video overlay: YV12 video on a VideoCore display plane, scaled and colour-converted by the GPU, with a destination colour key for cutouts in windows and external buffers for zero-copy VideoCore decoded frames; strongly downscaled video is decimated vertically (always on; `Overlay` only switches off the interface the overlay test app uses). See [display.md](display.md) and [overlay.md](overlay.md)
         - a UI plane above the video overlay, for ARGB on-screen displays (see the OSD test app)
     - **Display: basic framebuffer (raspiBasic_ddi)** (`BSP_RASPIDISPLAY`) - the original driver (Microsoft flat sample), kept as a known-good fallback
-- **Device Drivers\Ethernet**
+- **Device Drivers\Network**
     - **USB Ethernet (SMSC LAN95xx)** (`BSP_ETHERNET`) - driver for the Ethernet chip built into the Pi 1 Model B/B+ (the Pi Zero has none), see [docs/ethernet.md](docs/ethernet.md) <br> Selects USB Host Support and Wired Local Area Network (NDIS, TCP/IP). Needs the "USB host controller" item
+    - **USB Wi-Fi (Realtek RTL8188EU/RTL8188FTV)** (`BSP_WIFI`) - `rtwlanu.dll`, in development: identifies the adapter, reads its MAC address and (RTL8188EU) starts its firmware, no network adapter yet, see [wifi.md](wifi.md) <br> Selects USB Host Support. Needs the "USB host controller" item
 - **Device Drivers\VideoCore**
     - **VideoCore VCHIQ interface** (`BSP_VCHIQ`) - `vchiq.dll`: the message queue interface to the VideoCore firmware, the transport for hardware video decode (MMAL), with a user-mode interface for applications and filters. MPEG-2 and VC-1 decoding need a firmware licence. See [hwdecode.md](hwdecode.md)
 - **Device Drivers\SD**
