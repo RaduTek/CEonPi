@@ -122,8 +122,8 @@ extern "C" {
 // tags back to back, each [tag id][value buffer size in bytes][0][values...],
 // without the message header or end tag. Output (may be the same buffer, at
 // least as large): the same tags as the VideoCore answered them. Only frame
-// buffer (0x0004xxxx), cursor (0x00008010, 0x00008011) and "get DMA channels"
-// (0x00060001) tags are accepted,
+// buffer (0x0004xxxx), cursor (0x00008010, 0x00008011), "get DMA channels"
+// (0x00060001) and "get clock rate" (0x00030002) tags are accepted,
 // at most RASPI_MAILBOX_MAX_TAG_BYTES. The IOCTL fails if the message as a
 // whole is rejected; the caller checks each tag's response bit (0x80000000 in
 // the third word) and values. Handler: OALIoCtlHalMailboxProperty in ioctl.c.
@@ -201,7 +201,8 @@ typedef struct {
 // bank 0 interrupt, GPU IRQ 49, raised as SYSINTR_CIR) and keeps the edges in
 // a ring; the driver sets the pin up and reads the edges with this IOCTL.
 // Input: RASPI_CIR_REQ.
-//  START: dwPin (GPIO 0..31, not 14..17: UART0/KITL and the status LED)
+//  START: dwPin (GPIO 0..31, not 16, the status LED; not 14/15
+//         when UART0 is KITL or COM1, nor 17 (RTS) then with BSP_UART_RTS)
 //         becomes an input with pull-up, edge detection on both edges; the
 //         ring and the overrun count are cleared.
 //  STOP:  edge detection off.

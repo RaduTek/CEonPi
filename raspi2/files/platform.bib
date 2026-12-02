@@ -170,6 +170,15 @@ IF BSP_CIR
     cir.dll            $(_FLATRELEASEDIR)\cir.dll                      NK     SHK
 ENDIF BSP_CIR
 
+; COM1 on UART0 (src\drivers\pl011ser). Optional: set BSP_UART_COM1=1 (catalog
+; item "UART0: serial port COM1"); left out if BSP_UART_KITL=1 is set too
+; (UART0 then stays KITL / debug log, as in the OAL).
+IF BSP_UART_COM1
+IF BSP_UART_KITL !
+    pl011ser.dll       $(_FLATRELEASEDIR)\pl011ser.dll                 NK     SHK
+ENDIF BSP_UART_KITL !
+ENDIF BSP_UART_COM1
+
 ; @CESYSGEN ENDIF CE_MODULES_DEVICE
 
 ; CPU idle monitor demo (src\apps\idlemon): shows CPU load, idle % and
@@ -230,6 +239,12 @@ ENDIF BSP_VDECTEST
 IF BSP_IRTEST
     irtest.exe         $(_FLATRELEASEDIR)\irtest.exe                   NK
 ENDIF BSP_IRTEST
+
+; Serial port test (src\apps\sertest): echo and loopback test for COM ports.
+; Optional: set BSP_SERTEST=1 (catalog item "Serial port test (sertest.exe)").
+IF BSP_SERTEST
+    sertest.exe        $(_FLATRELEASEDIR)\sertest.exe                  NK
+ENDIF BSP_SERTEST
 
 ; Media Player (src\apps\ceplayer, CE 6 CEPlayer sample ported for WEC7).
 ; Optional: set BSP_CEPLAYER=1 (catalog item "Media Player (ceplayer.exe)").

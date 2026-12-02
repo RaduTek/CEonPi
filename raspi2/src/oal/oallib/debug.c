@@ -24,6 +24,7 @@
 //#define VIDEO_DEBUG_OUT  
 
 void OEMWriteDebugByte_Serial(BYTE ch);
+void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd);
 
 OEMWRITEDEBUGBYTPROC *pWriteCharFunc = 0;
 
@@ -41,6 +42,7 @@ PBYTE g_p2835Regs;
 //
 volatile PDWORD pUARTFlags = 0;
 volatile PDWORD pUARTData = 0;
+volatile PDWORD pUARTCtrl = 0;
 
 volatile PDWORD pGPIOSetReg0 = 0;
 volatile PDWORD pGPIOClrReg0 = 0;
@@ -62,6 +64,7 @@ volatile PDWORD pGPIOClrReg0 = 0;
 void OEMInitDebugSerial(void)
 {
 	DWORD dwSurf;
+	DWORD dwUartClock, dwUartIbrd, dwUartFbrd;
 #ifndef VIDEO_DEBUG_OUT
 	int nWidth, nHeight;
 #endif
@@ -72,9 +75,14 @@ void OEMInitDebugSerial(void)
 	if (g_p2835Regs == 0)
 		return;
 
+	// UART0 for KITL / the serial log, divisors from the firmware's UART
+	// clock (uart.c). Logged below, once the debug output is set up.
+	OALUartInit(&dwUartClock, &dwUartIbrd, &dwUartFbrd);
+
 	// Save ptrs to the regs we need
 	pUARTFlags = (PDWORD) (g_p2835Regs + UART0_BASEOFF + UART0_OFF_FR);
 	pUARTData = (PDWORD)  (g_p2835Regs + UART0_BASEOFF + UART0_OFF_DR);
+	pUARTCtrl = (PDWORD)  (g_p2835Regs + UART0_BASEOFF + UART0_OFF_CR);
 
 	// These are used to toggle the LED on GPIO 16
 	pGPIOSetReg0 = (PDWORD) (g_p2835Regs + GPIO_BASEOFF + GPSET0_OFFSET);
@@ -116,6 +124,14 @@ void OEMInitDebugSerial(void)
 
 #endif //VIDEO_DEBUG_OUT
 
+#if defined(UART_MODE_KITL)
+	Debug (L"UART0: KITL/debug log, clock %d Hz, IBRD %d FBRD %d\r\n", dwUartClock, dwUartIbrd, dwUartFbrd);
+#elif defined(UART_MODE_COM1)
+	Debug (L"UART0: COM1, clock %d Hz\r\n", dwUartClock);
+#else
+	Debug (L"UART0: not used\r\n");
+#endif
+
 	return;
 }
 // ---------------------------------------------------------------------------
@@ -130,14 +146,30 @@ void OEMWriteDebugByte_Serial(BYTE bChar)
 		return;
 
 // We don't want any debug serial output on the UART if the build is
-// using the same UART for KITL support.
-#ifdef SERIAL_KITL
+// using the same UART for KITL support, or if UART0 is not the debug port
+// (COM1 or unused, see uart.c).
+#if defined(SERIAL_KITL) || !defined(UART_MODE_KITL)
 	return;
 #endif
 
-	// Wait for the transmit Fifo to have room.
-	while ((*pUARTFlags & FR_TXFF) != 0)
-		;
+	// Only while the UART transmits: never wait for a FIFO that cannot drain
+	// (UART disabled, e.g. taken over by a COM driver), or every later debug
+	// message would hang its thread.
+	if ((*pUARTCtrl & (CR_UARTEN | CR_TXE)) != (CR_UARTEN | CR_TXE))
+		return;
+
+	// Wait for the transmit Fifo to have room (bounded: some milliseconds of
+	// polling, far more than one character takes at 115200).
+	{
+		DWORD dwSpin;
+		for (dwSpin = 0; dwSpin < 100000; dwSpin++)
+		{
+			if ((*pUARTFlags & FR_TXFF) == 0)
+				break;
+		}
+		if ((*pUARTFlags & FR_TXFF) != 0)
+			return;
+	}
 	// Write the data
 	*pUARTData = bChar;
 
@@ -190,7 +222,7 @@ int OEMReadDebugByteSerial(void)
 {
 	int ch = OEM_DEBUG_READ_NODATA;
 	
-#ifdef SERIAL_KITL
+#if defined(SERIAL_KITL) || !defined(UART_MODE_KITL)
 	return OEM_DEBUG_READ_NODATA;
 #endif
 

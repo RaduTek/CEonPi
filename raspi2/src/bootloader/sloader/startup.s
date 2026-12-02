@@ -97,17 +97,19 @@ ResetHandler
 
 ;
 ; Setup UART0 for diagnostic messages
-; Baud rate at 115.2 == integer divisor 1, fractional divisor 40
+; Baud rate at 115.2 == integer divisor 26, fractional divisor 3, for the
+; firmware's default 48 MHz UART clock (no init_uart_clock in config.txt).
+; Untested: this bootloader is not used with IMGFLASH=1.
 ;
 
 ; Set integer divisor
-	ldr		r0, =UART0_PA_IBRD		; UART0 Integer Baud rate divisor 
-	ldr		r1, =0x01				; Integer divisor = 1
+	ldr		r0, =UART0_PA_IBRD		; UART0 Integer Baud rate divisor
+	ldr		r1, =26					; Integer divisor = 26
 	str		r1,[r0]					; Set Reg
 
 ; Set fractional divisor
 	ldr		r0, =UART0_PA_BBRD		; UART0 Fractional Baud rate divisor
-	ldr		r1, =40					; Fractional divisor = 40
+	ldr		r1, =3					; Fractional divisor = 3
 	str		r1,[r0]					; Set Reg
 
 ; Set line control register (No parity 8bits 1 stop bit)

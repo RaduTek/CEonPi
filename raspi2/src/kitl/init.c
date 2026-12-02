@@ -88,8 +88,19 @@ BOOL OEMKitlStartup()
 	//KITLSetDebug (DEFAULT_SETTINGS | ZONE_FRAMEDUMP | ZONE_INTR);
 	//KITLSetDebug (DEFAULT_SETTINGS);
 
+#ifndef UART_MODE_KITL
+	// The only KITL transport is serial over UART0, and the OS design did
+	// not give UART0 to KITL (catalog item "UART0: KITL and serial debug
+	// log", BSP_UART_KITL): start no transport. The kernel boots on without
+	// KITL.
+	UNREFERENCED_PARAMETER(mode);
+	KITLOutputDebugString ("KITL: no transport (UART0 is not selected for KITL), KITL not started\r\n");
+	rc = FALSE;
+	return rc;
+#else
 	rc = KitlInit(mode);
 	return rc;
+#endif
 }
 
 // ---------------------------------------------------------------------------

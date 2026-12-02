@@ -64,6 +64,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -96,6 +97,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -130,6 +132,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">

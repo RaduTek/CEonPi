@@ -1,0 +1,24 @@
+# COM1 driver for UART0, the BCM2835's ARM PL011 (src\drivers\pl011ser,
+# pl011ser.dll). Our PDD (pl011ser.cpp) under Microsoft's prebuilt serial
+# MDD (com_mdd2.lib) and CSerialPDD helper (serpddcm.lib). The image only gets
+# it with BSP_UART_COM1=1 (catalog item "UART0: serial port COM1").
+
+TARGETNAME=pl011ser
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllEntryCRTStartup
+
+CDEFINES=$(CDEFINES) -DUSE_NEW_SERIAL_MODEL
+
+# Prebuilt public libs, whole-archive linked so the MDD's COM_* entry points
+# and DllEntry are pulled in for the .def to export (same reason as
+# sdhcbcm's SDHCBase.lib and pwmaudio's wavemdd.lib).
+SOURCELIBS= \
+    $(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\com_mdd2.lib \
+    $(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\serpddcm.lib \
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \
+
+SOURCES= \
+    pl011ser.cpp

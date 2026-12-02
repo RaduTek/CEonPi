@@ -13,8 +13,9 @@ map) verified. NEC remotes have no key map.
 - Catalog items: "Consumer IR receiver (GPIO)" (`BSP_CIR`, `cir.dll`, `Device Drivers\Input`)
   and "IR receiver test (irtest.exe)" (`BSP_IRTEST`). The OAL part is always built in.
 - Registry `HKLM\Drivers\BuiltIn\CIR` (`platform.reg`):
-  - `Pin`: GPIO of the receiver output, bank 0 only (0..31). 14..17 are refused: UART0 TX/RX
-    and RTS (GPIO17, KITL hardware flow control) and the status LED (GPIO16).
+  - `Pin`: GPIO of the receiver output, bank 0 only (0..31). The status LED (GPIO16) is
+    refused, UART0 TX/RX (GPIO14/15) while UART0 is KITL or COM1, and GPIO17 too if the image
+    has "GPIO17 mode: use as RTS for UART0" (`BSP_UART_RTS`). See `docs\serial.md`.
   - `SysIntr`: `SYSINTR_CIR` (23).
   - `FrameGapMs`: a space at least this long ends a frame (default 10; the longest space inside
     an NEC or RC6 frame is 4.5 ms).

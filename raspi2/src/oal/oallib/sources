@@ -35,6 +35,23 @@ CDEFINES=$(CDEFINES) -DSERIAL_KITL=1
 CDEFINES=$(CDEFINES) -DVIDEO_DEBUG_OUT=1
 !ENDIF
 
+# What UART0 is for (choose-one catalog items, see uart.c): KITL and the
+# serial debug log (BSP_UART_KITL), or the COM1 driver pl011ser
+# (BSP_UART_COM1). Neither: UART0 and its pins are left alone. KITL wins if
+# both are set.
+!IF "$(BSP_UART_KITL)" == "1"
+CDEFINES=$(CDEFINES) -DUART_MODE_KITL
+!ELSE
+!IF "$(BSP_UART_COM1)" == "1"
+CDEFINES=$(CDEFINES) -DUART_MODE_COM1
+!ENDIF
+!ENDIF
+
+# UART0 RTS on GPIO17 (catalog item BSP_UART_RTS, see uart.c)
+!IF "$(BSP_UART_RTS)" == "1"
+CDEFINES=$(CDEFINES) -DBSP_UART_RTS
+!ENDIF
+
 # 32 bpp desktop (catalog item BSP_VID32, see image_cfg.h VID_BITSPP)
 !IF "$(BSP_VID32)" == "1"
 CDEFINES=$(CDEFINES) -DBSP_VID32
@@ -60,6 +77,7 @@ SOURCES= \
     vector.c \
     ddi.c \
     cir.c \
+    uart.c \
 
 
 ARM_SOURCES =    \

@@ -1,0 +1,17 @@
+# Serial port test app (src\apps\sertest, sertest.exe).
+#
+# Console app: echo and loopback tests for a COM port (COM1 = UART0 with the
+# pl011ser driver). Included in the image only when BSP_SERTEST=1 (catalog
+# item "Serial port test (sertest.exe)"), which also adds the console window
+# (cebasecesysgen.bat).
+
+TARGETNAME=sertest
+TARGETTYPE=PROGRAM
+EXEENTRY=mainWCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    sertest.cpp

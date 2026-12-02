@@ -97,13 +97,21 @@ controller so keyboards, mice and USB Ethernet work.
 - SD card root (FAT32): `bootcode.bin`, `start.elf`, `fixup.dat`, `kernel.img`, `config.txt`
   (all generated into `<release dir>\sdcard` by the build; `config.txt` source is
   `files/sdboot/config.txt`).
-- `config.txt` needs:
-  - `hdmi_force_hotplug=1` (display).
-  - `init_uart_clock=3000000`. The BSP hard-codes the UART divisors (integer 1, fractional 40,
-    in three `startup.s` files) for a 3 MHz UART clock. Current firmware defaults to 48 MHz. For
-    that clock the divisors would be 26 and 3.
+- `config.txt` needs `hdmi_force_hotplug=1` (display). No `init_uart_clock`: `OALUartInit`
+  (`src\oal\oallib\uart.c`, called from `OEMInitDebugSerial`) asks the firmware for the UART clock
+  (property tag `0x00030002`, clock id 2, via `GetBootClockRate` in `video.cpp`; fallback 48 MHz)
+  and computes the PL011 divisors (48 MHz -> 26/3, 3 MHz -> 1/40; both verified 2026-12-02 on a
+  Pi 1 Model B, with and without `init_uart_clock=3000000`). `startup.s` no longer touches
+  the UART. The unused `sboot`/`sloader` bootloaders hard-code 26/3 (48 MHz).
 - KITL runs over **UART0 (PL011)**: GPIO14 TX, GPIO15 RX, GPIO17 RTS, 115200 8N1, hardware flow
-  control in Platform Builder. The README calls it "UART1" but the code uses UART0.
+  control in Platform Builder. **Only with the catalog item `BSP_UART_KITL`** (choose-one with
+  `BSP_UART_COM1`; see "UART0" below): without it a KITL image starts no transport. RTS is
+  opt-in: `BSP_UART_RTS` (catalog item "GPIO17 mode: use as RTS for UART0") muxes GPIO17 and sets `CR_RTSEN`;
+  without it GPIO17 is left alone (turn PB's flow control off). Verified: the serial log needs no
+  RTS (transmit only); KITL without RTS works but its polled receive overruns the 16-byte FIFO
+  now and then (`UART_readData Error! 86B`: `DR_OE` 0x800 + data byte; SerialRecv bad checksum,
+  packet resent). There is no CTS (CTS0 would be
+  GPIO16, the status LED). The README calls it "UART1" but the code uses UART0.
   `UART_readData Error! 500` means a baud-rate mismatch.
 - KITL is on by default (`IMGNOKITL=1` disables it). The boot waits for Platform Builder.
 - The image links at `0x80008000` when `IMGFLASH=1`. The whole `kernel.img` is resident RAM
@@ -299,6 +307,21 @@ controller so keyboards, mice and USB Ethernet work.
   and turns MCE remote buttons into keys (`cirkeys.c`, built-in map, registry `MceKeymap`=0
   turns it off; NEC has no key map); test app `src\apps\irtest` (`BSP_IRTEST`). CE 7 has no
   `WM_APPCOMMAND`: buttons without a VK send F13..F24.
+
+## UART0: KITL/log or COM1 (`pl011ser`) - working (2026-12-02: echo and loopback, no RTS)
+- **Read `docs/serial.md`.** Choose-one items (`Device Drivers\Serial`): `BSP_UART_KITL` (KITL /
+  serial debug log; the sample design selects it) or `BSP_UART_COM1` (`src\drivers\pl011ser`,
+  `COM1:`); neither = UART0 and GPIO14/15/17 untouched, no serial KITL. KITL wins if both are set.
+  OAL defines `UART_MODE_KITL`/`UART_MODE_COM1` (`oallib\sources`); `kitl\init.c` returns FALSE from
+  `OEMKitlStartup` without `UART_MODE_KITL` (`OEMInit` ignores it).
+- COM1 interrupt: `SYSINTR_UART0` (16); the ISR masks GPU IRQ 57 at the controller when there are no
+  KITL serial buffers (`pIntSerBuff`), `OEMInterruptDone` unmasks. Clock from the firmware through
+  `IOCTL_HAL_MY_MAILBOX_PROPERTY` (tag `0x00030002` allowed).
+- Traps: the PL011 TX interrupt fires only when the FIFO level crosses the trigger, so the IST polls
+  `TXFE` (5 ms) while a write is active to complete it; no CTS (GPIO16 is the status LED).
+  **Changing the UART item needs `src\oal` and `src\kitl` rebuilt** (verified 2026-12-02: a stale
+  KITL-mode OAL plus the COM1 driver hung the boot; the boot line `UART0: <mode>` shows what the OAL
+  was built for). Guards: OAL debug output skips a disabled UART; pl011ser refuses an enabled one.
 
 ## Reference code
 CSUD (Chadderz's Simple USB Driver), Linux dwc2, FreeBSD dwc_otg and the USPi and Circle

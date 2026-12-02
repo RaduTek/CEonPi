@@ -42,10 +42,60 @@
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Cir:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:IrTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:UartRts:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:UartKitl:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:UartCom1:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:SerTest:raspi2</BspItemId>
   </Bsp>
+  <Item Id="Item:CEonPi:UartKitl:raspi2">
+    <Title>UART0: KITL and serial debug log</Title>
+    <Description>UART0 (GPIO14 TX, GPIO15 RX, GPIO17 RTS; 115200 8N1) is the KITL transport in images with KITL and carries the kernel debug output in images without it. Images with KITL need this item to connect to Platform Builder over serial. Choose one: this or "UART0: serial port COM1"; with neither, UART0 and its pins are left alone and there is no serial KITL. Built into the OAL and KITL, so rebuild the BSP (not just make the image) after changing it. Sets BSP_UART_KITL=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_UART_KITL</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
+    <Location>Device Drivers\Serial</Location>
+    <SourceCode>
+      <Title>UART0 SETUP SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:UartCom1:raspi2">
+    <Title>UART0: serial port COM1</Title>
+    <Description>Serial port driver (pl011ser.dll) that makes UART0 (GPIO14 TX, GPIO15 RX, GPIO17 RTS) the COM1: port for applications: any baud rate up to 3 Mbit/s, 5-8 data bits, parity, 1 or 2 stop bits, break, RTS flow control (no CTS, DTR, DSR or DCD lines). The serial debug log and serial KITL are then off (KITL-enabled images boot without KITL). Choose one: this or "UART0: KITL and serial debug log". Rebuild the BSP (not just make the image) after changing it. Sets BSP_UART_COM1=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_UART_COM1</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
+    <Location>Device Drivers\Serial</Location>
+    <SourceCode>
+      <Title>PL011 SERIAL PORT DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\PL011SER</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:SerTest:raspi2">
+    <Title>Serial port test (sertest.exe)</Title>
+    <Description>Console test app for a serial port: "sertest [COMn:] [baud] [-r]" sends a banner and echoes every byte it receives (with -r, RTS handshake); "sertest [COMn:] [baud] -l" runs a loopback test (TX wired to RX) and reports errors and throughput. Needs the "UART0: serial port COM1" item for COM1. Sets BSP_SERTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_SERTEST</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>SERIAL PORT TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\SERTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:UartRts:raspi2">
+    <Title>GPIO17 mode: use as RTS for UART0</Title>
+    <Description>Makes GPIO17 the RTS line of UART0 (hardware flow control: the Pi drops RTS when its receive FIFO fills). Recommended for serial KITL, whose polled receive otherwise overruns the 16-byte FIFO now and then (UART_readData Error 8xx, bad checksum, packet resent); turn on hardware flow control in Platform Builder's serial KITL settings. With COM1 it enables RTS flow control for applications. Without this item GPIO17 is left as the firmware set it (free for other uses), which is fine for the serial debug log (transmit only). Built into the OAL, so rebuild the BSP (not just make the image) after changing it. Sets BSP_UART_RTS=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_UART_RTS</Variable>
+    <Location>Device Drivers\GPIO</Location>
+    <SourceCode>
+      <Title>UART0 SETUP SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
+    </SourceCode>
+  </Item>
   <Item Id="Item:CEonPi:Cir:raspi2">
     <Title>Consumer IR receiver (GPIO)</Title>
-    <Description>Driver (cir.dll) for a 38 kHz IR receiver module (TSOP38238, VS1838B; 3.3 V supply) whose output is wired to a GPIO, GPIO18 (header pin 12) by default; registry Pin chooses another bank 0 pin (not 14..17). The OAL timestamps every edge; the driver builds mark/space frames and logs them. Sets BSP_CIR=1.</Description>
+    <Description>Driver (cir.dll) for a 38 kHz IR receiver module (TSOP38238, VS1838B; 3.3 V supply) whose output is wired to a GPIO, GPIO18 (header pin 12) by default; registry Pin chooses another bank 0 pin (not 16; not 14/15 while UART0 is KITL or COM1, nor 17 with "GPIO17 mode: use as RTS for UART0"). The OAL timestamps every edge; the driver builds mark/space frames and logs them. Sets BSP_CIR=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_CIR</Variable>
     <Location>Device Drivers\Input</Location>

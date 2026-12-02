@@ -99,10 +99,11 @@ ResetHandler
 ;
 ; Current use:
 ;
-;   GPIO 14 == UART0 TX  (Alt 0 func)
-;   GPIO 15 == UART0 RX  (Alt 0 func)
 ;   GPIO 16 == Output	(OK LED)
-;   GPIO 17 == UART0 RTS (Alt 3 func) (db 9-21-12)
+;
+; UART0 (GPIO 14/15, RTS on 17) is set up in C by OALUartInit (uart.c),
+; called from OEMInitDebugSerial: its divisors depend on the UART clock
+; the firmware reports.
 ;
 ;------------------------------
 
@@ -134,49 +135,17 @@ ResetHandler
 	ldr		r0, =GPFSEL1_PA_REG		; GPIO Select reg 1
 	ldr		r1,[r0]					; Read reg
 
-	ldr		r2, =((SETASMASK<<GPIO14_R1_SHFT) :OR: \
-			      (SETASMASK<<GPIO15_R1_SHFT) :OR: \
-			      (SETASMASK<<GPIO16_R1_SHFT) :OR: \
-			      (SETASMASK<<GPIO17_R1_SHFT))
-
-	ldr		r3, =((SETASALT0<<GPIO14_R1_SHFT) :OR: \
-			      (SETASALT0<<GPIO15_R1_SHFT) :OR: \
-			      (SETASOUTPUT<<GPIO16_R1_SHFT) :OR: \
-			      (SETASALT3<<GPIO17_R1_SHFT))
+	ldr		r2, =(SETASMASK<<GPIO16_R1_SHFT)
+	ldr		r3, =(SETASOUTPUT<<GPIO16_R1_SHFT)
 
 	bic		r1, r1, r2				; clear out the old assignments
 	orr		r1, r1, r3				; Set new GPIO assignments
 	str		r1,[r0]					; Write reg
 
-
 ;------------------------------
-; Setup UART0 
-; Baud rate at 115.2 == integer divisor 1, fractional divisor 40
-;------------------------------
-
-; Set integer divisor
-	ldr		r0, =UART0_PA_IBRD		; UART0 Integer Baud rate divisor 
-	ldr		r1, =0x01				; Integer divisor = 1
-	str		r1,[r0]					; Set Reg
-
-; Set fractional divisor
-	ldr		r0, =UART0_PA_BBRD		; UART0 Fractional Baud rate divisor
-	ldr		r1, =40					; Fractional divisor = 40
-	str		r1,[r0]					; Set Reg
-
-; Set line control register (No parity 8bits 1 stop bit)
-	ldr		r0, =UART0_PA_LCRH		; UART0 line control register
-	ldr		r1, =(LCRH_WLEN_8BITS :OR: LCRH_FEN)
-	str		r1,[r0]					; Set Reg
-
-; Set control register (Rx enable, Tx enable, UART enable)
-	ldr		r0, =UART0_PA_CR		; UART0 control register
-	ldr		r1, =(CR_RXE :OR: CR_TXE :OR: CR_UARTEN :OR: CR_RTSEN) ;Hardware recv flow control enabled
-	str		r1,[r0]					; Set Reg
-
-;------------------------------
-; Write something.  This code is kept in to help debug startup problems.  It needs to be 
-; commented out to enable KITL over serial.
+; Write something.  This code is kept in to help debug startup problems.  It needs to be
+; commented out to enable KITL over serial. The UART is not programmed yet at this
+; point (OALUartInit, uart.c), so it only works if the firmware left UART0 at 115200.
 ;------------------------------
 	
 ;	ldr		r0, =0x0d

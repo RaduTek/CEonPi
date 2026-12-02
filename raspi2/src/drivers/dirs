@@ -33,6 +33,7 @@ DIRS= \
     vchiq \
     vcaudio \
     cir \
+    pl011ser \
 
 
 #    TestDrv \

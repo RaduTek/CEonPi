@@ -700,19 +700,22 @@ BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords)
 //  does not race the other users of the shared buffer.
 //
 //  Every tag must be a frame buffer tag (0x0004xxxx: get, test and set), one
-//  of the two cursor tags or "get DMA channels"; the list must end exactly
-//  after its last tag.
+//  of the two cursor tags, "get DMA channels" or "get clock rate" (read only;
+//  the COM1 driver pl011ser reads the UART clock with it); the list must end
+//  exactly after its last tag.
 //
 #define RASPI_PROPTAG_SET_CURSOR_INFO   0x00008010
 #define RASPI_PROPTAG_SET_CURSOR_STATE  0x00008011
 #define RASPI_PROPTAG_GET_DMA_CHANNELS  0x00060001
+#define RASPI_PROPTAG_GET_CLOCK_RATE_RO 0x00030002
 
 static BOOL IsAllowedDisplayTag(DWORD dwTag)
 {
 	return ((dwTag & 0xFFFF0000) == 0x00040000) ||
 		   (dwTag == RASPI_PROPTAG_SET_CURSOR_INFO) ||
 		   (dwTag == RASPI_PROPTAG_SET_CURSOR_STATE) ||
-		   (dwTag == RASPI_PROPTAG_GET_DMA_CHANNELS);
+		   (dwTag == RASPI_PROPTAG_GET_DMA_CHANNELS) ||
+		   (dwTag == RASPI_PROPTAG_GET_CLOCK_RATE_RO);
 }
 
 BOOL OALIoCtlHalMailboxProperty(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
