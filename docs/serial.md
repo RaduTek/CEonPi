@@ -20,10 +20,12 @@ Two choose-one catalog items under **Device Drivers\Serial**:
   output" item).
 - If both variables are set, KITL wins (OAL, `platform.bib`/`platform.reg`).
 - All of these are built into the OAL and KITL: rebuild the BSP, not just the image, after a change.
-- **UART0: no RTS on GPIO17** (`BSP_UART_NORTS`, Device Drivers\Serial Options) leaves GPIO17 alone
-  in both modes: the serial debug log needs no RTS (transmit only); KITL works without it but its
-  polled receive overruns the 16-byte FIFO now and then (`UART_readData Error! 86B`: `DR_OE` plus
-  the data byte; KITL resends the packet). Turn hardware flow control off in Platform Builder.
+- **RTS is opt-in:** **UART0 mode: RTS on GPIO17** (`BSP_UART_RTS`, also under Device Drivers\Serial, independent of the choice)
+  makes GPIO17 RTS0 in both modes. Without it GPIO17 is left as the firmware set it. The serial
+  debug log needs no RTS (transmit only). Serial KITL works without it, but its polled receive
+  overruns the 16-byte FIFO now and then (`UART_readData Error! 86B`: `DR_OE` plus the data byte;
+  KITL resends the packet), so use the item for KITL and turn hardware flow control on in
+  Platform Builder (off without the item).
 - The IR receiver (`docs\cir.md`) may use GPIO14/15 when UART0 is not used, and GPIO17 when it is
   not RTS.
 
@@ -31,7 +33,7 @@ Two choose-one catalog items under **Device Drivers\Serial**:
 
 - Any baud rate up to clock / 16 (3 Mbit/s with the default 48 MHz clock); 5-8 data bits; none,
   odd, even, mark or space parity; 1 or 2 stop bits (no 1.5); break (send and receive).
-- Flow control: RTS on GPIO17. `RTS_CONTROL_HANDSHAKE` uses the PL011's hardware RTS (drops when
+- Flow control: RTS on GPIO17, with the "UART0 mode: RTS on GPIO17" item. `RTS_CONTROL_HANDSHAKE` uses the PL011's hardware RTS (drops when
   the receive FIFO fills) and also drops it while the MDD's buffer is nearly full;
   `RTS_CONTROL_ENABLE`/`DISABLE`/`TOGGLE` and `EscapeCommFunction(SETRTS/CLRRTS)` drive it by hand.
   **No CTS, DTR, DSR or DCD**: CTS0 would be GPIO16, which is the status LED on this BSP.
@@ -39,7 +41,7 @@ Two choose-one catalog items under **Device Drivers\Serial**:
 - XON/XOFF, timeouts, `WaitCommEvent` etc. come from Microsoft's serial MDD.
 - Registry `HKLM\Drivers\BuiltIn\Serial1` (`platform.reg`):
   - `SysIntr` = 16 (`SYSINTR_UART0`), `Priority256` = 100 (IST).
-  - `RtsPin`: 1 = GPIO17 is RTS (0 with `BSP_UART_NORTS`).
+  - `RtsPin`: 1 = GPIO17 is RTS (with `BSP_UART_RTS`), 0 = no RTS line.
   - `ClockHz` (optional): UART clock in Hz instead of asking the firmware.
 - Test app: "Serial port test (sertest.exe)" (`BSP_SERTEST`, adds the console window).
   `sertest [COMn:] [baud] [-r]` echoes (Ctrl+C from the terminal ends it),
@@ -89,5 +91,5 @@ Two choose-one catalog items under **Device Drivers\Serial**:
 ## Verified and open
 
 - Verified (Pi 1 Model B): COM1 with `sertest` echo and the 64 KB loopback; KITL/log mode with
-  and without KITL; images with the "no RTS" item.
+  and without KITL; KITL and the serial log without RTS.
 - Not tested yet: RTS handshake (`-r`), break, 5-7 data bits, parity, 2 stop bits.

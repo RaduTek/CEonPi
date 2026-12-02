@@ -4,7 +4,7 @@
 // PDD under Microsoft's serial MDD (com_mdd2.lib, the COM_* stream entry
 // points) and CSerialPDD (serpddcm.lib). The image gets it with the catalog
 // item "UART0: serial port COM1" (BSP_UART_COM1); the OAL then muxes GPIO14/15
-// (and GPIO17 as RTS0 unless BSP_UART_NORTS) and routes the UART interrupt to
+// (and GPIO17 as RTS0 with BSP_UART_RTS) and routes the UART interrupt to
 // SYSINTR_UART0 (intr.c) instead of KITL. See docs\serial.md.
 //
 // Interrupts: the OAL ISR masks GPU IRQ 57 at the interrupt controller and
@@ -20,7 +20,7 @@
 //
 // Registry (Drivers\BuiltIn\Serial1):
 //   SysIntr       SYSINTR_UART0 (16)
-//   RtsPin        1 = GPIO17 is RTS0 (default), 0 = no RTS line
+//   RtsPin        1 = GPIO17 is RTS0 (BSP_UART_RTS), 0 = no RTS line (default)
 //   ClockHz       optional: UART clock, instead of asking the firmware
 //   Priority256   IST priority (MDD default 159)
 //   DeviceArrayIndex, Prefix, Index, ... as for any CE serial driver
@@ -71,7 +71,7 @@ CPl011Serial::CPl011Serial(LPTSTR lpActivePath, PVOID pMdd, PHWOBJ pHwObj)
     m_dwCr = 0;
     m_dwImsc = 0;
     m_fBreak = FALSE;
-    m_fRtsPin = TRUE;
+    m_fRtsPin = FALSE;
     m_fRtsHandshake = FALSE;
     m_fTxActive = FALSE;
     m_fRxCanceled = FALSE;

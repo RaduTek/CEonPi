@@ -14,9 +14,9 @@
 // init_uart_clock. Runs from OEMInitDebugSerial (the first OAL function the
 // kernel calls), before any serial output.
 //
-// Pins: GPIO14 TXD0 and GPIO15 RXD0 (ALT0); GPIO17 RTS0 (ALT3) unless the
-// image is built with BSP_UART_NORTS=1, which leaves GPIO17 as the firmware
-// set it. There is no CTS: CTS0 would be GPIO16, the status LED.
+// Pins: GPIO14 TXD0 and GPIO15 RXD0 (ALT0); GPIO17 RTS0 (ALT3) only if the
+// image is built with BSP_UART_RTS=1, otherwise GPIO17 is left as the
+// firmware set it. There is no CTS: CTS0 would be GPIO16, the status LED.
 //
 #include <windows.h>
 #include <bsp.h>
@@ -111,7 +111,7 @@ void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
 
 	OALUartSetPinFunction(14, GPFSEL_ALT0);
 	OALUartSetPinFunction(15, GPFSEL_ALT0);
-#ifndef BSP_UART_NORTS
+#ifdef BSP_UART_RTS
 	OALUartSetPinFunction(17, GPFSEL_ALT3);
 #endif
 
@@ -124,7 +124,7 @@ void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
 	pUart[UART0_OFF_LCRH / 4] = LCRH_WLEN_8BITS | LCRH_FEN;
 
 	dwCr = CR_RXE | CR_TXE | CR_UARTEN;
-#ifndef BSP_UART_NORTS
+#ifdef BSP_UART_RTS
 	// Hardware receive flow control: RTS drops when the receive FIFO fills.
 	dwCr |= CR_RTSEN;
 #endif

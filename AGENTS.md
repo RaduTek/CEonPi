@@ -105,9 +105,10 @@ controller so keyboards, mice and USB Ethernet work.
   the UART. The unused `sboot`/`sloader` bootloaders hard-code 26/3 (48 MHz).
 - KITL runs over **UART0 (PL011)**: GPIO14 TX, GPIO15 RX, GPIO17 RTS, 115200 8N1, hardware flow
   control in Platform Builder. **Only with the catalog item `BSP_UART_KITL`** (choose-one with
-  `BSP_UART_COM1`; see "UART0" below): without it a KITL image starts no transport. `BSP_UART_NORTS` (catalog item "UART0: no RTS on GPIO17") leaves
-  GPIO17 alone and drops `CR_RTSEN` (turn PB's flow control off). Verified: the serial log
-  needs no RTS (transmit only); KITL works but its polled receive overruns the 16-byte FIFO
+  `BSP_UART_COM1`; see "UART0" below): without it a KITL image starts no transport. RTS is
+  opt-in: `BSP_UART_RTS` (catalog item "UART0 mode: RTS on GPIO17") muxes GPIO17 and sets `CR_RTSEN`;
+  without it GPIO17 is left alone (turn PB's flow control off). Verified: the serial log needs no
+  RTS (transmit only); KITL without RTS works but its polled receive overruns the 16-byte FIFO
   now and then (`UART_readData Error! 86B`: `DR_OE` 0x800 + data byte; SerialRecv bad checksum,
   packet resent). There is no CTS (CTS0 would be
   GPIO16, the status LED). The README calls it "UART1" but the code uses UART0.

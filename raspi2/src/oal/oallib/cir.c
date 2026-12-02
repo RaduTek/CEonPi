@@ -108,11 +108,11 @@ static BOOL CirStart(DWORD dwPin)
 	BOOL fEnabled;
 
 	// Bank 0 only; 16 status LED; 14/15 UART0 TX/RX and 17 UART0 RTS when
-	// UART0 is used (KITL or COM1; 17 is free with BSP_UART_NORTS, uart.c)
+	// UART0 is used (KITL or COM1; 17 only with BSP_UART_RTS, uart.c)
 	if (dwPin > 31 || (dwPin == 16)
 #if defined(UART_MODE_KITL) || defined(UART_MODE_COM1)
 		|| (dwPin == 14) || (dwPin == 15)
-#ifndef BSP_UART_NORTS
+#ifdef BSP_UART_RTS
 		|| (dwPin == 17)
 #endif
 #endif

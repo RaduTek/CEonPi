@@ -15,7 +15,7 @@
 //   Pin           GPIO of the receiver output (default 18, header pin 12).
 //                 Bank 0 only (0..31); the OAL refuses 16 (LED), 14/15
 //                 (UART0) when UART0 is KITL or COM1, and 17 (UART0 RTS)
-//                 then too unless the image has BSP_UART_NORTS=1.
+//                 then too if the image has BSP_UART_RTS=1.
 //   SysIntr       SYSINTR_CIR (23): GPIO bank 0 interrupt, wired in the OAL
 //   FrameGapMs    a space at least this long ends a frame (default 10; the
 //                 longest space inside an NEC or RC6 frame is 4.5 ms)

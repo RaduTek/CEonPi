@@ -202,7 +202,7 @@ typedef struct {
 // a ring; the driver sets the pin up and reads the edges with this IOCTL.
 // Input: RASPI_CIR_REQ.
 //  START: dwPin (GPIO 0..31, not 16, the status LED; not 14/15
-//         when UART0 is KITL or COM1, nor 17 (RTS) then unless BSP_UART_NORTS)
+//         when UART0 is KITL or COM1, nor 17 (RTS) then with BSP_UART_RTS)
 //         becomes an input with pull-up, edge detection on both edges; the
 //         ring and the overrun count are cleared.
 //  STOP:  edge detection off.

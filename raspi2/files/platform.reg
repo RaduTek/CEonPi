@@ -484,8 +484,8 @@ IF BSP_CIR
    "Index"=dword:1
    "Order"=dword:30
    ; Receiver output GPIO (decimal 18 = header pin 12). Bank 0 only; 16 (status
-   ; LED) is refused, and while UART0 is KITL or COM1 so are 14/15 and 17
-   ; (RTS; free with BSP_UART_NORTS=1).
+   ; LED) is refused, and while UART0 is KITL or COM1 so are 14/15, and 17
+   ; too with BSP_UART_RTS=1 (RTS).
    "Pin"=dword:12
    ; Static SysIntr for the GPIO bank 0 interrupt (GPU IRQ 49), wired in the
    ; OAL as SYSINTR_CIR (= 23).
@@ -530,12 +530,12 @@ IF BSP_UART_KITL !
    ; at 115200 that leaves the IST about 0.7 ms.
    "Priority256"=dword:64
    ; 1 = GPIO17 is RTS0 (RTS_CONTROL_* in the DCB work), 0 = no RTS line.
-IF BSP_UART_NORTS
-   "RtsPin"=dword:0
-ENDIF BSP_UART_NORTS
-IF BSP_UART_NORTS !
+IF BSP_UART_RTS
    "RtsPin"=dword:1
-ENDIF BSP_UART_NORTS !
+ENDIF BSP_UART_RTS
+IF BSP_UART_RTS !
+   "RtsPin"=dword:0
+ENDIF BSP_UART_RTS !
 ENDIF BSP_UART_KITL !
 ENDIF BSP_UART_COM1
 

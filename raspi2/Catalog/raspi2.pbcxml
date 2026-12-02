@@ -42,7 +42,7 @@
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Cir:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:IrTest:raspi2</BspItemId>
-    <BspItemId>Item:CEonPi:UartNoRts:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:UartRts:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UartKitl:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UartCom1:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SerTest:raspi2</BspItemId>
@@ -82,12 +82,12 @@
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\SERTEST</Path>
     </SourceCode>
   </Item>
-  <Item Id="Item:CEonPi:UartNoRts:raspi2">
-    <Title>UART0: no RTS on GPIO17</Title>
-    <Description>UART0 (GPIO14/15) runs without hardware flow control: GPIO17 is left as the firmware set it (free for other uses) instead of becoming RTS. Turn off hardware flow control in Platform Builder's serial KITL transport settings. Meant for the serial debug log of images without KITL (transmit only, so nothing is lost); KITL still works but its polled receive overruns the 16-byte FIFO now and then (UART_readData Error 8xx, bad checksum, packet resent). Built into the OAL, so rebuild the BSP (not just make the image) after changing it. Sets BSP_UART_NORTS=1.</Description>
+  <Item Id="Item:CEonPi:UartRts:raspi2">
+    <Title>UART0 mode: RTS on GPIO17</Title>
+    <Description>Makes GPIO17 the RTS line of UART0 (hardware flow control: the Pi drops RTS when its receive FIFO fills). Recommended for serial KITL, whose polled receive otherwise overruns the 16-byte FIFO now and then (UART_readData Error 8xx, bad checksum, packet resent); turn on hardware flow control in Platform Builder's serial KITL settings. With COM1 it enables RTS flow control for applications. Without this item GPIO17 is left as the firmware set it (free for other uses), which is fine for the serial debug log (transmit only). Built into the OAL, so rebuild the BSP (not just make the image) after changing it. Sets BSP_UART_RTS=1.</Description>
     <Type>BspSpecific</Type>
-    <Variable>BSP_UART_NORTS</Variable>
-    <Location>Device Drivers\Serial Options</Location>
+    <Variable>BSP_UART_RTS</Variable>
+    <Location>Device Drivers\Serial</Location>
     <SourceCode>
       <Title>UART0 SETUP SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
@@ -95,7 +95,7 @@
   </Item>
   <Item Id="Item:CEonPi:Cir:raspi2">
     <Title>Consumer IR receiver (GPIO)</Title>
-    <Description>Driver (cir.dll) for a 38 kHz IR receiver module (TSOP38238, VS1838B; 3.3 V supply) whose output is wired to a GPIO, GPIO18 (header pin 12) by default; registry Pin chooses another bank 0 pin (not 14..16; 17 only with "UART0: no RTS on GPIO17"). The OAL timestamps every edge; the driver builds mark/space frames and logs them. Sets BSP_CIR=1.</Description>
+    <Description>Driver (cir.dll) for a 38 kHz IR receiver module (TSOP38238, VS1838B; 3.3 V supply) whose output is wired to a GPIO, GPIO18 (header pin 12) by default; registry Pin chooses another bank 0 pin (not 16; not 14/15 while UART0 is KITL or COM1, nor 17 with "UART0 mode: RTS on GPIO17"). The OAL timestamps every edge; the driver builds mark/space frames and logs them. Sets BSP_CIR=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_CIR</Variable>
     <Location>Device Drivers\Input</Location>
