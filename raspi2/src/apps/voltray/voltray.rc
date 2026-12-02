@@ -29,6 +29,7 @@ BEGIN
     POPUP "Volume"
     BEGIN
         MENUITEM "&Volume && Sounds Settings", IDM_SETTINGS
+        MENUITEM "&Audio Destination Settings", IDM_AUDIODEST
         MENUITEM SEPARATOR
         MENUITEM "E&xit", IDM_EXIT
     END

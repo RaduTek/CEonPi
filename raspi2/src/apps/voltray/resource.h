@@ -31,5 +31,6 @@
 
 #define IDM_EXIT        2001
 #define IDM_SETTINGS    2002
+#define IDM_AUDIODEST   2003
 
 #endif // __VOLTRAY_RESOURCE_H

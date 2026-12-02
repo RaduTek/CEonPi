@@ -59,6 +59,12 @@
 #define CPL_LAUNCHER        L"ctlpnl.exe"
 #define CPL_SOUNDS          L"cplmain.cpl,10"
 
+// "Audio Destination Settings": the VideoCore audio applet (vcaudiocpl.cpl,
+// only in images with BSP_VCAUDIO). The menu item is removed when the file
+// is not there.
+#define CPL_AUDIODEST_FILE  L"\\Windows\\vcaudiocpl.cpl"
+#define CPL_AUDIODEST       L"vcaudiocpl.cpl,0"
+
 #define CLASS_NAME          L"CEonPiVolTray"
 #define MUTEX_NAME          L"CEonPiVolTrayInstance"
 
@@ -313,7 +319,7 @@ static POINT GetClickPoint(void)
     return pt;
 }
 
-static void OpenSoundsCpl(void)
+static void OpenCpl(LPCWSTR pszParams)
 {
     SHELLEXECUTEINFO sei;
 
@@ -322,7 +328,7 @@ static void OpenSoundsCpl(void)
     sei.fMask        = SEE_MASK_FLAG_NO_UI;
     sei.hwnd         = g_hwndMain;
     sei.lpFile       = CPL_LAUNCHER;
-    sei.lpParameters = CPL_SOUNDS;
+    sei.lpParameters = pszParams;
     sei.nShow        = SW_SHOW;
     ShellExecuteEx(&sei);
 }
@@ -334,8 +340,10 @@ static void ShowTrayMenu(void)
 
     if (!hMenu)
         return;
+    if (GetFileAttributes(CPL_AUDIODEST_FILE) == 0xFFFFFFFF)
+        DeleteMenu(GetSubMenu(hMenu, 0), IDM_AUDIODEST, MF_BYCOMMAND);
     SetForegroundWindow(g_hwndMain);
-    TrackPopupMenu(GetSubMenu(hMenu, 0), TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
+    TrackPopupMenu(GetSubMenu(hMenu, 0),TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
                    pt.x, pt.y, 0, g_hwndMain, NULL);
     DestroyMenu(hMenu);
 }
@@ -475,7 +483,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case IDM_SETTINGS:
-            OpenSoundsCpl();
+            OpenCpl(CPL_SOUNDS);
+            break;
+        case IDM_AUDIODEST:
+            OpenCpl(CPL_AUDIODEST);
             break;
         case IDM_EXIT:
             DestroyWindow(hwnd);
