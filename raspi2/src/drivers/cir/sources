@@ -12,4 +12,5 @@ TARGETLIBS= \
     $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
 
 SOURCES= \
+    cirdecode.c \
     cirdrv.c

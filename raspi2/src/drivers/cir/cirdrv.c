@@ -7,7 +7,8 @@
 // driver's IST reads them and builds frames: the mark/space durations between
 // two spaces longer than FrameGapMs. Frames are logged (LogFrames) and queued
 // for applications (IOCTL_CIR_GET_FRAME, src\INC\cirapi.h; test app
-// src\apps\irtest). Protocol decoding (RC6 / NEC) comes in a later step.
+// src\apps\irtest). Each frame is decoded first (cirdecode.c: RC6 mode 0 /
+// mode 6A incl. MCE remotes, NEC).
 //
 // Registry (Drivers\BuiltIn\CIR):
 //   Pin           GPIO of the receiver output (default 18, header pin 12).
@@ -17,8 +18,10 @@
 //                 longest space inside an NEC or RC6 frame is 4.5 ms)
 //   Priority256   IST priority (default 140). Not timing critical: the edges
 //                 are timestamped in the OAL ISR; the ring holds 512 edges.
-//   LogFrames     0 = nothing, 1 = one line per frame, 2 = also every
-//                 duration (bring-up; KITL costs ~30 ms per line)
+//   LogFrames     0 = nothing, 1 = one line per frame, plus the durations of
+//                 frames that were not decoded (at least 4 durations: not
+//                 noise), 2 = the durations of every frame (KITL costs
+//                 ~30 ms per line)
 //
 #include <windows.h>
 #include <nkintr.h>
@@ -27,6 +30,7 @@
 #include <bsp_cfg.h>
 #include <image_cfg.h>
 #include <cirapi.h>
+#include "cirdecode.h"
 
 #define REG_PIN                 L"Pin"
 #define REG_SYSINTR             L"SysIntr"
@@ -104,20 +108,29 @@ static DWORD RegReadDword(HKEY hKey, LPCWSTR pszName, DWORD dwDefault)
 static void LogFrame(const CIR_FRAME *pf)
 {
     WCHAR szLine[DURATIONS_PER_LINE * 13 + 8];     // " +4294967295" each
+    WCHAR szGap[16];
     DWORD i, n;
     int pos;
 
     if (g.dwLog == 0) return;
-    if (pf->dwGapUs == GAP_UNKNOWN) {
-        RETAILMSG(1, (L"cir: frame %u: %u durations, gap long, glitches %u, "
-            L"truncated %u\r\n", pf->dwSeq, pf->nDurations, pf->dwGlitches,
-            pf->dwTruncated));
+    if (pf->dwGapUs == GAP_UNKNOWN)
+        wsprintf(szGap, L"long");
+    else
+        wsprintf(szGap, L"%u us", pf->dwGapUs);
+
+    if (pf->dwProtocol != CIR_PROTO_NONE) {
+        RETAILMSG(1, (L"cir: frame %u: %s 0x%08X addr 0x%X cmd 0x%02X%s%s, gap %s\r\n",
+            pf->dwSeq, CirProtocolName(pf->dwProtocol), pf->dwScancode,
+            pf->dwAddress, pf->dwCommand,
+            (pf->dwFlags & CIR_FLAG_TOGGLE) ? L" toggle" : L"",
+            (pf->dwFlags & CIR_FLAG_REPEAT) ? L" repeat" : L"", szGap));
+        if (g.dwLog < 2) return;
     } else {
-        RETAILMSG(1, (L"cir: frame %u: %u durations, gap %u us, glitches %u, "
-            L"truncated %u\r\n", pf->dwSeq, pf->nDurations, pf->dwGapUs,
-            pf->dwGlitches, pf->dwTruncated));
+        RETAILMSG(1, (L"cir: frame %u: not decoded, %u durations, gap %s, glitches %u, "
+            L"truncated %u\r\n", pf->dwSeq, pf->nDurations, szGap, pf->dwGlitches,
+            pf->dwTruncated));
+        if (g.dwLog < 2 && pf->nDurations < 4) return;
     }
-    if (g.dwLog < 2) return;
 
     // Marks with +, spaces with -; the first duration is a mark
     for (i = 0; i < pf->nDurations; i += DURATIONS_PER_LINE) {
@@ -149,6 +162,7 @@ static void EndFrame(void)
     g.dwPrevEnd = g.dwLastTime;
     g.cur.dwTick = GetTickCount();
     g.cur.dwOverruns = g.dwOverruns;
+    CirDecode(&g.cur);
 
     EnterCriticalSection(&g.cs);
     g.cur.dwSeq = g.dwNextSeq++;

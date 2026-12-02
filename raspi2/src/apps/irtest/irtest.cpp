@@ -2,10 +2,12 @@
 // irtest.cpp - consumer IR receiver test (src\apps\irtest, irtest.exe)
 //
 // Shows every frame cir.dll (CIR1:) builds from the IR receiver: the frame
-// number, the space before it, the glitch count and the mark (+) / space (-)
-// durations in microseconds. Read with IOCTL_CIR_GET_FRAME (src\INC\cirapi.h)
-// on a worker thread; the window is a read-only edit control that keeps the
-// most recent frames.
+// number, the decoded protocol, scancode, address, command, toggle and
+// repeat flags, and the space before it. Frames that were not decoded also
+// show their mark (+) / space (-) durations in microseconds; "irtest /raw"
+// shows them for every frame. Read with IOCTL_CIR_GET_FRAME
+// (src\INC\cirapi.h) on a worker thread; the window is a read-only edit
+// control that keeps the most recent frames.
 //
 // Optional image component: BSP_IRTEST=1 (catalog item "IR receiver test
 // (irtest.exe)"); needs the receiver driver (BSP_CIR).
@@ -27,6 +29,7 @@
 static HWND g_hWnd;
 static HWND g_hEdit;
 static volatile BOOL g_fQuit;
+static BOOL g_fRaw;                     // "irtest /raw": durations of every frame
 static HANDLE g_hThread;
 
 // Hands a LocalAlloc'ed string to the window (which frees it)
@@ -54,17 +57,35 @@ static LPWSTR FormatFrame(const CIR_FRAME *pf, DWORD dwSkipped)
     if (p == NULL) return NULL;
     if (dwSkipped != 0)
         pos += wsprintf(p + pos, L"(%u frames skipped)\r\n", dwSkipped);
-    pos += wsprintf(p + pos, L"#%u  %u durations  gap ", pf->dwSeq, pf->nDurations);
+    pos += wsprintf(p + pos, L"#%u  ", pf->dwSeq);
+    if (pf->dwProtocol != CIR_PROTO_NONE)
+    {
+        pos += wsprintf(p + pos, L"%s  0x%08X  addr 0x%X  cmd 0x%02X%s%s  gap ",
+                        CirProtocolName(pf->dwProtocol), pf->dwScancode, pf->dwAddress,
+                        pf->dwCommand,
+                        (pf->dwFlags & CIR_FLAG_TOGGLE) ? L"  toggle" : L"",
+                        (pf->dwFlags & CIR_FLAG_REPEAT) ? L"  repeat" : L"");
+    }
+    else
+    {
+        pos += wsprintf(p + pos, L"not decoded  %u durations  gap ", pf->nDurations);
+    }
     if (pf->dwGapUs == 0xFFFFFFFF)
         pos += wsprintf(p + pos, L"long");
     else
         pos += wsprintf(p + pos, L"%u us", pf->dwGapUs);
-    pos += wsprintf(p + pos, L"  glitches %u", pf->dwGlitches);
+    if (pf->dwGlitches != 0)
+        pos += wsprintf(p + pos, L"  glitches %u", pf->dwGlitches);
     if (pf->dwTruncated != 0)
         pos += wsprintf(p + pos, L"  truncated %u", pf->dwTruncated);
     if (pf->dwOverruns != 0)
         pos += wsprintf(p + pos, L"  overruns %u", pf->dwOverruns);
     pos += wsprintf(p + pos, L"\r\n");
+
+    // Durations: always with /raw, else only for frames that were not decoded
+    // and are not noise (a single spike)
+    if (!g_fRaw && (pf->dwProtocol != CIR_PROTO_NONE || pf->nDurations < 4))
+        return p;
 
     for (i = 0; i < pf->nDurations; i++)
     {
@@ -197,6 +218,8 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR pszCmdLi
         SetForegroundWindow(hWnd);
         return 0;
     }
+
+    g_fRaw = (pszCmdLine != NULL && wcsstr(pszCmdLine, L"raw") != NULL);
 
     wc.lpfnWndProc = WndProc;
     wc.hInstance = hInstance;

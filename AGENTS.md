@@ -291,7 +291,7 @@ controller so keyboards, mice and USB Ethernet work.
   `src\apps\raspinfocpl` (`raspinfo.cpl`, launches the exe), catalog item `BSP_RASPINFO`. Board data
   through the new `IOCTL_HAL_MY_GET_BOARD_INFO` (OAL rebuild needed); firmware string via VCHIQ gencmd.
 
-## Consumer IR receiver (`cir`) - capture working (2026-12-02), decoders pending
+## Consumer IR receiver (`cir`) - capture working (2026-12-02), RC6/NEC decoders untested
 - **Read `docs/cir.md`.** Receiver module on GPIO18 (registry `Pin`; GPIO17 is UART0 RTS for
   KITL). OAL `src\oal\oallib\cir.c` timestamps edges in the ISR (GPIO bank 0, GPU IRQ 49,
   `SYSINTR_CIR` = 23) into a ring read by `IOCTL_HAL_MY_CIR`; driver `src\drivers\cir`

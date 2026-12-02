@@ -494,9 +494,10 @@ IF BSP_CIR
    ; IST priority (140). The OAL ISR timestamps the edges, so this only
    ; decides how soon frames are delivered.
    "Priority256"=dword:8C
-   ; 0 = no log, 1 = one line per frame, 2 = also every duration (bring-up;
-   ; KITL costs ~30 ms per line, so tap buttons instead of holding them).
-   "LogFrames"=dword:2
+   ; 0 = no log, 1 = one line per frame (decoded code, or the durations of a
+   ; frame that was not decoded), 2 = the durations of every frame (KITL
+   ; costs ~30 ms per line, so tap buttons instead of holding them).
+   "LogFrames"=dword:1
 ENDIF BSP_CIR
 
 ; USB Ethernet - SMSC LAN9512/LAN9514 (src\drivers\smsc95xx), the on-board
