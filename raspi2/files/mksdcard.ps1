@@ -42,42 +42,32 @@ $ErrorActionPreference = "Stop"
 # a negative Int32, so the decimal value is used.
 $ImageBase = [uint32]2147516416
 
-# Bit manipulation lives in C#: PowerShell 2.0 has no -shl/-shr.
-$code = @"
-public static class MkSdCard
-{
-    public static uint ReadLE32(byte[] buf, long offset)
-    {
-        if (offset < 0 || buf.Length < offset + 4) return 0;
-        return System.BitConverter.ToUInt32(buf, (int)offset);
-    }
-
-    // Length of the CE image (ROMHDR.physlast - physfirst, rounded up to 4)
-    // in a flat .nb0 that starts at 'imageBase'. Negative value = not found:
-    //   -1 file too short, -2 no 'CECE' signature at 0x40,
-    //   -3 ROMHDR pointer outside the file, -4 physfirst/physlast invalid,
-    //   -5 image longer than the file
-    public static long ImageLength(byte[] buf, uint imageBase)
-    {
-        const int SIG_OFFSET = 0x40;
-        const uint ROM_SIGNATURE = 0x43454345;
-
-        if (buf.Length < SIG_OFFSET + 8) return -1;
-        if (ReadLE32(buf, SIG_OFFSET) != ROM_SIGNATURE) return -2;
-
-        long hdrOffset = (long)ReadLE32(buf, SIG_OFFSET + 4) - imageBase;
-        if (hdrOffset < 0 || hdrOffset + 16 > buf.Length) return -3;
-
-        uint physfirst = ReadLE32(buf, hdrOffset + 8);
-        uint physlast  = ReadLE32(buf, hdrOffset + 12);
-        if (physfirst != imageBase || physlast <= physfirst) return -4;
-
-        long len = ((long)physlast - physfirst + 3) & ~3L;
-        if (len > buf.Length) return -5;
-        return len;
-    }
+# Plain PowerShell (no Add-Type: the C# compiler warns about System.Func being in
+# two assemblies when .NET 4 is installed, and that warning aborts the script).
+function Get-LE32([byte[]] $buf, [long] $offset) {
+    if ($offset -lt 0 -or $buf.Length -lt $offset + 4) { return [long]0 }
+    return [long][System.BitConverter]::ToUInt32($buf, [int]$offset)
 }
-"@
+
+# Length of the CE image (ROMHDR.physlast - physfirst, rounded up to 4)
+# in a flat .nb0 that starts at 'imageBase'. Negative value = not found:
+#   -1 file too short, -2 no 'CECE' signature at 0x40,
+#   -3 ROMHDR pointer outside the file, -4 physfirst/physlast invalid,
+#   -5 image longer than the file
+function Get-ImageLength([byte[]] $buf, [long] $imageBase) {
+    $sigOffset = 0x40
+    $romSignature = [long]0x43454345   # 'CECE'
+    if ($buf.Length -lt $sigOffset + 8) { return [long]-1 }
+    if ((Get-LE32 $buf $sigOffset) -ne $romSignature) { return [long]-2 }
+    $hdrOffset = (Get-LE32 $buf ($sigOffset + 4)) - $imageBase
+    if ($hdrOffset -lt 0 -or $hdrOffset + 16 -gt $buf.Length) { return [long]-3 }
+    $physfirst = Get-LE32 $buf ($hdrOffset + 8)
+    $physlast = Get-LE32 $buf ($hdrOffset + 12)
+    if ($physfirst -ne $imageBase -or $physlast -le $physfirst) { return [long]-4 }
+    $len = [long]([math]::Floor(($physlast - $physfirst + 3) / 4) * 4)
+    if ($len -gt $buf.Length) { return [long]-5 }
+    return $len
+}
 
 function Write-Log([string] $s) { Write-Host ("mksdcard: " + $s) }
 function Stop-Script([string] $s) {
@@ -106,7 +96,7 @@ function Write-KernelImg([string] $nb0, [string] $kimg, [bool] $noTrim) {
     $data = [System.IO.File]::ReadAllBytes($nb0)
     $len = $data.Length
     if (-not $noTrim) {
-        $imgLen = [MkSdCard]::ImageLength($data, $ImageBase)
+        $imgLen = Get-ImageLength $data $ImageBase
         if ($imgLen -gt 0) {
             Write-Log ("CE image is {0} bytes of {1} in nk.nb0 (ROMHDR physlast), trimming padding" -f $imgLen, $data.Length)
             $len = [int]$imgLen
@@ -126,7 +116,7 @@ function Write-KernelImg([string] $nb0, [string] $kimg, [bool] $noTrim) {
     finally {
         $fs.Close()
     }
-    Write-Log ("kernel.img written from nk.nb0 ({0} of {1} bytes, first word 0x{2:X8})" -f $len, $data.Length, [MkSdCard]::ReadLE32($data, 0))
+    Write-Log ("kernel.img written from nk.nb0 ({0} of {1} bytes, first word 0x{2:X8})" -f $len, $data.Length, (Get-LE32 $data 0))
 }
 
 function Invoke-MkSdCard {
@@ -263,7 +253,6 @@ function Invoke-MkSdCard {
 }
 
 try {
-    Add-Type -TypeDefinition $code -Language CSharp
     Invoke-MkSdCard
 }
 catch {
