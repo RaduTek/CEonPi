@@ -191,6 +191,7 @@ static void RtwnFreeAdapter(PRTWN_ADAPTER pAd)
     DeleteCriticalSection(&pAd->csCtl);
     DeleteCriticalSection(&pAd->csBss);
     DeleteCriticalSection(&pAd->csNdis);
+    DeleteCriticalSection(&pAd->csConn);
     LocalFree(pAd);
 }
 
@@ -318,6 +319,7 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
     InitializeCriticalSection(&pAd->csCtl);
     InitializeCriticalSection(&pAd->csBss);
     InitializeCriticalSection(&pAd->csNdis);
+    InitializeCriticalSection(&pAd->csConn);
     pAd->hDevice = hDevice;
     pAd->pUsbFuncs = lpUsbFuncs;
     pAd->pInterface = lpInterface;

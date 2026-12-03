@@ -185,6 +185,7 @@
 #define R92C_MSR                0x102   // 8 bit
 #define R92C_MSR_NETTYPE_MASK           0x03
 #define R92C_MSR_NETTYPE_NOLINK         0x00
+#define R92C_MSR_NETTYPE_INFRA          0x02
 #define R92C_PBP                0x104   // 8 bit
 #define R92C_PBP_128                    1
 #define R92C_PBP_PSRX_S                 0
@@ -232,6 +233,7 @@
 #define R88E_TX_RPT_CTRL        0x4EC
 #define R88E_TX_RPT_CTRL_EN             0x01
 #define R92C_BCNTCFG            0x510
+#define R92C_SLOT               0x51B   // 8 bit, slot time in us
 #define R92C_TXPAUSE            0x522
 #define R92C_TXPAUSE_ALL                0xFF
 #define R92C_TXPAUSE_AC                 0x0F
@@ -241,6 +243,7 @@
 #define R92C_BCN_CTRL           0x550
 #define R92C_BCN_CTRL_EN_BCN            0x08
 #define R92C_BCN_CTRL_DIS_TSF_UDT0      0x10
+#define R92C_BCN_INTERVAL       0x554   // 16 bit, TU
 #define R92C_DRVERLYINT         0x558
 #define R92C_DRVERLYINT_INIT_TIME       0x05
 #define R92C_BCNDMATIM          0x559
@@ -252,6 +255,7 @@
 #define R92C_RCR_APM                    0x00000002
 #define R92C_RCR_AM                     0x00000004
 #define R92C_RCR_AB                     0x00000008
+#define R92C_RCR_CBSSID_DATA            0x00000040
 #define R92C_RCR_ACRC32                 0x00000100
 #define R92C_RCR_AMF                    0x00002000
 #define R92C_RCR_HTC_LOC_CTRL           0x00004000
@@ -260,6 +264,7 @@
 #define R92C_RCR_APP_MIC                0x40000000
 #define R92C_RX_DRVINFO_SZ      0x60F
 #define R92C_MACID              0x610
+#define R92C_BSSID              0x618
 #define R92C_MAR                0x620
 #define R92C_ACKTO              0x640
 #define R92C_CAMCMD             0x670
@@ -333,6 +338,15 @@
 #define R92C_OFDM_PHYCNT2       0xDA4       // FA: rate illegal 15:0, CRC8 31:16
 #define R92C_OFDM_PHYCNT3       0xDA8       // FA: MCS fail 15:0
 
+// Transmit power per rate (baseband, chain A), 6-bit values
+#define R92C_TXAGC_RATE18_06    0xE00       // OFDM 6, 9, 12, 18: bytes 0..3
+#define R92C_TXAGC_RATE54_24    0xE04       // OFDM 24, 36, 48, 54
+#define R92C_TXAGC_A_CCK1_MCS32 0xE08       // CCK 1M: bits 15:8
+#define R92C_TXAGC_MCS03_MCS00  0xE10
+#define R92C_TXAGC_MCS07_MCS04  0xE14
+#define R92C_TXAGC_B_CCK11_A_CCK2_11 0x86C  // CCK 2M 15:8, 5.5M 23:16, 11M 31:24
+#define R92C_MAX_TX_PWR                 0x3F
+
 // IQ calibration (chain 0)
 #define R92C_FPGA0_IQK          0xE28
 #define R92C_TX_IQK_TONE(c)     (0xE30 + (c) * 32)
@@ -383,5 +397,38 @@
 // PHY status (r88e_rx_phystat) byte offsets used for the RSSI
 #define R88E_PHYST_SQ_RPT       4
 #define R88E_PHYST_AGC_RPT      5
+
+// eFuse map: transmit power (r88e_rom). CCK index per channel group
+// (1-2, 3-5, 6-8, 9-11, 12-13, 14), HT40 index per group (1-5), then the
+// HT20 (high nibble) and OFDM (low nibble) differences, signed 4 bit.
+#define R88E_ROM_CCK_TX_PWR     0x010   // 6 bytes
+#define R88E_ROM_HT40_TX_PWR    0x016   // 5 bytes
+#define R88E_ROM_TX_PWR_DIFF    0x01B
+
+//
+// USB transmit descriptor (32 bytes) in front of every frame (struct
+// r92c_tx_desc_usb, the layout the RTL8188EU uses). The checksum is the XOR
+// of the first 16 little-endian 16-bit words, stored at byte 28.
+//
+#define RTWN_TX_DESC_SIZE       32
+#define RTWN_TXDESC_SUM_WORDS   16
+#define RTWN_TXDESC_SUM_OFFSET  28
+#define R92C_TXDW0_PKTLEN_M             0x0000FFFF
+#define R92C_TXDW0_OFFSET_S             16
+#define R92C_TXDW0_BMCAST               0x01000000
+#define R92C_TXDW0_LSG                  0x04000000
+#define R92C_TXDW0_FSG                  0x08000000
+#define R92C_TXDW0_OWN                  0x80000000
+#define R88E_TXDW1_MACID_M              0x0000003F
+#define R92C_TXDW1_QSEL_S               8
+#define R92C_TXDW1_QSEL_BE              0x00
+#define R92C_TXDW1_QSEL_MGNT            0x12
+#define R92C_TXDW1_RAID_S               16
+#define R92C_RAID_11BG                  4
+#define R92C_RAID_11B                   6
+#define R92C_TXDW3_HWSEQEN              0x80000000  // in the dword at byte 12
+#define R92C_TXDW4_HWSEQ                0x00000080
+#define R92C_TXDW4_DRVRATE              0x00000100
+#define R92C_TXDW5_DATARATE_M           0x0000003F  // 0-3 CCK 1-11M, 4-11 OFDM 6-54M
 
 #endif // __RTWLANUREG_H__

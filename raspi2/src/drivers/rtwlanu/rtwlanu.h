@@ -11,7 +11,9 @@
 // baseband and radio and starts the 8051 firmware (rtwlanuinit.c), and runs
 // a receive thread and a passive scan (rtwlanurx.c). Then it registers an
 // NDIS 6 Native 802.11 (ExtSTA) miniport (rtwlanundis.c): the OS asks for
-// scans and reads the networks heard. Nothing is sent over the air yet.
+// scans and reads the networks heard, and asks to connect, which the scan
+// thread does (rtwlanuconn.c: open authentication and association, with
+// management frames sent by rtwlanutx.c). No data frames yet.
 //
 #ifndef __RTWLANU_H__
 #define __RTWLANU_H__
@@ -89,6 +91,35 @@
 #define RTWN_DWELL_TEST         0
 #define RTWN_DWELL_MS           20000
 #define RTWN_DWELL_MAX_CHANS    3
+
+// Transmit: management frames go out one at a time, each a synchronous
+// bulk OUT transfer of a 32-byte descriptor and the frame.
+#define RTWN_TX_BUF_SIZE        4096
+#define RTWN_TX_TIMEOUT         1000    // ms per transfer
+#define RTWN_TX_PIPES           2       // bulk OUT endpoints used (HQ, NQ)
+
+// Connection to an access point (open system authentication, then
+// association), each step retried; then the link is watched for beacons.
+#define RTWN_AUTH_TRIES         3
+#define RTWN_AUTH_WAIT_MS       300
+#define RTWN_ASSOC_TRIES        3
+#define RTWN_ASSOC_WAIT_MS      500
+#define RTWN_LISTEN_INTERVAL    10      // beacon intervals (we never sleep)
+#define RTWN_BEACON_LOSS_MS     10000   // no beacon from the AP this long = lost
+#define RTWN_MGMT_MAX           1024    // largest management frame kept
+#define RTWN_MGMT_SLOTS         4       // frames from the AP queued for the scan thread
+#define RTWN_REQ_WAIT_MS        8000    // OID side wait for a disconnect
+
+// Connection states (dwConnState)
+#define RTWN_CONN_IDLE          0
+#define RTWN_CONN_JOINING       1       // authentication / association
+#define RTWN_CONN_RUN           2       // associated
+
+// Requests from the miniport to the scan thread (lConnReq)
+#define RTWN_REQ_NONE           0
+#define RTWN_REQ_CONNECT        1
+#define RTWN_REQ_DISCONNECT     2       // OID_DOT11_DISCONNECT_REQUEST
+#define RTWN_REQ_RESET          3       // OID_DOT11_RESET_REQUEST
 
 // NDIS adapter registration retries (NDIS may not be up yet at boot)
 #define RTWN_REG_RETRIES        30
@@ -186,6 +217,8 @@ typedef struct _RTWN_ADAPTER
     UCHAR               bIgi;           // current OFDM initial gain index
     UCHAR               bIgiFloor;      // DIG lower bound (forbidden IGI + 1)
     DWORD               dwIgiFloorLeft; // periods until the floor resets
+    UCHAR               bPwrGroup;      // TX power channel group set (0xFF = none)
+    DWORD               dwPwrGroupsLogged;
 
     // Receive (W3)
     USB_PIPE            hPipeIn;
@@ -215,6 +248,43 @@ typedef struct _RTWN_ADAPTER
     volatile BOOL       fScanPending;
     PVOID               pvScanRequestId;
     DWORD               dwSweeps;
+
+    // Transmit (rtwlanutx.c): a pipe per bulk OUT endpoint (management
+    // frames on the first, the high queue); csTx serializes the buffer.
+    DWORD               nTxPipes;
+    USB_PIPE            ahPipeOut[RTWN_TX_PIPES];
+    CRITICAL_SECTION    csTx;
+    HANDLE              hTxEvent;
+    UCHAR              *pTxBuf;
+    ULONG               paTxBuf;
+    DWORD               dwTxMgmt;
+    DWORD               dwTxErrors;
+
+    // Connection (rtwlanuconn.c), run by the scan thread. The miniport
+    // sets the parameters and lConnReq, then hConnEvent; the RX thread
+    // passes management frames from the AP (one slot, under csConn).
+    HANDLE              hConnEvent;
+    HANDLE              hConnDoneEvent; // a disconnect / reset request is done
+    volatile LONG       lConnReq;       // RTWN_REQ_*
+    volatile DWORD      dwConnState;    // RTWN_CONN_*
+    BOOL                fConnStarted;   // connection start indicated, no completion yet
+    UCHAR               abDesiredSsid[32];
+    DWORD               cbDesiredSsid;
+    DWORD               dwAuthAlgo;     // DOT11_AUTH_ALGORITHM
+    DWORD               dwUcastCipher;  // DOT11_CIPHER_ALGORITHM
+    DWORD               dwMcastCipher;
+    UCHAR               abBssid[6];     // AP being joined or joined
+    UCHAR               bBssChan;
+    WORD                wBssCapInfo;
+    WORD                wAid;
+    volatile DWORD      dwLastBeacon;   // GetTickCount of the AP's last beacon
+    DWORD               dwAssocTick;    // GetTickCount when associated
+    CRITICAL_SECTION    csConn;         // guards the management frame queue
+    DWORD               iMgmtRx;        // oldest queued frame
+    DWORD               nMgmtRx;        // frames queued
+    DWORD               acbMgmtRx[RTWN_MGMT_SLOTS];
+    UCHAR               aabMgmtRx[RTWN_MGMT_SLOTS][RTWN_MGMT_MAX];
+    DWORD               dwRxToUs;       // management frames addressed to us
 
     // NDIS miniport (rtwlanundis.c). csNdis guards fMiniportActive against
     // status indications from the scan thread.
@@ -255,12 +325,27 @@ BOOL RtwnDigUpdate(PRTWN_ADAPTER pAd, DWORD *pdwOfdmFa, DWORD *pdwCckFa);
 // rtwlanurx.c
 BOOL RtwnRxStart(PRTWN_ADAPTER pAd);
 void RtwnRxStop(PRTWN_ADAPTER pAd);
+BOOL RtwnSweep(PRTWN_ADAPTER pAd);
 BOOL RtwnRequestScan(PRTWN_ADAPTER pAd, PVOID pvRequestId);
 void RtwnFlushBss(PRTWN_ADAPTER pAd);
+void RtwnFormatMac(const UCHAR *pb, TCHAR *psz);
+
+// rtwlanutx.c (from the scan thread only)
+BOOL RtwnTxStart(PRTWN_ADAPTER pAd);
+void RtwnTxStop(PRTWN_ADAPTER pAd);
+BOOL RtwnTxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb);
+
+// rtwlanuconn.c
+BOOL RtwnConnRequest(PRTWN_ADAPTER pAd, LONG lReq);         // miniport (OID)
+void RtwnConnRun(PRTWN_ADAPTER pAd);                        // scan thread
+void RtwnConnRxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb);  // RX thread
 
 // rtwlanundis.c
 BOOL RtwnNdisAttach(PRTWN_ADAPTER pAd);
 void RtwnNdisDetach(PRTWN_ADAPTER pAd);
 void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk);
+// NdisMIndicateStatusEx if the miniport is active (lStatus: NDIS_STATUS_*)
+BOOL RtwnNdisIndicate(PRTWN_ADAPTER pAd, LONG lStatus, PVOID pvRequestId,
+                      PVOID pvBuf, DWORD cb);
 
 #endif // __RTWLANU_H__

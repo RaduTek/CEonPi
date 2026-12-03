@@ -34,8 +34,15 @@
 //
 // Dynamic initial gain (RtwnDigUpdate) is our own; see its comment.
 //
-// Left out until transmit exists (W5): transmit power per channel, EDCA
-// parameters and rate fallback tables.
+// Transmit power per channel follows FreeBSD r88e_get_txpower
+// (sys/dev/rtwn/rtl8188e/r88e_chan.c), same licence:
+//
+// Copyright (c) 2010 Damien Bergamini <damien.bergamini@free.fr>
+// Copyright (c) 2014 Kevin Lo <kevlo@FreeBSD.org>
+// Copyright (c) 2015-2016 Andriy Voskoboinyk <avos@FreeBSD.org>
+//
+// EDCA parameters come from the MAC table. Left out: rate fallback tables
+// (no rate control yet).
 //
 #include <windows.h>
 #include <stdlib.h>
@@ -750,12 +757,74 @@ static BOOL RtwnDigInit(PRTWN_ADAPTER pAd)
 //------------------------------------------------------------------------------
 // Channel (rtwn_set_chan, 20 MHz, RTL8188E). Transmit power is not set yet.
 //------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// Transmit power per channel group from the eFuse map (FreeBSD
+// r88e_get_txpower / r92c_write_txpower, 20 MHz, one chain). Values are
+// 0.5 dB steps of the TX AGC, capped at 0x3F; CCK 2M is 9 steps lower.
+//------------------------------------------------------------------------------
+static int RtwnSign4(UCHAR b)
+{
+    return (b & 0x08) ? (int)b - 16 : (int)b;
+}
+
+static UCHAR RtwnClampPwr(int i)
+{
+    return (UCHAR)((i < 0) ? 0 : (i > R92C_MAX_TX_PWR) ? R92C_MAX_TX_PWR : i);
+}
+
+static BOOL RtwnSetTxPower(PRTWN_ADAPTER pAd, UCHAR bChan)
+{
+    UCHAR bGroup, bCck, bCck2, bOfdm, bHt, bDiff;
+    int iHt40;
+    DWORD dwReg, dwOfdm, dwHt;
+
+    bGroup = (bChan <= 2) ? 0 : (bChan <= 5) ? 1 : (bChan <= 8) ? 2 :
+             (bChan <= 11) ? 3 : (bChan <= 13) ? 4 : 5;
+    if (bGroup == pAd->bPwrGroup)
+        return TRUE;
+
+    bCck = RtwnClampPwr(pAd->abRom[R88E_ROM_CCK_TX_PWR + bGroup]);
+    bCck2 = (bCck < 9) ? 0 : (UCHAR)(bCck - 9);
+    iHt40 = (bGroup < 5) ? pAd->abRom[R88E_ROM_HT40_TX_PWR + bGroup] : 0;
+    bDiff = pAd->abRom[R88E_ROM_TX_PWR_DIFF];
+    bOfdm = RtwnClampPwr(iHt40 + RtwnSign4((UCHAR)(bDiff & 0x0F)));
+    bHt = RtwnClampPwr(iHt40 + RtwnSign4((UCHAR)(bDiff >> 4)));
+    dwOfdm = bOfdm * 0x01010101UL;
+    dwHt = bHt * 0x01010101UL;
+
+    if (!RtwnBbRead(pAd, R92C_TXAGC_A_CCK1_MCS32, &dwReg) ||
+        !RtwnBbWrite(pAd, R92C_TXAGC_A_CCK1_MCS32, (dwReg & ~0x0000FF00UL) | ((DWORD)bCck << 8)) ||
+        !RtwnBbRead(pAd, R92C_TXAGC_B_CCK11_A_CCK2_11, &dwReg) ||
+        !RtwnBbWrite(pAd, R92C_TXAGC_B_CCK11_A_CCK2_11,
+                     (dwReg & 0x000000FFUL) | ((DWORD)bCck2 << 8) |
+                     ((DWORD)bCck << 16) | ((DWORD)bCck << 24)) ||
+        !RtwnBbWrite(pAd, R92C_TXAGC_RATE18_06, dwOfdm) ||
+        !RtwnBbWrite(pAd, R92C_TXAGC_RATE54_24, dwOfdm) ||
+        !RtwnBbWrite(pAd, R92C_TXAGC_MCS03_MCS00, dwHt) ||
+        !RtwnBbWrite(pAd, R92C_TXAGC_MCS07_MCS04, dwHt))
+    {
+        pAd->bPwrGroup = 0xFF;
+        return FALSE;
+    }
+
+    // Logged once per group (the first sweep visits all of them).
+    if ((pAd->dwPwrGroupsLogged & (1UL << bGroup)) == 0)
+    {
+        pAd->dwPwrGroupsLogged |= 1UL << bGroup;
+        RTWNINIT((TEXT("RTWLANU: TX power group %u (ch %u): CCK 0x%02x (2M 0x%02x), OFDM 0x%02x, HT20 0x%02x (eFuse HT40 0x%02x, diff 0x%02x)\r\n"),
+                  bGroup, bChan, bCck, bCck2, bOfdm, bHt, iHt40, bDiff));
+    }
+    pAd->bPwrGroup = bGroup;
+    return TRUE;
+}
+
 BOOL RtwnSetChannel(PRTWN_ADAPTER pAd, UCHAR bChan)
 {
     if (!pAd->fHwReady || bChan < 1 || bChan > 14)
         return FALSE;
 
-    if (!RtwnSetBits1(pAd, R92C_BWOPMODE, 0, R92C_BWOPMODE_20MHZ) ||
+    if (!RtwnSetTxPower(pAd, bChan) ||
+        !RtwnSetBits1(pAd, R92C_BWOPMODE, 0, R92C_BWOPMODE_20MHZ) ||
         !RtwnSetBits4(pAd, R92C_FPGA0_RFMOD, R92C_RFMOD_40MHZ, 0) ||
         !RtwnSetBits4(pAd, R92C_FPGA1_RFMOD, R92C_RFMOD_40MHZ, 0) ||
         !RtwnRfWrite(pAd, R92C_RF_CHNLBW,
@@ -888,6 +957,7 @@ BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
     RTWN_STEP("GPIO", RtwnSetBits1(pAd, R92C_GPIO_MUXCFG, R92C_GPIO_MUXCFG_ENBT, 0));
 
     pAd->fHwReady = TRUE;
+    pAd->bPwrGroup = 0xFF;
     if (!RtwnSetChannel(pAd, 1))
     {
         pAd->fHwReady = FALSE;

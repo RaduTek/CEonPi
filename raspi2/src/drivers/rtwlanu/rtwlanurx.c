@@ -14,8 +14,10 @@
 // (RTWN_SCAN_DWELL_MS each): one sweep at start (each new network and then
 // the table are logged), then one sweep per OS scan request, confirmed to
 // the OS when it ends. Between sweeps it runs DIG every RTWN_DIG_PERIOD_MS
-// on the channel it stays on. Nothing is transmitted (passive scan).
-// RTWN_DWELL_TEST adds the beacon-rate check after the first sweep.
+// on the channel it stays on, and the connection logic (rtwlanuconn.c),
+// which gets the management frames the AP addresses to us. The scan
+// itself is passive. RTWN_DWELL_TEST adds the beacon-rate check after the
+// first sweep.
 //
 // Descriptor layout and the RTL8188E RSSI formula follow OpenBSD
 // urtwn_rxeof / urtwn_rx_frame (if_urtwn.c) and rtwn_r88e_get_rssi
@@ -78,7 +80,7 @@ static int RtwnRssi(PRTWN_ADAPTER pAd, DWORD dwRate, const UCHAR *pPhy)
     return ((pPhy[R88E_PHYST_SQ_RPT] >> 1) & 0x7F) - 110;
 }
 
-static void RtwnFormatMac(const UCHAR *pb, TCHAR *psz)
+void RtwnFormatMac(const UCHAR *pb, TCHAR *psz)
 {
     wsprintf(psz, TEXT("%02x:%02x:%02x:%02x:%02x:%02x"),
              pb[0], pb[1], pb[2], pb[3], pb[4], pb[5]);
@@ -321,6 +323,15 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
                 iRssi = (dwInfoSz != 0 && (dw0 & R92C_RXDW0_PHYST)) ?
                         RtwnRssi(pAd, dwRate, p + RTWN_RX_DESC_SIZE) : 0;
                 RtwnRxBeacon(pAd, pWh, dwPktLen, iRssi, (UCHAR)dwRate, (UCHAR)dwClass);
+                if (pAd->dwConnState == RTWN_CONN_RUN &&
+                    memcmp(pWh + 16, pAd->abBssid, 6) == 0)
+                    pAd->dwLastBeacon = GetTickCount();
+            }
+            else if (dwPktLen >= WLAN_HDR_LEN &&
+                     (pWh[0] & WLAN_FC0_TYPE_M) == WLAN_FC0_TYPE_MGMT &&
+                     memcmp(pWh + 4, pAd->abMac, 6) == 0)
+            {
+                RtwnConnRxMgmt(pAd, pWh, dwPktLen);
             }
         }
 
@@ -599,8 +610,9 @@ static void RtwnDwellChannels(PRTWN_ADAPTER pAd)
 //------------------------------------------------------------------------------
 
 // One passive sweep of all channels, then one DIG step (a sweep takes
-// ~2.6 s). FALSE if stopped or a channel could not be tuned.
-static BOOL RtwnSweep(PRTWN_ADAPTER pAd)
+// ~2.6 s). FALSE if stopped or a channel could not be tuned. Scan thread
+// only (also from the connect logic).
+BOOL RtwnSweep(PRTWN_ADAPTER pAd)
 {
     DWORD dwFaOfdm, dwFaCck, dwStart;
     UCHAR bChan, bIgi;
@@ -632,8 +644,9 @@ static BOOL RtwnSweep(PRTWN_ADAPTER pAd)
 static DWORD WINAPI RtwnScanThread(LPVOID lpv)
 {
     PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)lpv;
-    HANDLE ahWait[2];
-    DWORD i, nBss, dwWait, dwFaOfdm, dwFaCck;
+    HANDLE ahWait[3];
+    DWORD i, nBss, dwWait, dwFaOfdm, dwFaCck, dwLastDig, dwNow, dwLeft;
+    DWORD dwScansSkipped = 0;
     PVOID pvRequestId;
     BOOL fOk;
     RTWN_BSS bss;
@@ -656,25 +669,49 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
     RtwnDwellChannels(pAd);
 #endif
 
-    // Then: a sweep per OS scan request, DIG in between.
+    // Then: connection requests and frames from the AP (rtwlanuconn.c), a
+    // sweep per OS scan request, DIG every RTWN_DIG_PERIOD_MS. While joined
+    // to a network a scan request is confirmed without a sweep (leaving the
+    // channel would lose the link); the list then holds what was heard
+    // before plus the networks on our channel.
     ahWait[0] = pAd->hStopEvent;
     ahWait[1] = pAd->hScanReqEvent;
+    ahWait[2] = pAd->hConnEvent;
+    dwLastDig = GetTickCount();
     while (!pAd->fClosing)
     {
-        dwWait = WaitForMultipleObjects(2, ahWait, FALSE, RTWN_DIG_PERIOD_MS);
+        dwNow = GetTickCount();
+        dwLeft = (dwNow - dwLastDig >= RTWN_DIG_PERIOD_MS) ? 0 :
+                 RTWN_DIG_PERIOD_MS - (dwNow - dwLastDig);
+        dwWait = WaitForMultipleObjects(3, ahWait, FALSE, dwLeft);
         if (dwWait == WAIT_OBJECT_0 || pAd->fClosing)
             break;
+
+        RtwnConnRun(pAd);
+
         if (dwWait == WAIT_OBJECT_0 + 1)
         {
             pvRequestId = pAd->pvScanRequestId;
-            fOk = RtwnSweep(pAd);
+            if (pAd->dwConnState == RTWN_CONN_IDLE)
+            {
+                fOk = RtwnSweep(pAd);
+                dwLastDig = GetTickCount();
+            }
+            else
+            {
+                fOk = TRUE;
+                if (dwScansSkipped++ == 0)
+                    RTWNINIT((TEXT("RTWLANU: connected: scan requests confirmed without a sweep\r\n")));
+            }
             // Clear before the confirm, so the OS may ask again from it.
             pAd->fScanPending = FALSE;
             RtwnNdisScanDone(pAd, pvRequestId, fOk);
         }
-        else
+        if (GetTickCount() - dwLastDig >= RTWN_DIG_PERIOD_MS)
         {
             RtwnDigUpdate(pAd, &dwFaOfdm, &dwFaCck);
+            dwLastDig = GetTickCount();
+            RtwnConnRun(pAd);       // beacon loss check
         }
     }
     return 0;
@@ -723,8 +760,16 @@ BOOL RtwnRxStart(PRTWN_ADAPTER pAd)
 
     pAd->hStopEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
     pAd->hScanReqEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-    if (pAd->hStopEvent == NULL || pAd->hScanReqEvent == NULL)
+    pAd->hConnEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
+    pAd->hConnDoneEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+    if (pAd->hStopEvent == NULL || pAd->hScanReqEvent == NULL ||
+        pAd->hConnEvent == NULL || pAd->hConnDoneEvent == NULL)
         return FALSE;
+    if (!RtwnTxStart(pAd))
+    {
+        RTWNERR((TEXT("RTWLANU: transmit start failed\r\n")));
+        return FALSE;
+    }
 
     for (i = 0; i < RTWN_RX_BUFFERS; i++)
     {
@@ -780,6 +825,7 @@ void RtwnRxStop(PRTWN_ADAPTER pAd)
 
     RtwnCloseThread(&pAd->hScanThread, TEXT("scan"));
     RtwnCloseThread(&pAd->hRxThread, TEXT("RX"));
+    RtwnTxStop(pAd);
 
     if (pAd->hPipeIn != NULL)
         pAd->pUsbFuncs->lpClosePipe(pAd->hPipeIn);
@@ -800,4 +846,10 @@ void RtwnRxStop(PRTWN_ADAPTER pAd)
     if (pAd->hScanReqEvent != NULL)
         CloseHandle(pAd->hScanReqEvent);
     pAd->hScanReqEvent = NULL;
+    if (pAd->hConnEvent != NULL)
+        CloseHandle(pAd->hConnEvent);
+    pAd->hConnEvent = NULL;
+    if (pAd->hConnDoneEvent != NULL)
+        CloseHandle(pAd->hConnDoneEvent);
+    pAd->hConnDoneEvent = NULL;
 }

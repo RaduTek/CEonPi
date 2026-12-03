@@ -21,14 +21,18 @@
 //
 // What works so far: the OS can scan (OID_DOT11_SCAN_REQUEST starts a
 // passive sweep in the scan thread; NDIS_STATUS_DOT11_SCAN_CONFIRM is
-// indicated when it ends) and read the networks heard
-// (OID_DOT11_ENUM_BSS_LIST, with each network's beacon IEs). There is no
-// data path yet: sends complete with NDIS_STATUS_MEDIA_DISCONNECTED and
-// OID_DOT11_CONNECT_REQUEST fails.
+// indicated when it ends), read the networks heard
+// (OID_DOT11_ENUM_BSS_LIST, with each network's beacon IEs) and connect to
+// an open network: OID_DOT11_CONNECT_REQUEST indicates the connection
+// start and hands the join to the scan thread (rtwlanuconn.c), which makes
+// the other indications. There is no data path yet: sends complete with
+// NDIS_STATUS_MEDIA_DISCONNECTED.
 //
-// OID requests are serialized by NDIS and never pended here. Each OID is
-// logged the first RTWN_OID_LOG_MAX times it is seen per request type, so
-// the log shows what the Native Wi-Fi stack asks for without flooding KITL.
+// OID requests are serialized by NDIS and never pended here (a disconnect
+// or reset waits for the scan thread). Queries and methods are logged the
+// first RTWN_OID_LOG_MAX times per OID, sets the first RTWN_OID_SET_LOG_MAX
+// times, so the log shows what the Native Wi-Fi stack asks for without
+// flooding KITL.
 //
 // The structure follows the documented NDIS 6 / Native 802.11 interfaces
 // (ndis.h, windot11.h); our own code.
@@ -69,6 +73,7 @@
 
 #define RTWN_OID_LOG_SLOTS      160
 #define RTWN_OID_LOG_MAX        1
+#define RTWN_OID_SET_LOG_MAX    20
 
 // The one attached chip, for MiniportInitializeEx.
 static PRTWN_ADAPTER s_pAdapter = NULL;
@@ -84,14 +89,26 @@ static const UCHAR s_abRates[] = { 2, 4, 11, 22, 12, 18, 24, 36, 48, 72, 96, 108
 
 // Authentication / cipher pairs offered to the OS. WPA2-PSK (CCMP) is
 // advertised so secured networks are listed; it is implemented in W6.
+// Open + WEP is advertised but not implemented (WEP networks will fail to
+// connect): nwifi.dll's ExtSTA layer (UpdatePrivacySupported) marks the
+// adapter as privacy-capable only if some pair has the enabled
+// authentication algorithm and a cipher other than NONE; without that it
+// refuses OID_DOT11_EXCLUDE_UNENCRYPTED (even FALSE) with NOT_SUPPORTED and
+// the open-network connect fails before OID_DOT11_CONNECT_REQUEST.
 static const DOT11_AUTH_CIPHER_PAIR s_aUcastPairs[] =
 {
     { DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_NONE },
+    { DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_WEP40 },
+    { DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_WEP104 },
+    { DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_WEP },
     { DOT11_AUTH_ALGO_RSNA_PSK,   DOT11_CIPHER_ALGO_CCMP },
 };
 static const DOT11_AUTH_CIPHER_PAIR s_aMcastPairs[] =
 {
     { DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_NONE },
+    { DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_WEP40 },
+    { DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_WEP104 },
+    { DOT11_AUTH_ALGO_80211_OPEN, DOT11_CIPHER_ALGO_WEP },
     { DOT11_AUTH_ALGO_RSNA_PSK,   DOT11_CIPHER_ALGO_CCMP },
 };
 static const DOT11_AUTH_CIPHER_PAIR s_aAdhocPairs[] =
@@ -276,6 +293,7 @@ static NDIS_OID s_aSupportedOids[] =
     OID_DOT11_DESIRED_SSID_LIST,
     OID_DOT11_EXCLUDED_MAC_ADDRESS_LIST,
     OID_DOT11_EXCLUDE_UNENCRYPTED,
+    OID_DOT11_STATISTICS,
     OID_DOT11_DESIRED_BSSID_LIST,
     OID_DOT11_DESIRED_BSS_TYPE,
     OID_DOT11_CONNECT_REQUEST,
@@ -354,7 +372,8 @@ static void RtwnLogOid(UCHAR bType, NDIS_OID Oid, ULONG cbIn, NDIS_STATUS st,
         if (s_aOidLog[i].Oid == Oid && s_aOidLog[i].bType == bType)
             break;
     }
-    if (i == RTWN_OID_LOG_SLOTS || s_aOidLog[i].bCount >= RTWN_OID_LOG_MAX)
+    if (i == RTWN_OID_LOG_SLOTS ||
+        s_aOidLog[i].bCount >= ((bType == 1) ? RTWN_OID_SET_LOG_MAX : RTWN_OID_LOG_MAX))
         return;
     s_aOidLog[i].bCount++;
     RTWNINIT((TEXT("RTWLANU: OID %s 0x%08x len %u -> 0x%08x (done %u, needed %u)\r\n"),
@@ -741,9 +760,10 @@ static NDIS_STATUS RtwnEnumBss(PRTWN_ADAPTER pAd, PVOID pvBuf, ULONG cbBuf,
 
 //------------------------------------------------------------------------------
 // OID_DOT11_RESET_REQUEST (a method request: DOT11_RESET_REQUEST in,
-// DOT11_STATUS_INDICATION out, same buffer). Completed at once.
+// DOT11_STATUS_INDICATION out, same buffer). A link is ended first
+// (disassociation indicated), then the request completes at once.
 //------------------------------------------------------------------------------
-static NDIS_STATUS RtwnResetRequest(PVOID pvBuf, ULONG cbIn, ULONG cbOut,
+static NDIS_STATUS RtwnResetRequest(PRTWN_ADAPTER pAd, PVOID pvBuf, ULONG cbIn, ULONG cbOut,
                                     PULONG pcbRead, PULONG pcbWritten, PULONG pcbNeeded)
 {
     DOT11_RESET_REQUEST req;
@@ -763,6 +783,7 @@ static NDIS_STATUS RtwnResetRequest(PVOID pvBuf, ULONG cbIn, ULONG cbOut,
     if (req.dot11ResetType < dot11_reset_type_phy || req.dot11ResetType > dot11_reset_type_phy_and_mac)
         return NDIS_STATUS_INVALID_DATA;
 
+    RtwnConnRequest(pAd, RTWN_REQ_RESET);
     if (req.bSetDefaultMIB)
         RtwnSetDefaults();
     RTWNINIT((TEXT("RTWLANU: reset request type %u%s\r\n"), req.dot11ResetType,
@@ -773,6 +794,91 @@ static NDIS_STATUS RtwnResetRequest(PVOID pvBuf, ULONG cbIn, ULONG cbOut,
     *pcbRead = sizeof(DOT11_RESET_REQUEST);
     *pcbWritten = sizeof(DOT11_STATUS_INDICATION);
     return NDIS_STATUS_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
+// OID_DOT11_CONNECT_REQUEST: take the desired SSID and algorithms set
+// before, indicate the connection start, then let the scan thread join
+// (it makes the association and connection completion indications).
+//------------------------------------------------------------------------------
+static NDIS_STATUS RtwnConnectRequest(PRTWN_ADAPTER pAd)
+{
+    DOT11_CONNECTION_START_PARAMETERS start;
+    DOT11_CONNECTION_COMPLETION_PARAMETERS done;
+    WCHAR szSsid[DOT11_SSID_MAX_LENGTH + 1];
+
+    if (s_ulOpMode != DOT11_OPERATION_MODE_EXTENSIBLE_STATION ||
+        RtwnGetValue(OID_DOT11_DESIRED_BSS_TYPE) != dot11_BSS_type_infrastructure)
+    {
+        RTWNWARN((TEXT("RTWLANU: connect request: only infrastructure networks\r\n")));
+        return NDIS_STATUS_INVALID_STATE;
+    }
+    if (s_AuthAlgo == DOT11_AUTH_ALGO_80211_OPEN && s_UcastCipher != DOT11_CIPHER_ALGO_NONE)
+    {
+        // WEP pairs are advertised only for nwifi.dll (see s_aUcastPairs).
+        RTWNWARN((TEXT("RTWLANU: connect request: WEP (cipher 0x%x) not supported\r\n"),
+                  s_UcastCipher));
+        return NDIS_STATUS_NOT_SUPPORTED;
+    }
+
+    pAd->cbDesiredSsid =(s_nSsidDesired > 0) ? s_ssidDesired.uSSIDLength : 0;
+    memcpy(pAd->abDesiredSsid, s_ssidDesired.ucSSID, pAd->cbDesiredSsid);
+    pAd->dwAuthAlgo = s_AuthAlgo;
+    pAd->dwUcastCipher = s_UcastCipher;
+    pAd->dwMcastCipher = s_McastCipher;
+    RtwnSsidText(&s_ssidDesired, szSsid);
+    RTWNINIT((TEXT("RTWLANU: connect request: \"%s\", authentication %u, cipher 0x%x / 0x%x\r\n"),
+              (s_nSsidDesired > 0) ? szSsid : L"", s_AuthAlgo, s_UcastCipher, s_McastCipher));
+
+    memset(&start, 0, sizeof(start));
+    start.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+    start.Header.Revision = DOT11_CONNECTION_START_PARAMETERS_REVISION_1;
+    start.Header.Size = sizeof(start);
+    start.BSSType = dot11_BSS_type_infrastructure;
+    pAd->fConnStarted = TRUE;
+    RtwnNdisIndicate(pAd, NDIS_STATUS_DOT11_CONNECTION_START, NULL, &start, sizeof(start));
+
+    if (!RtwnConnRequest(pAd, RTWN_REQ_CONNECT))
+    {
+        memset(&done, 0, sizeof(done));
+        done.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+        done.Header.Revision = DOT11_CONNECTION_COMPLETION_PARAMETERS_REVISION_1;
+        done.Header.Size = sizeof(done);
+        done.uStatus = DOT11_CONNECTION_STATUS_FAILURE;
+        pAd->fConnStarted = FALSE;
+        RtwnNdisIndicate(pAd, NDIS_STATUS_DOT11_CONNECTION_COMPLETION, NULL, &done, sizeof(done));
+        RTWNWARN((TEXT("RTWLANU: connect request: radio not running\r\n")));
+    }
+    return NDIS_STATUS_SUCCESS;
+}
+
+// OID_DOT11_ENUM_ASSOCIATION_INFO: the AP while associated, else empty.
+static NDIS_STATUS RtwnAssocInfo(PRTWN_ADAPTER pAd, PVOID pvBuf, ULONG cbBuf,
+                                 PULONG pcbWritten, PULONG pcbNeeded)
+{
+    static DOT11_ASSOCIATION_INFO_EX info;
+    static const UCHAR abRates[] = { 0x82, 0x84, 0x8B, 0x96, 0x0C, 0x12, 0x18, 0x24,
+                                     0x30, 0x48, 0x60, 0x6C };
+    ULONG n = 0;
+    DWORD dwUp;
+
+    memset(&info, 0, sizeof(info));
+    if (pAd->dwConnState == RTWN_CONN_RUN)
+    {
+        dwUp = GetTickCount() - pAd->dwAssocTick;
+        memcpy(info.PeerMacAddress, pAd->abBssid, 6);
+        memcpy(info.BSSID, pAd->abBssid, 6);
+        info.usCapabilityInformation = pAd->wBssCapInfo;
+        info.usListenInterval = RTWN_LISTEN_INTERVAL;
+        memcpy(info.ucPeerSupportedRates, abRates, sizeof(abRates));
+        info.usAssociationID = pAd->wAid;
+        info.dot11AssociationState = dot11_assoc_state_auth_assoc;
+        info.dot11PowerMode = dot11_power_mode_active;
+        info.liAssociationUpTime.QuadPart = (LONGLONG)dwUp * 10000;    // 100 ns
+        n = 1;
+    }
+    return RTWN_HDR_LIST(DOT11_ASSOCIATION_INFO_LIST, dot11AssocInfo,
+                         DOT11_ASSOCIATION_INFO_LIST_REVISION_1, &info, n);
 }
 
 //------------------------------------------------------------------------------
@@ -799,6 +905,7 @@ static NDIS_STATUS RtwnOidQuery(PRTWN_ADAPTER pAd, NDIS_OID Oid, PVOID pvBuf, UL
         DOT11_SUPPORTED_DATA_RATES_VALUE_V2 datarates;
         DOT11_DATA_RATE_MAPPING_TABLE       ratemap;
         DOT11_EXTSTA_CAPABILITY             extsta;
+        DOT11_STATISTICS                    dot11stats;
     } u;
     DOT11_PHY_TYPE phyType = dot11_phy_type_erp;
     DOT11_REG_DOMAIN_VALUE regDomain;
@@ -845,6 +952,24 @@ static NDIS_STATUS RtwnOidQuery(PRTWN_ADAPTER pAd, NDIS_OID Oid, PVOID pvBuf, UL
         u.stats.Header.Revision = NDIS_STATISTICS_INFO_REVISION_1;
         u.stats.Header.Size = sizeof(NDIS_STATISTICS_INFO);
         return RtwnWriteInfo(pvBuf, cbBuf, &u.stats, sizeof(u.stats), pcbWritten, pcbNeeded);
+
+    // Mandatory: the ExtSTA layer of nwifi.dll queries it after every reset
+    // and stops its post-reset setup when it fails (then setting "exclude
+    // unencrypted" fails and no connect request is ever sent). One PHY
+    // (OID_DOT11_SUPPORTED_PHY_TYPES), so the structure as declared.
+    case OID_DOT11_STATISTICS:
+        u.dot11stats.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+        u.dot11stats.Header.Revision = DOT11_STATISTICS_REVISION_1;
+        u.dot11stats.Header.Size = sizeof(DOT11_STATISTICS);
+        u.dot11stats.MacUcastCounters.ullReceivedFrameCount = pAd->dwRxToUs;
+        u.dot11stats.MacUcastCounters.ullTransmittedFrameCount = pAd->dwTxMgmt;
+        u.dot11stats.MacUcastCounters.ullTransmittedFailureFrameCount = pAd->dwTxErrors;
+        u.dot11stats.PhyCounters[0].ullTransmittedFrameCount = pAd->dwTxMgmt;
+        u.dot11stats.PhyCounters[0].ullFailedCount = pAd->dwTxErrors;
+        u.dot11stats.PhyCounters[0].ullReceivedFrameCount = pAd->dwRxFrames;
+        u.dot11stats.PhyCounters[0].ullFCSErrorCount = pAd->dwRxBad;
+        return RtwnWriteInfo(pvBuf, cbBuf, &u.dot11stats, sizeof(u.dot11stats),
+                             pcbWritten, pcbNeeded);
 
     case OID_802_3_PERMANENT_ADDRESS:
     case OID_802_3_CURRENT_ADDRESS:
@@ -974,8 +1099,7 @@ static NDIS_STATUS RtwnOidQuery(PRTWN_ADAPTER pAd, NDIS_OID Oid, PVOID pvBuf, UL
                              s_aMcastPairs, RTWN_COUNT(s_aMcastPairs));
 
     case OID_DOT11_ENUM_ASSOCIATION_INFO:
-        return RTWN_HDR_LIST(DOT11_ASSOCIATION_INFO_LIST, dot11AssocInfo,
-                             DOT11_ASSOCIATION_INFO_LIST_REVISION_1, NULL, 0);
+        return RtwnAssocInfo(pAd, pvBuf, cbBuf, pcbWritten, pcbNeeded);
 
     case OID_DOT11_PMKID_LIST:
         return RTWN_HDR_LIST(DOT11_PMKID_LIST, PMKIDs, DOT11_PMKID_LIST_REVISION_1, NULL, 0);
@@ -1123,13 +1247,14 @@ static NDIS_STATUS RtwnOidSet(PRTWN_ADAPTER pAd, PNDIS_OID_REQUEST pReq, NDIS_OI
         return NDIS_STATUS_SUCCESS;
 
     case OID_DOT11_RESET_REQUEST:
-        return RtwnResetRequest(pvBuf, cbBuf, cbBuf, pcbRead, &ulWritten, pcbNeeded);
+        return RtwnResetRequest(pAd, pvBuf, cbBuf, cbBuf, pcbRead, &ulWritten, pcbNeeded);
 
     case OID_DOT11_CONNECT_REQUEST:
-        RTWNWARN((TEXT("RTWLANU: connect request: not implemented yet (W5), failed\r\n")));
-        return NDIS_STATUS_FAILURE;
+        return RtwnConnectRequest(pAd);
 
     case OID_DOT11_DISCONNECT_REQUEST:
+        RTWNINIT((TEXT("RTWLANU: disconnect request\r\n")));
+        RtwnConnRequest(pAd, RTWN_REQ_DISCONNECT);
         return NDIS_STATUS_SUCCESS;
 
     // Accepted and ignored for now: keys and lists used once associated
@@ -1194,7 +1319,7 @@ static NDIS_STATUS RtwnMpOidRequest(NDIS_HANDLE hContext, PNDIS_OID_REQUEST pReq
         Oid = pReq->DATA.METHOD_INFORMATION.Oid;
         cbIn = pReq->DATA.METHOD_INFORMATION.InputBufferLength;
         if (Oid == OID_DOT11_RESET_REQUEST)
-            st = RtwnResetRequest(pReq->DATA.METHOD_INFORMATION.InformationBuffer, cbIn,
+            st = RtwnResetRequest(pAd, pReq->DATA.METHOD_INFORMATION.InformationBuffer, cbIn,
                                   pReq->DATA.METHOD_INFORMATION.OutputBufferLength,
                                   &cbRead, &cbDone, &cbNeeded);
         else if (Oid == OID_DOT11_ENUM_BSS_LIST)
@@ -1342,12 +1467,12 @@ static VOID RtwnMpUnload(PDRIVER_OBJECT pDriverObject)
 }
 
 //------------------------------------------------------------------------------
-// Scan confirm, from the scan thread
+// Status indications (scan thread, OID handler)
 //------------------------------------------------------------------------------
-void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk)
+BOOL RtwnNdisIndicate(PRTWN_ADAPTER pAd, LONG lStatus, PVOID pvRequestId,
+                      PVOID pvBuf, DWORD cb)
 {
     NDIS_STATUS_INDICATION ind;
-    NDIS_STATUS stScan = fOk ? NDIS_STATUS_SUCCESS : NDIS_STATUS_FAILURE;
     BOOL fSent = FALSE;
 
     EnterCriticalSection(&pAd->csNdis);
@@ -1358,16 +1483,25 @@ void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk)
         ind.Header.Revision = NDIS_STATUS_INDICATION_REVISION_1;
         ind.Header.Size = sizeof(NDIS_STATUS_INDICATION);
         ind.SourceHandle = pAd->hMiniport;
-        ind.StatusCode = NDIS_STATUS_DOT11_SCAN_CONFIRM;
+        ind.StatusCode = (NDIS_STATUS)lStatus;
         ind.RequestId = pvRequestId;
-        ind.StatusBuffer = &stScan;
-        ind.StatusBufferSize = sizeof(stScan);
+        ind.StatusBuffer = pvBuf;
+        ind.StatusBufferSize = cb;
         NdisMIndicateStatusEx(pAd->hMiniport, &ind);
         fSent = TRUE;
     }
     LeaveCriticalSection(&pAd->csNdis);
-    RTWNINIT((TEXT("RTWLANU: scan confirm 0x%08x%s\r\n"), stScan,
-              fSent ? TEXT("") : TEXT(" (miniport not active, dropped)")));
+    if (!fSent)
+        RTWNWARN((TEXT("RTWLANU: status 0x%08x not indicated (miniport not active)\r\n"), lStatus));
+    return fSent;
+}
+
+void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk)
+{
+    NDIS_STATUS stScan = fOk ? NDIS_STATUS_SUCCESS : NDIS_STATUS_FAILURE;
+
+    if (RtwnNdisIndicate(pAd, NDIS_STATUS_DOT11_SCAN_CONFIRM, pvRequestId, &stScan, sizeof(stScan)))
+        RTWNINIT((TEXT("RTWLANU: scan confirm 0x%08x\r\n"), stScan));
 }
 
 //------------------------------------------------------------------------------

@@ -7,13 +7,14 @@ first attempt, `MCUFWDL` ends at `0x000300C6` = RAM code, checksum OK, ready).
 It then sets up the MAC, DMA, baseband and radio, and runs a passive
 receive-only scan of channels 1-13 that logs the networks it hears
 (verified: radio init ~560 ms including the firmware, both nearby access
-points found with correct SSID, channel and plausible RSSI). It transmits
-nothing.
+points found with correct SSID, channel and plausible RSSI).
 
 Then it registers an NDIS 6 Native 802.11 (ExtSTA) miniport: the OS asks for
 scans and reads the list of networks heard (verified: Native Wi-Fi binds, and
-the networks appear in the CE wireless UI); connecting is not implemented
-yet (W5).
+the networks appear in the CE wireless UI). Connecting to an open network
+works (verified 2026-12-03: authentication and association with an open AP,
+the CE UI reports the connection); there is no data path yet, so no IP
+address (W5).
 
 The receive sensitivity is set by a dynamic initial gain loop (DIG, see
 below); verified on both adapter positions tested: every nearby network gets
@@ -93,8 +94,12 @@ its full beacon count once it settles.
   applied, yet OFDM beacons were still received in full once the IGI was
   high enough, so the receive gain came from the IGI, not from the IQ
   calibration. Cause of the failed boot: open.
-- Not done yet (transmit side, W5): per-channel TX power, EDCA, rate
-  fallback.
+- Transmit power is set per channel group (1-2, 3-5, 6-8, 9-11, 12-13, 14)
+  from the eFuse map (CCK and HT40 indexes at 0x10/0x16, OFDM and HT20
+  differences at 0x1B; FreeBSD `r88e_get_txpower`), when `RtwnSetChannel`
+  enters a new group; each group's values are logged once
+  (`TX power group N`). EDCA parameters come from the MAC table. Not done:
+  rate fallback tables (no rate control yet).
 - Receive: 4 bulk IN transfers of 16 KB stay queued. One transfer holds
   `PKTCNT` frames, each a 24-byte descriptor + PHY status (`RX_DRVINFO_SZ`
   = 4, 32 bytes) + frame, padded to 128 bytes. Transfers whose first
@@ -162,7 +167,14 @@ its full beacon count once it settles.
   (`NdisMRegisterMiniportDriver`, NDIS 6.0), then `MiniportInitializeEx`,
   which sets the registration, general (`NdisMediumNative802_11`, IfType 71,
   MTU 1500, 54 Mbit/s) and Native 802.11 attributes (one ERP PHY with the
-  b/g rates, ExtSTA, open/none and RSNA-PSK/CCMP algorithm pairs). On USB
+  b/g rates, ExtSTA, algorithm pairs open/none, open/WEP and RSNA-PSK/CCMP).
+  **Trap:** the open/WEP pairs must stay although WEP is not implemented (a
+  WEP connect request is refused). `nwifi.dll`'s ExtSTA layer
+  (`UpdatePrivacySupported`) marks the adapter privacy-capable only if a pair
+  has the enabled authentication algorithm and a cipher other than none;
+  otherwise it refuses `OID_DOT11_EXCLUDE_UNENCRYPTED` (even FALSE) itself,
+  the log shows `[WLANSEC] MSMSetExcludeUnencrypted failed, Error 50` and no
+  connect request ever reaches the driver. On USB
   detach `NdisDeregisterAdapter` halts it before the USB side stops. Built
   with `NDIS60_MINIPORT` and the defines of the in-tree `ar6k2_nwf` sample.
 - The general attributes report the media as connected, as `ar6k2_nwf`
@@ -171,33 +183,80 @@ its full beacon count once it settles.
   USHORT / ULONG) live in a table (`s_aValues`, settable ones keep what the
   OS sets, reset by `OID_DOT11_RESET_REQUEST` with `bSetDefaultMIB`); lists
   and structures are built per query. Nothing is pended. Unknown sets are
-  accepted, unknown queries return `NDIS_STATUS_NOT_SUPPORTED`; each OID is
-  logged the first time it is seen per request type
+  accepted, unknown queries return `NDIS_STATUS_NOT_SUPPORTED`. Queries and
+  methods are logged the first time each OID is seen, sets the first 20 times
   (`OID query|set|method 0x... len -> status`).
 - Scan: `OID_DOT11_SCAN_REQUEST` wakes the scan thread for one sweep and
   returns; when the sweep ends the miniport indicates
   `NDIS_STATUS_DOT11_SCAN_CONFIRM` with the request's `RequestId`. A request
   while one is running gets `NDIS_STATUS_DOT11_MEDIA_IN_USE`. The scan is
-  passive whatever the request asks (no probe requests until TX exists).
+  passive whatever the request asks (no probe requests).
 - `OID_DOT11_ENUM_BSS_LIST` (query or method): a `DOT11_BYTE_ARRAY` of packed
   `DOT11_BSS_ENTRY`s (each built in an aligned local and copied, because the
   64-bit fields of a packed entry can be unaligned): PHY 0, centre frequency
   in MHz, BSSID, type from the capability bits, last RSSI, link quality
   (-100 dBm = 0 .. -50 dBm = 100), beacon interval, TSF, host time,
   capability, IEs. `OID_DOT11_FLUSH_BSS_LIST` empties the table.
-- `OID_DOT11_RESET_REQUEST` completes at once with `DOT11_STATUS_RESET_CONFIRM`.
+- `OID_DOT11_RESET_REQUEST` ends a link first (see below), then completes
+  with `DOT11_STATUS_RESET_CONFIRM`.
+- `OID_DOT11_CONNECT_REQUEST` copies the desired SSID and the algorithms set
+  before, indicates `NDIS_STATUS_DOT11_CONNECTION_START` (infrastructure) and
+  hands the join to the scan thread; `OID_DOT11_DISCONNECT_REQUEST` waits for
+  the scan thread to end the link. `OID_DOT11_ENUM_ASSOCIATION_INFO` returns
+  the AP while associated.
 - Seen from CE 7 Native Wi-Fi (verified 2026-12-02): after initialize and
   a few pause/restart cycles while protocols bind, a reset request (PHY+MAC,
   default MIB), operation mode set to ExtSTA, then queries of the enabled
   algorithms, rate set and power state. It queries `OID_DOT11_STATISTICS`
-  and `OID_GEN_SUPPORTED_GUIDS` (both refused, no harm). It reads the BSS
+  after every reset (answered with our counters, one PHY; refusing it trips a
+  `DEBUGCHK` in its `extsta\init.c`) and `OID_GEN_SUPPORTED_GUIDS` (refused,
+  no harm). It reads the BSS
   list after every scan confirm, first with a small buffer (overflow + bytes
   needed), then whole. Picking a network in the UI sends: reset, desired
-  SSID, BSS type, authentication and cipher algorithms, then a scan.
+  SSID, BSS type, authentication and cipher algorithms, exclude unencrypted,
+  then the connect request (after a scan if one is pending).
   `OID_DOT11_MEDIA_STREAMING_ENABLED` arrives as 4 bytes (we keep the first).
-- Not done (W5): sends complete with `NDIS_STATUS_MEDIA_DISCONNECTED`,
-  `OID_DOT11_CONNECT_REQUEST` fails, keys are accepted and ignored,
-  `OID_DOT11_STATISTICS` is not supported.
+- Not done (W5): sends complete with `NDIS_STATUS_MEDIA_DISCONNECTED`, no
+  received data is indicated, keys are accepted and ignored.
+
+## Transmit and connect (`rtwlanutx.c`, `rtwlanuconn.c`)
+
+Verified 2026-12-03 with an open 802.11b/g AP on channel 11 at -58 dBm:
+authenticated on the first try (22 ms), associated (AID 1, 40 ms, 2 frames
+sent); the OS accepted the association and connection completions and reported
+the connection as succeeded. Untested so far: the AP ending the link, beacon
+loss, disconnect from the UI.
+
+
+- Transmit: management frames only, one at a time from the scan thread, each
+  a synchronous bulk OUT transfer on the first OUT endpoint (high queue,
+  which also carries the management queue): a 32-byte descriptor (OpenBSD
+  `urtwn_tx_fill_desc` settings: management queue, MAC ID 0, 802.11b rate
+  table, fixed CCK 1 Mbit/s, hardware sequence number; checksum = XOR of the
+  first 16 16-bit words at byte 28), then the frame without FCS.
+- Join (`RtwnConnect`, scan thread): open networks only (authentication
+  open, cipher none; anything else ends with candidate list exhausted). Picks
+  the strongest network heard in the last 60 s with the desired SSID and no
+  privacy bit, after one sweep if none; tunes its channel; indicates the
+  association start; open system authentication (3 tries, 300 ms each), then
+  association (3 tries, 500 ms each; capability ESS plus the AP's short
+  preamble / short slot bits, listen interval 10, SSID, rates 1-18 Mbit/s and
+  extended rates 24-54). Then the MAC gets the BSSID, beacon interval, slot
+  time, `MSR` infrastructure and `RCR.CBSSID_DATA`, and the OS gets the
+  association completion (active PHY 0, then the beacon, association request
+  and response bodies without MAC headers), the connection completion and a
+  link state "connected". A failure after the association start indicates
+  the association completion with the reason (unreachable, refused with the
+  AP's status code, cancelled) and a failed connection completion.
+- The RX thread queues management frames that the AP being joined addresses
+  to us (authentication, (re)association response, deauthentication,
+  disassociation; 4 slots) for the scan thread.
+- While connected: the AP's deauthentication / disassociation, or no beacon
+  from it for 10 s, ends the link (disassociation indicated with the
+  `PEER_DEAUTHENTICATED` / `PEER_DISASSOCIATED` reason or `UNREACHABLE`, link
+  state disconnected). Scan requests are confirmed without a sweep (leaving
+  the channel would lose the link). A disconnect or reset request sends a
+  deauthentication (reason 3) and indicates the disassociation.
 
 ## Operating system side
 

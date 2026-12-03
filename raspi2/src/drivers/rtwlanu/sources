@@ -4,7 +4,8 @@
 # Identifies the chip and reads the eFuse (MAC address); on the RTL8188EU
 # powers it on, starts the firmware (\Windows\rtl8188eufw.bin), sets up the
 # radio and scans passively. The same DLL is an NDIS 6 Native 802.11 (ExtSTA)
-# miniport (scan and network list so far, no data path yet). Needs SYSGEN_USB
+# miniport (scan, network list, connect to open networks; no data path yet).
+# Needs SYSGEN_USB
 # (USBD) and SYSGEN_ETH_80211_NWIFI (Native Wi-Fi, NDIS).
 
 TARGETNAME=rtwlanu
@@ -21,6 +22,8 @@ SOURCES= \
     rtwlanufw.c \
     rtwlanuinit.c \
     rtwlanurx.c \
+    rtwlanutx.c \
+    rtwlanuconn.c \
     rtwlanundis.c
 
 TARGETLIBS= \
