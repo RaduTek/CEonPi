@@ -19,9 +19,12 @@
 // While connected, the AP's deauthentication or disassociation, or no
 // beacon for RTWN_BEACON_LOSS_MS, ends the link (disassociation indicated).
 //
-// Only open networks without encryption (W5); WPA2 comes with W6. No data
-// frames yet. The RX thread passes the management frames addressed to us
-// by the AP through a small queue (RtwnConnRxMgmt).
+// Open networks and WPA2-PSK with CCMP: for WPA2 the association request
+// carries our RSN element (the AP's group cipher, pairwise CCMP, PSK) and
+// the OS runs the 4-way handshake over the data path once associated, then
+// sets the keys (rtwlanukey.c, cleared again whenever the link goes down).
+// The RX thread passes the management frames addressed to us by the AP
+// through a small queue (RtwnConnRxMgmt).
 //
 // Our own code, after IEEE 802.11-2007 clause 7 (frame formats) and the
 // documented Native 802.11 indications (windot11.h).
@@ -45,7 +48,15 @@
 #define WLAN_CAP_SHORT_SLOT     0x0400
 #define WLAN_IE_SSID            0
 #define WLAN_IE_RATES           1
+#define WLAN_IE_RSN             48
 #define WLAN_IE_XRATES          50
+
+// RSN element suites (OUI 00-0F-AC + type)
+#define WLAN_RSN_CIPHER_TKIP    2
+#define WLAN_RSN_CIPHER_CCMP    4
+#define WLAN_RSN_AKM_PSK        2
+#define WLAN_RSN_CAP_MFPR       0x0040  // management frame protection required
+static const UCHAR s_abRsnOui[3] = { 0x00, 0x0F, 0xAC };
 #define WLAN_AUTH_OPEN          0
 #define WLAN_REASON_LEAVING     3       // deauthenticated: station is leaving
 
@@ -69,6 +80,16 @@ static DWORD s_cbAssocReq;
 static UCHAR s_abFrame[RTWN_MGMT_MAX];
 static UCHAR s_abInd[sizeof(DOT11_ASSOCIATION_COMPLETION_PARAMETERS) + sizeof(ULONG) +
                      sizeof(s_abBeacon) + 2 * RTWN_MGMT_MAX];
+static UCHAR s_bGroupSuite;     // AP's group cipher (RSN suite type), WPA2 joins
+
+// What the AP's RSN element offers (RtwnParseRsn)
+typedef struct
+{
+    UCHAR   bGroup;             // group cipher suite type (00-0F-AC-n), 0 = other OUI
+    BOOL    fCcmp;              // CCMP among the pairwise ciphers
+    BOOL    fPsk;               // PSK among the key management suites
+    WORD    wCaps;              // RSN capabilities
+} RTWN_RSN_INFO;
 
 static WORD RtwnGet16(const UCHAR *p)
 {
@@ -331,6 +352,63 @@ static BOOL RtwnSendDeauth(PRTWN_ADAPTER pAd, WORD wReason)
     return RtwnTxMgmt(pAd, ab, off + 2);
 }
 
+// The AP's RSN element (IEEE 802.11-2007 7.3.2.25) from its beacon IEs.
+// Absent trailing fields take the standard defaults (CCMP group and
+// pairwise, 802.1X key management). FALSE if there is no RSN element or
+// it is malformed.
+static BOOL RtwnParseRsn(const UCHAR *pIes, DWORD cbIes, RTWN_RSN_INFO *pInfo)
+{
+    const UCHAR *p = NULL;
+    DWORD off = 0, cb = 0, n, i;
+
+    while (off + 2 <= cbIes && off + 2 + pIes[off + 1] <= cbIes)
+    {
+        if (pIes[off] == WLAN_IE_RSN)
+        {
+            p = pIes + off + 2;
+            cb = pIes[off + 1];
+            break;
+        }
+        off += 2 + pIes[off + 1];
+    }
+    if (p == NULL || cb < 2 || RtwnGet16(p) != 1)
+        return FALSE;
+
+    pInfo->bGroup = WLAN_RSN_CIPHER_CCMP;
+    pInfo->fCcmp = TRUE;
+    pInfo->fPsk = FALSE;
+    pInfo->wCaps = 0;
+    off = 2;
+    if (off + 4 > cb)
+        return TRUE;
+    pInfo->bGroup = (memcmp(p + off, s_abRsnOui, 3) == 0) ? p[off + 3] : 0;
+    off += 4;
+    if (off + 2 > cb)
+        return TRUE;
+    n = RtwnGet16(p + off);
+    off += 2;
+    if (off + 4 * n > cb)
+        return FALSE;
+    pInfo->fCcmp = FALSE;
+    for (i = 0; i < n; i++)
+        if (memcmp(p + off + 4 * i, s_abRsnOui, 3) == 0 && p[off + 4 * i + 3] == WLAN_RSN_CIPHER_CCMP)
+            pInfo->fCcmp = TRUE;
+    off += 4 * n;
+    if (off + 2 > cb)
+        return TRUE;
+    n = RtwnGet16(p + off);
+    off += 2;
+    if (off + 4 * n > cb)
+        return FALSE;
+    for (i = 0; i < n; i++)
+        if (memcmp(p + off + 4 * i, s_abRsnOui, 3) == 0 && p[off + 4 * i + 3] == WLAN_RSN_AKM_PSK)
+            pInfo->fPsk = TRUE;
+    off += 4 * n;
+    if (off + 2 <= cb)
+        pInfo->wCaps = RtwnGet16(p + off);
+    return TRUE;
+}
+
 // Built once per join into s_abAssocReq (kept for the completion indication).
 static void RtwnBuildAssocReq(PRTWN_ADAPTER pAd)
 {
@@ -349,6 +427,29 @@ static void RtwnBuildAssocReq(PRTWN_ADAPTER pAd)
     p[off++] = sizeof(s_abRates);
     memcpy(p + off, s_abRates, sizeof(s_abRates));
     off += sizeof(s_abRates);
+    if (pAd->dwAuthAlgo == DOT11_AUTH_ALGO_RSNA_PSK)
+    {
+        // RSN: version 1, the AP's group cipher, pairwise CCMP, PSK, no
+        // capabilities, no PMKID (the OS reads it back from the association
+        // completion for its handshake message 2).
+        p[off++] = WLAN_IE_RSN;
+        p[off++] = 20;
+        RtwnPut16(p + off, 1);
+        off += 2;
+        memcpy(p + off, s_abRsnOui, 3);
+        p[off + 3] = s_bGroupSuite;
+        off += 4;
+        RtwnPut16(p + off, 1);
+        memcpy(p + off + 2, s_abRsnOui, 3);
+        p[off + 5] = WLAN_RSN_CIPHER_CCMP;
+        off += 6;
+        RtwnPut16(p + off, 1);
+        memcpy(p + off + 2, s_abRsnOui, 3);
+        p[off + 5] = WLAN_RSN_AKM_PSK;
+        off += 6;
+        RtwnPut16(p + off, 0);
+        off += 2;
+    }
     p[off++] = WLAN_IE_XRATES;
     p[off++] = sizeof(s_abXRates);
     memcpy(p + off, s_abXRates, sizeof(s_abXRates));
@@ -372,6 +473,7 @@ static void RtwnHwLinkDown(PRTWN_ADAPTER pAd)
 {
     RtwnSetBits1(pAd, R92C_MSR, R92C_MSR_NETTYPE_MASK, R92C_MSR_NETTYPE_NOLINK);
     RtwnSetBits4(pAd, R92C_RCR, R92C_RCR_CBSSID_DATA, 0);
+    RtwnKeyClearAll(pAd);
 }
 
 //------------------------------------------------------------------------------
@@ -421,28 +523,51 @@ static void RtwnConnect(PRTWN_ADAPTER pAd)
     WCHAR szSsid[33];
     DWORD dwTry, dwRes, cb = 0, dwStart = GetTickCount();
     WORD wStatus;
+    BOOL fRsn;
+    RTWN_RSN_INFO rsn;
 
     RtwnSsidToText(pAd->abDesiredSsid, pAd->cbDesiredSsid, szSsid);
-    if (pAd->dwAuthAlgo != DOT11_AUTH_ALGO_80211_OPEN ||
-        pAd->dwUcastCipher != DOT11_CIPHER_ALGO_NONE)
+    fRsn = (pAd->dwAuthAlgo == DOT11_AUTH_ALGO_RSNA_PSK &&
+            pAd->dwUcastCipher == DOT11_CIPHER_ALGO_CCMP);
+    if (!fRsn && (pAd->dwAuthAlgo != DOT11_AUTH_ALGO_80211_OPEN ||
+                  pAd->dwUcastCipher != DOT11_CIPHER_ALGO_NONE))
     {
-        RTWNWARN((TEXT("RTWLANU: connect to \"%s\": authentication %u / cipher 0x%x not supported yet (open networks only)\r\n"),
+        RTWNWARN((TEXT("RTWLANU: connect to \"%s\": authentication %u / cipher 0x%x not supported (open or WPA2-PSK with CCMP only)\r\n"),
                   szSsid, pAd->dwAuthAlgo, pAd->dwUcastCipher));
         RtwnIndConnComplete(pAd, DOT11_CONNECTION_STATUS_CANDIDATE_LIST_EXHAUSTED);
         return;
     }
 
-    if (pAd->cbDesiredSsid == 0 || !RtwnPickBss(pAd, FALSE, &bss))
+    if (pAd->cbDesiredSsid == 0 || !RtwnPickBss(pAd, fRsn, &bss))
     {
         RTWNINIT((TEXT("RTWLANU: connect to \"%s\": not in the list, scanning\r\n"), szSsid));
-        if (pAd->cbDesiredSsid == 0 || !RtwnSweep(pAd) || !RtwnPickBss(pAd, FALSE, &bss))
+        if (pAd->cbDesiredSsid == 0 || !RtwnSweep(pAd) || !RtwnPickBss(pAd, fRsn, &bss))
         {
-            RTWNWARN((TEXT("RTWLANU: connect to \"%s\": no open network with this SSID heard\r\n"),
-                      szSsid));
+            RTWNWARN((TEXT("RTWLANU: connect to \"%s\": no %s network with this SSID heard\r\n"),
+                      szSsid, fRsn ? TEXT("protected") : TEXT("open")));
             RtwnIndConnComplete(pAd, DOT11_CONNECTION_STATUS_CANDIDATE_LIST_EXHAUSTED);
             return;
         }
     }
+
+    // WPA2: the AP must offer CCMP and PSK, with a CCMP group cipher (TKIP
+    // group keys would need software Michael MIC) and without requiring
+    // management frame protection.
+    if (fRsn)
+    {
+        memset(&rsn, 0, sizeof(rsn));
+        if (!RtwnParseRsn(bss.abIes, bss.cbIes, &rsn) || !rsn.fCcmp || !rsn.fPsk ||
+            rsn.bGroup != WLAN_RSN_CIPHER_CCMP || (rsn.wCaps & WLAN_RSN_CAP_MFPR))
+        {
+            RTWNWARN((TEXT("RTWLANU: connect to \"%s\": the AP's RSN element does not fit (CCMP %u, PSK %u, group cipher %u, capabilities 0x%04x); only WPA2-PSK with CCMP\r\n"),
+                      szSsid, rsn.fCcmp, rsn.fPsk, rsn.bGroup, rsn.wCaps));
+            RtwnIndConnComplete(pAd, DOT11_CONNECTION_STATUS_CANDIDATE_LIST_EXHAUSTED);
+            return;
+        }
+        s_bGroupSuite = rsn.bGroup;
+        pAd->dwMcastCipher = DOT11_CIPHER_ALGO_CCMP;
+    }
+    RtwnKeyClearAll(pAd);
 
     // Beacon body for the completion: timestamp, interval, capability, IEs.
     memcpy(s_abBeacon, &bss.ullTimestamp, 8);

@@ -23,7 +23,7 @@
 // passive sweep in the scan thread; NDIS_STATUS_DOT11_SCAN_CONFIRM is
 // indicated when it ends), read the networks heard
 // (OID_DOT11_ENUM_BSS_LIST, with each network's beacon IEs) and connect to
-// an open network: OID_DOT11_CONNECT_REQUEST indicates the connection
+// an open or WPA2-PSK network: OID_DOT11_CONNECT_REQUEST indicates the connection
 // start and hands the join to the scan thread (rtwlanuconn.c), which makes
 // the other indications.
 //
@@ -35,8 +35,16 @@
 // group, not our own echoed back) are copied into one buffer, QoS data
 // turned into plain data, and indicated with a DOT11_EXTSTA_RECV_CONTEXT
 // and NDIS_RECEIVE_FLAGS_RESOURCES (NDIS copies what it keeps), under
-// csNdis so that pause and halt never race an indication. No keys yet:
-// protected frames are dropped.
+// csNdis so that pause and halt never race an indication.
+//
+// WPA2 (rtwlanukey.c): the OS sets the pairwise key
+// (OID_DOT11_CIPHER_KEY_MAPPING_KEY) and group keys
+// (OID_DOT11_CIPHER_DEFAULT_KEY) after its handshake. Sends are encrypted
+// whenever the pairwise key is there, unless the send context exempts the
+// frame always. Protected frames received (decrypted by the chip) lose the
+// CCMP header, the MIC and the Protected bit before the indication;
+// unencrypted ones are dropped while OID_DOT11_EXCLUDE_UNENCRYPTED is set,
+// except EtherTypes on the privacy exemption list.
 //
 // OID requests are serialized by NDIS and never pended here (a disconnect
 // or reset waits for the scan thread). Queries and methods are logged the
@@ -97,8 +105,7 @@ static const CHAR s_szVendor[] = "Realtek RTL8188EU USB Wi-Fi (rtwlanu)";
 static const UCHAR s_abRates[] = { 2, 4, 11, 22, 12, 18, 24, 36, 48, 72, 96, 108 };
 #define RTWN_NUM_RATES          (sizeof(s_abRates) / sizeof(s_abRates[0]))
 
-// Authentication / cipher pairs offered to the OS. WPA2-PSK (CCMP) is
-// advertised so secured networks are listed; it is implemented in W6.
+// Authentication / cipher pairs offered to the OS: open and WPA2-PSK (CCMP).
 // Open + WEP is advertised but not implemented (WEP networks will fail to
 // connect): nwifi.dll's ExtSTA layer (UpdatePrivacySupported) marks the
 // adapter as privacy-capable only if some pair has the enabled
@@ -794,8 +801,12 @@ static NDIS_STATUS RtwnResetRequest(PRTWN_ADAPTER pAd, PVOID pvBuf, ULONG cbIn, 
         return NDIS_STATUS_INVALID_DATA;
 
     RtwnConnRequest(pAd, RTWN_REQ_RESET);
+    RtwnKeyClearAll(pAd);
     if (req.bSetDefaultMIB)
+    {
         RtwnSetDefaults();
+        RtwnKeySetExemptions(pAd, NULL, 0);
+    }
     RTWNINIT((TEXT("RTWLANU: reset request type %u%s\r\n"), req.dot11ResetType,
               req.bSetDefaultMIB ? TEXT(", default MIB") : TEXT("")));
 
@@ -1140,6 +1151,117 @@ static NDIS_STATUS RtwnOidQuery(PRTWN_ADAPTER pAd, NDIS_OID Oid, PVOID pvBuf, UL
 }
 
 //------------------------------------------------------------------------------
+// Keys from the OS (WPA2 handshake): CCMP only, installed in the chip by
+// RtwnKeySet (rtwlanukey.c).
+//------------------------------------------------------------------------------
+
+// CCMP key material: the 16-byte key itself, or a DOT11_KEY_ALGO_CCMP
+// (initial packet number, key length, key), which is the form Microsoft's
+// rtlnwifi.lib accepts for CCMP. NULL if neither.
+static const UCHAR *RtwnCcmpKey(const UCHAR *pb, ULONG cb)
+{
+    ULONG cbKey;
+
+    if (cb == RTWN_KEY_LEN)
+        return pb;
+    if (cb >= FIELD_OFFSET(DOT11_KEY_ALGO_CCMP, ucCCMPKey) + RTWN_KEY_LEN)
+    {
+        memcpy(&cbKey, pb + FIELD_OFFSET(DOT11_KEY_ALGO_CCMP, ulCCMPKeyLength), sizeof(cbKey));
+        if (cbKey == RTWN_KEY_LEN)
+            return pb + FIELD_OFFSET(DOT11_KEY_ALGO_CCMP, ucCCMPKey);
+    }
+    return NULL;
+}
+
+// OID_DOT11_CIPHER_KEY_MAPPING_KEY: a DOT11_BYTE_ARRAY of packed
+// DOT11_CIPHER_KEY_MAPPING_KEY_VALUEs (the pairwise key of the AP).
+static NDIS_STATUS RtwnSetKeyMapping(PRTWN_ADAPTER pAd, PVOID pvBuf, ULONG cbBuf, PULONG pcbNeeded)
+{
+    PDOT11_BYTE_ARRAY pArr = (PDOT11_BYTE_ARRAY)pvBuf;
+    DOT11_CIPHER_KEY_MAPPING_KEY_VALUE kv;
+    const ULONG cbFixed = FIELD_OFFSET(DOT11_CIPHER_KEY_MAPPING_KEY_VALUE, ucKey);
+    const UCHAR *p, *pKey;
+    ULONG cbLeft, cbEntry;
+    TCHAR szMac[20];
+
+    if (cbBuf < FIELD_OFFSET(DOT11_BYTE_ARRAY, ucBuffer) ||
+        cbBuf < FIELD_OFFSET(DOT11_BYTE_ARRAY, ucBuffer) + pArr->uNumOfBytes)
+    {
+        *pcbNeeded = FIELD_OFFSET(DOT11_BYTE_ARRAY, ucBuffer) +
+                     ((cbBuf >= FIELD_OFFSET(DOT11_BYTE_ARRAY, ucBuffer)) ? pArr->uNumOfBytes : 0);
+        return NDIS_STATUS_INVALID_LENGTH;
+    }
+    p = pArr->ucBuffer;
+    cbLeft = pArr->uNumOfBytes;
+    while (cbLeft >= cbFixed)
+    {
+        memcpy(&kv, p, cbFixed);
+        cbEntry = cbFixed + kv.usKeyLength;
+        if (cbEntry > cbLeft)
+            return NDIS_STATUS_INVALID_DATA;
+        RtwnFormatMac(kv.PeerMacAddr, szMac);
+        RTWNINIT((TEXT("RTWLANU: key mapping key: %s, algorithm 0x%x, direction %u, %s, %u bytes of key material\r\n"),
+                  szMac, kv.AlgorithmId, kv.Direction, kv.bDelete ? TEXT("delete") : TEXT("set"),
+                  kv.usKeyLength));
+        if (kv.bDelete)
+        {
+            RtwnKeySet(pAd, RTWN_KEY_PAIR_SLOT, kv.PeerMacAddr, NULL);
+        }
+        else if (kv.AlgorithmId != DOT11_CIPHER_ALGO_CCMP ||
+                 (pKey = RtwnCcmpKey(p + cbFixed, kv.usKeyLength)) == NULL)
+        {
+            RTWNWARN((TEXT("RTWLANU: key mapping key refused (CCMP only)\r\n")));
+            return NDIS_STATUS_NOT_SUPPORTED;
+        }
+        else if (!RtwnKeySet(pAd, RTWN_KEY_PAIR_SLOT, kv.PeerMacAddr, pKey))
+        {
+            return NDIS_STATUS_FAILURE;
+        }
+        p += cbEntry;
+        cbLeft -= cbEntry;
+    }
+    return (cbLeft == 0) ? NDIS_STATUS_SUCCESS : NDIS_STATUS_INVALID_DATA;
+}
+
+// OID_DOT11_CIPHER_DEFAULT_KEY: a group key (key index 1-3 for WPA2).
+static NDIS_STATUS RtwnSetDefaultKey(PRTWN_ADAPTER pAd, PVOID pvBuf, ULONG cbBuf, PULONG pcbNeeded)
+{
+    DOT11_CIPHER_DEFAULT_KEY_VALUE kv;
+    const ULONG cbFixed = FIELD_OFFSET(DOT11_CIPHER_DEFAULT_KEY_VALUE, ucKey);
+    const UCHAR *pKey;
+
+    if (cbBuf < cbFixed)
+    {
+        *pcbNeeded = sizeof(DOT11_CIPHER_DEFAULT_KEY_VALUE);
+        return NDIS_STATUS_INVALID_LENGTH;
+    }
+    memcpy(&kv, pvBuf, cbFixed);
+    if (cbBuf < cbFixed + kv.usKeyLength)
+    {
+        *pcbNeeded = cbFixed + kv.usKeyLength;
+        return NDIS_STATUS_INVALID_LENGTH;
+    }
+    RTWNINIT((TEXT("RTWLANU: default key %u: algorithm 0x%x, %s%s, %u bytes of key material\r\n"),
+              kv.uKeyIndex, kv.AlgorithmId, kv.bDelete ? TEXT("delete") : TEXT("set"),
+              kv.bStatic ? TEXT(" static") : TEXT(""), kv.usKeyLength));
+    if (kv.uKeyIndex >= RTWN_KEY_GROUP_MAX)
+        return NDIS_STATUS_INVALID_DATA;
+    if (kv.bDelete)
+    {
+        RtwnKeySet(pAd, kv.uKeyIndex, NULL, NULL);
+        return NDIS_STATUS_SUCCESS;
+    }
+    pKey = (kv.AlgorithmId == DOT11_CIPHER_ALGO_CCMP) ?
+           RtwnCcmpKey((const UCHAR *)pvBuf + cbFixed, kv.usKeyLength) : NULL;
+    if (pKey == NULL)
+    {
+        RTWNWARN((TEXT("RTWLANU: default key refused (CCMP only)\r\n")));
+        return NDIS_STATUS_NOT_SUPPORTED;
+    }
+    return RtwnKeySet(pAd, kv.uKeyIndex, NULL, pKey) ? NDIS_STATUS_SUCCESS : NDIS_STATUS_FAILURE;
+}
+
+//------------------------------------------------------------------------------
 // Set
 //------------------------------------------------------------------------------
 static NDIS_STATUS RtwnOidSet(PRTWN_ADAPTER pAd, PNDIS_OID_REQUEST pReq, NDIS_OID Oid,
@@ -1150,6 +1272,7 @@ static NDIS_STATUS RtwnOidSet(PRTWN_ADAPTER pAd, PNDIS_OID_REQUEST pReq, NDIS_OI
     PDOT11_SSID_LIST pSsids;
     PDOT11_AUTH_ALGORITHM_LIST pAuth;
     PDOT11_CIPHER_ALGORITHM_LIST pCipher;
+    PDOT11_PRIVACY_EXEMPTION_LIST pExempt;
     ULONG ulWritten = 0;
     WCHAR szSsid[DOT11_SSID_MAX_LENGTH + 1];
 
@@ -1275,11 +1398,26 @@ static NDIS_STATUS RtwnOidSet(PRTWN_ADAPTER pAd, PNDIS_OID_REQUEST pReq, NDIS_OI
         RtwnConnRequest(pAd, RTWN_REQ_DISCONNECT);
         return NDIS_STATUS_SUCCESS;
 
-    // Accepted and ignored for now: keys and lists used once associated
-    // (W5/W6), and settings of the auto-configured PHY.
-    case OID_DOT11_CIPHER_DEFAULT_KEY:
     case OID_DOT11_CIPHER_KEY_MAPPING_KEY:
+        return RtwnSetKeyMapping(pAd, pvBuf, cbBuf, pcbNeeded);
+
+    case OID_DOT11_CIPHER_DEFAULT_KEY:
+        return RtwnSetDefaultKey(pAd, pvBuf, cbBuf, pcbNeeded);
+
     case OID_DOT11_PRIVACY_EXEMPTION_LIST:
+        pExempt = (PDOT11_PRIVACY_EXEMPTION_LIST)pvBuf;
+        if (cbBuf < FIELD_OFFSET(DOT11_PRIVACY_EXEMPTION_LIST, PrivacyExemptionEntries) ||
+            cbBuf < FIELD_OFFSET(DOT11_PRIVACY_EXEMPTION_LIST, PrivacyExemptionEntries) +
+                    pExempt->uNumOfEntries * sizeof(DOT11_PRIVACY_EXEMPTION))
+        {
+            *pcbNeeded = sizeof(DOT11_PRIVACY_EXEMPTION_LIST);
+            return NDIS_STATUS_INVALID_LENGTH;
+        }
+        RtwnKeySetExemptions(pAd, (const USHORT *)pExempt->PrivacyExemptionEntries,
+                             pExempt->uNumOfEntries);
+        return NDIS_STATUS_SUCCESS;
+
+    // Accepted and ignored: lists and settings of the auto-configured PHY.
     case OID_DOT11_IBSS_PARAMS:
     case OID_DOT11_PMKID_LIST:
     case OID_DOT11_PORT_STATE_NOTIFICATION:
@@ -1388,8 +1526,11 @@ static VOID RtwnMpSendNbls(NDIS_HANDLE hContext, PNET_BUFFER_LIST pNbls,
     PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)hContext;
     PNET_BUFFER_LIST pNbl;
     PNET_BUFFER pNb;
+    PDOT11_EXTSTA_SEND_CONTEXT pCtx;
     NDIS_STATUS st;
     ULONG cb;
+    USHORT usExempt;
+    BOOL fEncrypt, fNoKey;
     UCHAR *pFrame;
     UCHAR abFrame[RTWN_FRAME_MAX];
 
@@ -1397,6 +1538,15 @@ static VOID RtwnMpSendNbls(NDIS_HANDLE hContext, PNET_BUFFER_LIST pNbls,
 
     for (pNbl = pNbls; pNbl != NULL; pNbl = NET_BUFFER_LIST_NEXT_NBL(pNbl))
     {
+        // Encryption: with the pairwise key whenever there is one, unless
+        // the frame is exempt always; without a key, a frame that is not
+        // exempt is refused on a protected link (Microsoft's rtlnwifi.lib
+        // rule; EAPOL comes exempt while there is no key).
+        pCtx = (PDOT11_EXTSTA_SEND_CONTEXT)NET_BUFFER_LIST_INFO(pNbl, MediaSpecificInformation);
+        usExempt = (pCtx != NULL) ? pCtx->usExemptionActionType : DOT11_EXEMPT_NO_EXEMPTION;
+        fEncrypt = (usExempt != DOT11_EXEMPT_ALWAYS) && RtwnKeyHavePair(pAd);
+        fNoKey = FALSE;
+
         st = NDIS_STATUS_SUCCESS;
         if (pAd->fPaused || !pAd->fMiniportActive)
         {
@@ -1407,6 +1557,14 @@ static VOID RtwnMpSendNbls(NDIS_HANDLE hContext, PNET_BUFFER_LIST pNbls,
             st = NDIS_STATUS_MEDIA_DISCONNECTED;
             if (s_dwSendsDropped++ == 0)
                 RTWNWARN((TEXT("RTWLANU: send while not associated, frames dropped\r\n")));
+        }
+        else if (!fEncrypt && usExempt == DOT11_EXEMPT_NO_EXEMPTION &&
+                 pAd->dwUcastCipher != DOT11_CIPHER_ALGO_NONE)
+        {
+            st = NDIS_STATUS_FAILURE;
+            fNoKey = TRUE;
+            if (pAd->dwTxNoKey++ == 0)
+                RTWNWARN((TEXT("RTWLANU: send before the pairwise key is set, frames dropped\r\n")));
         }
         for (pNb = NET_BUFFER_LIST_FIRST_NB(pNbl); pNb != NULL && st == NDIS_STATUS_SUCCESS;
              pNb = NET_BUFFER_NEXT_NB(pNb))
@@ -1426,11 +1584,14 @@ static VOID RtwnMpSendNbls(NDIS_HANDLE hContext, PNET_BUFFER_LIST pNbls,
             }
             if (pAd->dwTxData < RTWN_DATA_LOG_MAX)
                 RtwnLogData(TEXT("TX"), pAd->dwTxData + 1, pFrame, cb, 24, pFrame + 16, 0);
-            if (!RtwnTxData(pAd, pFrame, cb))
+            if (pAd->dwTxEncrypted == 0 && fEncrypt)
+                RTWNINIT((TEXT("RTWLANU: first encrypted send (%u bytes, exemption %u)\r\n"),
+                          cb, usExempt));
+            if (!RtwnTxData(pAd, pFrame, cb, fEncrypt))
                 st = NDIS_STATUS_FAILURE;
         }
         if (st != NDIS_STATUS_SUCCESS && st != NDIS_STATUS_PAUSED &&
-            st != NDIS_STATUS_MEDIA_DISCONNECTED)
+            st != NDIS_STATUS_MEDIA_DISCONNECTED && !fNoKey)
             pAd->dwTxDataFail++;
         NET_BUFFER_LIST_STATUS(pNbl) = st;
     }
@@ -1649,32 +1810,84 @@ void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk)
 #define RTWN_FC1_PROTECTED      0x40
 #define RTWN_FC1_ORDER          0x80    // with QoS: an HT control field follows
 
-void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate)
+void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate,
+                    DWORD dwRxDw0)
 {
     PNET_BUFFER_LIST pNbl;
     PNET_BUFFER pNb;
     PMDL pMdl;
     DOT11_EXTSTA_RECV_CONTEXT ctx;
-    DWORD cbHdr = RTWN_WH_LEN, cbOut = 0, dwNum = 0;
-    BOOL fGroup;
+    DWORD cbHdr = RTWN_WH_LEN, cbOut = 0, dwNum = 0, cbBody, dwKey, dwProt;
+    const UCHAR *pBody;
+    ULONGLONG ullPn = 0;
+    BOOL fGroup, fProt;
+    WORD wType;
 
     // From the AP (FromDS only, transmitter = BSSID) to us or to a group,
     // but not our own group frames relayed back by the AP (source = us);
-    // with a body; not encrypted (no keys yet).
+    // with a body.
     fGroup = (pWh[4] & 0x01) != 0;
+    fProt = (pWh[1] & RTWN_FC1_PROTECTED) != 0;
     if ((pWh[1] & RTWN_FC1_DIR_M) != RTWN_FC1_FROMDS ||
         memcmp(pWh + 10, pAd->abBssid, 6) != 0 ||
         (!fGroup && memcmp(pWh + 4, pAd->abMac, 6) != 0) ||
         (fGroup && memcmp(pWh + 16, pAd->abMac, 6) == 0) ||
-        (pWh[0] & RTWN_FC0_NODATA) != 0 ||
-        (pWh[1] & RTWN_FC1_PROTECTED) != 0)
+        (pWh[0] & RTWN_FC0_NODATA) != 0)
     {
         pAd->dwRxDataDrop++;
         return;
     }
     if (pWh[0] & RTWN_FC0_QOS)
         cbHdr += ((pWh[1] & RTWN_FC1_ORDER) ? 6 : 2);
-    if (cb <= cbHdr || cb - cbHdr + RTWN_WH_LEN > RTWN_FRAME_MAX)
+    if (cb <= cbHdr + (fProt ? RTWN_CCMP_HDR_LEN + RTWN_CCMP_MIC_LEN : 0))
+    {
+        pAd->dwRxDataDrop++;
+        return;
+    }
+
+    if (fProt)
+    {
+        // Decrypted by the chip: CCMP header after the 802.11 header, MIC at
+        // the end; both go, after the key and replay check.
+        dwKey = RtwnKeyRxCheck(pAd, fGroup, pWh + cbHdr,
+                               (pWh[0] & RTWN_FC0_QOS) ? (pWh[RTWN_WH_LEN] & 0x0F) : 0, &ullPn);
+        dwProt = ++pAd->dwRxProt;
+        if (dwProt <= RTWN_KEY_LOG_MAX)
+            RTWNINIT((TEXT("RTWLANU: RX protected %u: %u bytes, %s, key index %u, PN %u, descriptor cipher %u%s -> %s\r\n"),
+                      dwProt, cb, fGroup ? TEXT("group") : TEXT("unicast"), pWh[cbHdr + 3] >> 6,
+                      (DWORD)ullPn, (dwRxDw0 & R92C_RXDW0_CIPHER_M) >> R92C_RXDW0_CIPHER_S,
+                      (dwRxDw0 & R92C_RXDW0_SWDEC) ? TEXT(" SWDEC") : TEXT(""),
+                      (dwKey == RTWN_RXKEY_OK) ? TEXT("ok") : (dwKey == RTWN_RXKEY_NOKEY) ?
+                      TEXT("no key") : (dwKey == RTWN_RXKEY_REPLAY) ? TEXT("replay") :
+                      TEXT("no ExtIV")));
+        if (dwKey != RTWN_RXKEY_OK)
+        {
+            pAd->dwRxDataDrop++;
+            return;
+        }
+        if (dwRxDw0 & R92C_RXDW0_SWDEC)
+            pAd->dwRxSwDec++;
+        pBody = pWh + cbHdr + RTWN_CCMP_HDR_LEN;
+        cbBody = cb - cbHdr - RTWN_CCMP_HDR_LEN - RTWN_CCMP_MIC_LEN;
+    }
+    else
+    {
+        pBody = pWh + cbHdr;
+        cbBody = cb - cbHdr;
+        // Unencrypted while the OS excludes them: only exempt EtherTypes.
+        if (RtwnGetValue(OID_DOT11_EXCLUDE_UNENCRYPTED))
+        {
+            wType = (cbBody >= 8 && pBody[0] == 0xAA && pBody[1] == 0xAA) ?
+                    (WORD)((pBody[6] << 8) | pBody[7]) : 0;
+            if (!RtwnKeyRxExempt(pAd, wType, fGroup))
+            {
+                pAd->dwRxUnencDrop++;
+                pAd->dwRxDataDrop++;
+                return;
+            }
+        }
+    }
+    if (cbBody + RTWN_WH_LEN > RTWN_FRAME_MAX)
     {
         pAd->dwRxDataDrop++;
         return;
@@ -1683,13 +1896,14 @@ void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UC
     EnterCriticalSection(&pAd->csNdis);
     if (pAd->fMiniportActive && !pAd->fPaused && pAd->pRxNbl != NULL)
     {
-        // Plain (non-QoS) data frame: the 3-address header, then the body
-        cbOut = RTWN_WH_LEN + cb - cbHdr;
+        // Plain (non-QoS), unprotected data frame: the 3-address header,
+        // then the body (Microsoft's rtlnwifi.lib also clears the Protected
+        // bit of a frame it has decrypted)
+        cbOut = RTWN_WH_LEN + cbBody;
         memcpy(pAd->pRxFrame, pWh, RTWN_WH_LEN);
         pAd->pRxFrame[0] &= ~RTWN_FC0_QOS;
-        if (cbHdr != RTWN_WH_LEN)
-            pAd->pRxFrame[1] &= ~RTWN_FC1_ORDER;
-        memcpy(pAd->pRxFrame + RTWN_WH_LEN, pWh + cbHdr, cb - cbHdr);
+        pAd->pRxFrame[1] &= ~(RTWN_FC1_ORDER | RTWN_FC1_PROTECTED);
+        memcpy(pAd->pRxFrame + RTWN_WH_LEN, pBody, cbBody);
 
         pNbl = (PNET_BUFFER_LIST)pAd->pRxNbl;
         pMdl = (PMDL)pAd->pRxMdl;
@@ -1728,7 +1942,7 @@ void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UC
     LeaveCriticalSection(&pAd->csNdis);
 
     if (dwNum != 0 && dwNum <= RTWN_DATA_LOG_MAX)
-        RtwnLogData(TEXT("RX"), dwNum, pWh, cb, cbHdr, pWh + 16, iRssi);
+        RtwnLogData(TEXT("RX"), dwNum, pAd->pRxFrame, cbOut, RTWN_WH_LEN, pWh + 16, iRssi);
 }
 
 //------------------------------------------------------------------------------

@@ -15,7 +15,8 @@ the networks appear in the CE wireless UI). Connecting to an open network
 works (verified 2026-12-03: authentication and association with an open AP,
 the CE UI reports the connection), and so does the data path (verified
 2026-12-03 on an open AP: DHCP address, ping to the router, its admin page in
-Internet Explorer). No WPA2 yet (W6).
+Internet Explorer). WPA2-PSK with CCMP (hardware encryption) works too
+(verified 2026-12-03, see "WPA2" below).
 
 The receive sensitivity is set by a dynamic initial gain loop (DIG, see
 below); verified on both adapter positions tested: every nearby network gets
@@ -230,7 +231,8 @@ its full beacon count once it settles.
   - Receive: while associated the RX thread passes data frames to
     `RtwnNdisRxData`, which keeps those from the AP (FromDS, transmitter =
     BSSID) to our MAC or to a group (not our own group frames relayed back),
-    drops null-function and protected frames (no keys yet), turns QoS data
+    drops null-function frames, strips CCMP from protected ones (see WPA2
+    below), turns QoS data
     into plain data (QoS control removed), and indicates the frame with a
     `DOT11_EXTSTA_RECV_CONTEXT` (PHY 0, centre frequency, RSSI, rate) and
     `NDIS_RECEIVE_FLAGS_RESOURCES`: one preallocated NBL/MDL/buffer, reused
@@ -242,7 +244,7 @@ its full beacon count once it settles.
     length, frame control, address, EtherType, RSSI) and, every 30 s while
     connected when they moved, `data: TX n (failed sends, USB errors, ZLP),
     RX n indicated, n dropped`. The disconnect line gives the totals.
-- Not done: keys are accepted and ignored (no WPA2 yet, W6); no rate control.
+- Not done: WEP, TKIP, rate control.
 
 ## Transmit and connect (`rtwlanutx.c`, `rtwlanuconn.c`)
 
@@ -273,14 +275,17 @@ an AP that has just gone.
   whole number of USB packets is followed by a zero-length packet (logged
   the first time; not yet seen in a test); `dwchci` sends one for a 0-byte
   transfer.
-- Join (`RtwnConnect`, scan thread): open networks only (authentication
-  open, cipher none; anything else ends with candidate list exhausted). Picks
-  the strongest network heard in the last 60 s with the desired SSID and no
-  privacy bit, after one sweep if none; tunes its channel; indicates the
+- Join (`RtwnConnect`, scan thread): open networks (authentication open,
+  cipher none) or WPA2-PSK (RSNA-PSK, CCMP); anything else ends with
+  candidate list exhausted. Picks the strongest network heard in the last
+  60 s with the desired SSID and the matching privacy bit, after one sweep if
+  none; for WPA2 the AP's RSN element must offer pairwise CCMP and PSK, a
+  CCMP group cipher and no required management frame protection; tunes its
+  channel; indicates the
   association start; open system authentication (3 tries, 300 ms each), then
   association (3 tries, 500 ms each; capability ESS plus the AP's short
-  preamble / short slot bits, listen interval 10, SSID, rates 1-18 Mbit/s and
-  extended rates 24-54). Then the MAC gets the BSSID, beacon interval, slot
+  preamble / short slot bits, listen interval 10, SSID, rates 1-18 Mbit/s,
+  for WPA2 an RSN element, extended rates 24-54). Then the MAC gets the BSSID, beacon interval, slot
   time, `MSR` infrastructure and `RCR.CBSSID_DATA`, and the OS gets the
   association completion (active PHY 0, then the beacon, association request
   and response bodies without MAC headers), the connection completion and a
@@ -296,6 +301,68 @@ an AP that has just gone.
   state disconnected). Scan requests are confirmed without a sweep (leaving
   the channel would lose the link). A disconnect or reset request sends a
   deauthentication (reason 3) and indicates the disassociation.
+
+## WPA2 (`rtwlanukey.c`)
+
+WPA2-PSK with CCMP; the chip encrypts and decrypts, the driver handles the
+CCMP header. Native Wi-Fi runs the 4-way handshake itself (EAPOL over the
+data path) and then sets the keys. Several points are taken from
+Microsoft's prebuilt `rtlnwifi.lib` (CE 7 public tree, disassembled) and
+OpenBSD `urtwn`/`rtwn`.
+
+Verified 2026-12-03 with a WPA2-PSK (CCMP) AP on channel 4 at -43 dBm, after
+switching over from an open network: handshake done, pairwise key and group
+key 2 installed, network usable; after about 2 minutes 2539 frames sent
+encrypted and 4442 received decrypted, with 0 ICV/MIC errors, 0 frames
+without a key and none marked `SWDEC`. The OS sets the pairwise key as a
+28-byte `DOT11_KEY_ALGO_CCMP` (direction both) and the group key the same
+way. 2 frames were dropped as replays (presumably retransmissions the AP
+sent again with the same PN).
+
+- Association request: RSN element version 1, group cipher = the AP's
+  (CCMP), one pairwise suite CCMP, one AKM suite PSK, capabilities 0, no
+  PMKID (the OS reads it back from the association completion).
+- Keys: `OID_DOT11_CIPHER_KEY_MAPPING_KEY` (a `DOT11_BYTE_ARRAY` of
+  `DOT11_CIPHER_KEY_MAPPING_KEY_VALUE`) is the pairwise key,
+  `OID_DOT11_CIPHER_DEFAULT_KEY` (index 1-3) the group keys. CCMP only; key
+  material either the bare 16 bytes or a `DOT11_KEY_ALGO_CCMP` (initial PN,
+  length, key; the form `rtlnwifi.lib` accepts). Log lines:
+  `key mapping key: ...`, `default key n: ...`, then
+  `pairwise key (CCMP, <mac>) installed` / `group key n (CCMP) installed`.
+- Key CAM (OpenBSD layout): entries 0-3 group keys by key index (zero MAC),
+  entry 4 the pairwise key (AP MAC, key id 0). Writing an entry: each word
+  through `CAMWRITE` (0x674) then `CAMCMD` = polling | write | address; CTL0
+  (algorithm AES, key id, MAC bytes 0-1, valid) last. `SECCFG` and
+  `CR_ENSEC` are set by the radio init. All keys are cleared (CAM clear
+  command) at every join, on link loss and on reset requests.
+- Transmit: a data frame is encrypted when the pairwise key is set and its
+  send context (`DOT11_EXTSTA_SEND_CONTEXT`) does not exempt it always. The
+  driver inserts the 8-byte CCMP header (PN0, PN1, 0, key id | ExtIV, PN2-5;
+  48-bit PN from 1, per adapter), sets the Protected bit and descriptor
+  `CIPHER` = AES; the chip appends the MIC. Without a pairwise key a frame
+  that is not exempt is refused on a protected link (`send before the
+  pairwise key is set`), as `rtlnwifi.lib` does.
+- Receive: the chip decrypts and leaves the CCMP header and the 8-byte MIC
+  in place (`RCR.APP_MIC`). The driver checks ExtIV, that the key exists
+  (group by key id, pairwise) and the PN replay counter (per TID for
+  pairwise, per key for group; starts at 0), strips header and MIC and
+  clears the Protected bit, as `rtlnwifi.lib` does. With
+  `OID_DOT11_EXCLUDE_UNENCRYPTED` set, unencrypted frames pass only for
+  EtherTypes on `OID_DOT11_PRIVACY_EXEMPTION_LIST`, and EAPOL always while
+  there is no pairwise key. The OS sends the EtherType in network byte
+  order (EAPOL arrives as the USHORT `0x8e88`: action 2, unicast); both byte
+  orders are matched anyway.
+- Log: the first 3 protected frames received (`RX protected n:` key index,
+  PN, descriptor cipher / `SWDEC` bits, result), `first encrypted send`, and
+  every 30 s a `keys:` line (encrypted sends, sends without a key,
+  decrypted, replays, no key, bad header, unencrypted dropped, SWDEC,
+  ICV/MIC errors).
+- The RX descriptor's cipher field reads 4 (AES) on decrypted frames;
+  `SWDEC` was never set, so what it means is still unknown (only counted).
+  `SECCFG` as set by the radio init (default-key bits included) works with
+  the pairwise CAM entry.
+- Not supported: TKIP group keys (would need software Michael MIC), WEP,
+  management frame protection.
 
 ## Operating system side
 

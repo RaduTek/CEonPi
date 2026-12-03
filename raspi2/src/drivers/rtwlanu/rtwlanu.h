@@ -15,7 +15,8 @@
 // thread does (rtwlanuconn.c: open authentication and association, with
 // management frames sent by rtwlanutx.c). Once associated, the miniport
 // sends the OS's 802.11 data frames (rtwlanutx.c) and indicates the data
-// frames the AP sends us.
+// frames the AP sends us. On WPA2 networks the OS runs the handshake and
+// hands over the keys; the chip does CCMP (rtwlanukey.c).
 //
 #ifndef __RTWLANU_H__
 #define __RTWLANU_H__
@@ -117,6 +118,23 @@
 #define RTWN_MGMT_MAX           1024    // largest management frame kept
 #define RTWN_MGMT_SLOTS         4       // frames from the AP queued for the scan thread
 #define RTWN_REQ_WAIT_MS        8000    // OID side wait for a disconnect
+
+// WPA2 (rtwlanukey.c): CCMP keys in the chip's key table; the driver adds
+// the CCMP header on transmit, checks and strips it (and the MIC) on receive.
+#define RTWN_KEY_GROUP_MAX      4       // group keys: key index 0-3 = key table entry
+#define RTWN_KEY_PAIR_SLOT      4       // key table entry of the pairwise key
+#define RTWN_KEY_LEN            16      // CCMP (AES-128) key
+#define RTWN_CCMP_HDR_LEN       8
+#define RTWN_CCMP_MIC_LEN       8
+#define RTWN_TIDS               16      // replay counters of the pairwise key
+#define RTWN_EXEMPT_MAX         32      // privacy exemption list entries kept
+#define RTWN_KEY_LOG_MAX        3       // first protected frames received, logged
+
+// RtwnKeyRxCheck results
+#define RTWN_RXKEY_OK           0
+#define RTWN_RXKEY_NOKEY        1
+#define RTWN_RXKEY_REPLAY       2
+#define RTWN_RXKEY_BAD          3       // no ExtIV bit
 
 // Connection states (dwConnState)
 #define RTWN_CONN_IDLE          0
@@ -314,6 +332,29 @@ typedef struct _RTWN_ADAPTER
     DWORD               dwRxDataInd;    // data frames indicated to the OS
     DWORD               dwRxDataDrop;   // data frames not for us / not indicated
     DWORD               dwTxDataFail;   // sends completed with an error
+
+    // WPA2 keys (rtwlanukey.c): csKey guards the key state and the key
+    // table writes; packet numbers are 48-bit.
+    CRITICAL_SECTION    csKey;
+    BOOL                fPairKey;       // pairwise key installed
+    DWORD               dwGroupKeys;    // bit n: group key index n installed
+    ULONGLONG           ullTxPn;        // last packet number sent
+    ULONGLONG           aullRxPnPair[RTWN_TIDS];
+    ULONGLONG           aullRxPnGroup[RTWN_KEY_GROUP_MAX];
+    DWORD               nExempt;        // privacy exemption list from the OS
+    USHORT              awExemptType[RTWN_EXEMPT_MAX];
+    USHORT              awExemptAction[RTWN_EXEMPT_MAX];
+    USHORT              awExemptPkt[RTWN_EXEMPT_MAX];
+    DWORD               dwTxEncrypted;
+    DWORD               dwTxNoKey;      // sends refused: encryption needed, no key
+    DWORD               dwRxDecrypted;  // protected frames accepted
+    DWORD               dwRxReplay;
+    DWORD               dwRxNoKey;
+    DWORD               dwRxKeyBad;
+    DWORD               dwRxUnencDrop;  // unencrypted, excluded and not exempt
+    DWORD               dwRxSwDec;      // accepted although marked SWDEC
+    DWORD               dwRxIcvErr;     // ICV/MIC errors reported by the chip
+    DWORD               dwRxProt;       // protected frames seen (for the log)
 } RTWN_ADAPTER, *PRTWN_ADAPTER;
 
 // rtwlanuusb.c: register access. Never call from a USB transfer callback.
@@ -353,10 +394,24 @@ void RtwnFormatMac(const UCHAR *pb, TCHAR *psz);
 
 // rtwlanutx.c. RtwnTxMgmt from the scan thread, RtwnTxData from the
 // miniport's send handler (any thread); both block until the transfer ends.
+// fEncrypt: CCMP with the pairwise key (fails if there is none).
 BOOL RtwnTxStart(PRTWN_ADAPTER pAd);
 void RtwnTxStop(PRTWN_ADAPTER pAd);
 BOOL RtwnTxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb);
-BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb);
+BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fEncrypt);
+
+// rtwlanukey.c
+void RtwnKeyInit(PRTWN_ADAPTER pAd);
+void RtwnKeyDeinit(PRTWN_ADAPTER pAd);
+void RtwnKeyClearAll(PRTWN_ADAPTER pAd);
+BOOL RtwnKeySet(PRTWN_ADAPTER pAd, DWORD dwSlot, const UCHAR *pbMac, const UCHAR *pbKey);
+BOOL RtwnKeyHavePair(PRTWN_ADAPTER pAd);
+BOOL RtwnKeyTxHeader(PRTWN_ADAPTER pAd, UCHAR *pbCcmp);
+DWORD RtwnKeyRxCheck(PRTWN_ADAPTER pAd, BOOL fGroup, const UCHAR *pbCcmp, DWORD dwTid,
+                     ULONGLONG *pullPn);
+void RtwnKeySetExemptions(PRTWN_ADAPTER pAd, const USHORT *pw, DWORD n);
+BOOL RtwnKeyRxExempt(PRTWN_ADAPTER pAd, WORD wType, BOOL fGroup);
+void RtwnKeyLogStats(PRTWN_ADAPTER pAd);
 
 // rtwlanuconn.c
 BOOL RtwnConnRequest(PRTWN_ADAPTER pAd, LONG lReq);         // miniport (OID)
@@ -369,7 +424,9 @@ void RtwnNdisDetach(PRTWN_ADAPTER pAd);
 void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk);
 // RX thread: a data frame (802.11 header + body, no FCS) received while
 // associated; indicated to the OS if it comes from the AP and is for us.
-void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate);
+// dwRxDw0: the first RX descriptor dword (security fields, for the log).
+void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate,
+                    DWORD dwRxDw0);
 // NdisMIndicateStatusEx if the miniport is active (lStatus: NDIS_STATUS_*)
 BOOL RtwnNdisIndicate(PRTWN_ADAPTER pAd, LONG lStatus, PVOID pvRequestId,
                       PVOID pvBuf, DWORD cb);

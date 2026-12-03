@@ -306,6 +306,8 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
             pAd->dwRxBad++;
             if (dw0 & R92C_RXDW0_CRCERR)
                 pAd->adwRxCrc[dwClass]++;
+            else
+                pAd->dwRxIcvErr++;              // decryption failed
         }
         else
         {
@@ -343,7 +345,7 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
             {
                 iRssi = (dwInfoSz != 0 && (dw0 & R92C_RXDW0_PHYST)) ?
                         RtwnRssi(pAd, dwRate, p + RTWN_RX_DESC_SIZE) : 0;
-                RtwnNdisRxData(pAd, pWh, dwPktLen, iRssi, (UCHAR)dwRate);
+                RtwnNdisRxData(pAd, pWh, dwPktLen, iRssi, (UCHAR)dwRate, dw0);
             }
         }
 
@@ -738,6 +740,7 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
                 RTWNINIT((TEXT("RTWLANU: data: TX %u (%u failed sends, %u USB errors, %u ZLP), RX %u indicated, %u dropped; IGI 0x%02x\r\n"),
                           pAd->dwTxData, pAd->dwTxDataFail, pAd->dwTxErrors, pAd->dwTxZlp,
                           pAd->dwRxDataInd, pAd->dwRxDataDrop, pAd->bIgi));
+                RtwnKeyLogStats(pAd);
             }
         }
     }

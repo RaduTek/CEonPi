@@ -19,7 +19,9 @@
 //   aggregation, rate fallback limits 0x0001ff00, on the second endpoint
 //   (the normal queue). OpenBSD's rate control is not ported: the rate is
 //   fixed (RTWN_TX_DATA_RATE).
-// All frames get hardware sequence numbers.
+// All frames get hardware sequence numbers. On WPA2 links data frames are
+// encrypted by the chip (CCMP, descriptor CIPHER = AES); the driver inserts
+// the CCMP header with the packet number (rtwlanukey.c, after urtwn_tx).
 //
 // A bulk OUT transfer that is a whole number of USB packets is followed by
 // a zero-length packet, which ends it on the bus (OpenBSD asks its USB
@@ -100,37 +102,78 @@ static DWORD RtwnTxXfer(PRTWN_ADAPTER pAd, DWORD iPipe, DWORD cb, DWORD *pdwByte
     return dwUsbErr;
 }
 
+// 802.11 header length of a data frame: 3 or 4 addresses, QoS control.
+static DWORD RtwnTxHdrLen(const UCHAR *pFrame)
+{
+    DWORD cbHdr = 24;
+
+    if ((pFrame[1] & 0x03) == 0x03)                 // ToDS and FromDS
+        cbHdr += 6;
+    if ((pFrame[0] & 0x8C) == 0x88)                 // QoS data subtypes
+        cbHdr += 2;
+    return cbHdr;
+}
+
 // Send one 802.11 frame (header + body, no FCS). Returns when the transfer
 // has completed (the chip has taken the frame; whether the AP acknowledged
-// it is not reported).
-static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fData)
+// it is not reported). fEncrypt (data only): the CCMP header goes after the
+// 802.11 header, the Protected bit is set and the chip encrypts with the
+// pairwise key, appending the MIC; FALSE if there is no key.
+static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fData,
+                        BOOL fEncrypt)
 {
-    UCHAR *pDesc;
-    DWORD dwBytes = 0, dwZlpBytes, dwUsbErr, dw0, iPipe, cbXfer, wMaxPacket;
+    UCHAR *pDesc, *pOut;
+    DWORD dwBytes = 0, dwZlpBytes, dwUsbErr, dw0, dw1, iPipe, cbXfer, wMaxPacket, cbHdr, cbAir;
     BOOL fOk, fHalted, fGroup;
 
-    if (pAd->nTxPipes == 0 || pAd->pTxBuf == NULL || pAd->fClosing ||
-        cb < 24 || cb > RTWN_TX_BUF_SIZE - RTWN_TX_DESC_SIZE)
+    if (cb < 24)
         return FALSE;
-
     fGroup = (pFrame[4] & 0x01) != 0;               // addr1 group address
     fData = fData && !fGroup;
+    fEncrypt = fEncrypt && fData;
+    cbAir = cb + (fEncrypt ? RTWN_CCMP_HDR_LEN : 0);
+    if (pAd->nTxPipes == 0 || pAd->pTxBuf == NULL || pAd->fClosing ||
+        cbAir > RTWN_TX_BUF_SIZE - RTWN_TX_DESC_SIZE)
+        return FALSE;
+
     iPipe = (fData && pAd->nTxPipes > 1) ? 1 : 0;
-    cbXfer = RTWN_TX_DESC_SIZE + cb;
+    cbXfer = RTWN_TX_DESC_SIZE + cbAir;
+    cbHdr = RtwnTxHdrLen(pFrame);
+    if (fEncrypt && cb < cbHdr)
+        return FALSE;
 
     EnterCriticalSection(&pAd->csTx);
     pDesc = pAd->pTxBuf;
+    pOut = pDesc + RTWN_TX_DESC_SIZE;
+    if (fEncrypt)
+    {
+        if (!RtwnKeyTxHeader(pAd, pOut + cbHdr))
+        {
+            LeaveCriticalSection(&pAd->csTx);
+            return FALSE;
+        }
+        memcpy(pOut, pFrame, cbHdr);
+        pOut[1] |= 0x40;                            // Protected
+        memcpy(pOut + cbHdr + RTWN_CCMP_HDR_LEN, pFrame + cbHdr, cb - cbHdr);
+    }
+    else
+    {
+        memcpy(pOut, pFrame, cb);
+    }
     memset(pDesc, 0, RTWN_TX_DESC_SIZE);
 
-    dw0 = (cb & R92C_TXDW0_PKTLEN_M) | (RTWN_TX_DESC_SIZE << R92C_TXDW0_OFFSET_S) |
+    dw0 = (cbAir & R92C_TXDW0_PKTLEN_M) | (RTWN_TX_DESC_SIZE << R92C_TXDW0_OFFSET_S) |
           R92C_TXDW0_OWN | R92C_TXDW0_FSG | R92C_TXDW0_LSG;
     if (fGroup)
         dw0 |= R92C_TXDW0_BMCAST;
     RtwnPut32(pDesc + 0, dw0);
     if (fData)
     {
-        RtwnPut32(pDesc + 4, (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
-                             (R92C_RAID_11BG << R92C_TXDW1_RAID_S));  // MAC ID 0
+        dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
+              (R92C_RAID_11BG << R92C_TXDW1_RAID_S);  // MAC ID 0
+        if (fEncrypt)
+            dw1 |= R92C_TXDW1_CIPHER_AES;
+        RtwnPut32(pDesc + 4, dw1);
         RtwnPut32(pDesc + 8, R88E_TXDW2_AGGBK);
         RtwnPut32(pDesc + 20, R92C_TXDW5_FB_LIMITS | RTWN_TX_DATA_RATE);
     }
@@ -143,7 +186,6 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
     RtwnPut32(pDesc + 12, R92C_TXDW3_HWSEQEN);
     RtwnPut32(pDesc + 16, R92C_TXDW4_HWSEQ | R92C_TXDW4_DRVRATE);
     RtwnTxChecksum(pDesc);
-    memcpy(pDesc + RTWN_TX_DESC_SIZE, pFrame, cb);
 
     dwUsbErr = RtwnTxXfer(pAd, iPipe, cbXfer, &dwBytes);
     fOk = (dwUsbErr == USB_NO_ERROR && dwBytes == cbXfer);
@@ -184,12 +226,12 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
 
 BOOL RtwnTxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb)
 {
-    return RtwnTxFrame(pAd, pFrame, cb, FALSE);
+    return RtwnTxFrame(pAd, pFrame, cb, FALSE, FALSE);
 }
 
-BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb)
+BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fEncrypt)
 {
-    return RtwnTxFrame(pAd, pFrame, cb, TRUE);
+    return RtwnTxFrame(pAd, pFrame, cb, TRUE, fEncrypt);
 }
 
 //------------------------------------------------------------------------------

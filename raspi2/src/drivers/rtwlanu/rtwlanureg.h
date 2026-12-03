@@ -268,8 +268,11 @@
 #define R92C_MAR                0x620
 #define R92C_ACKTO              0x640
 #define R92C_CAMCMD             0x670
+#define R92C_CAMCMD_ADDR_M              0x0000FFFF
+#define R92C_CAMCMD_WRITE               0x00010000
 #define R92C_CAMCMD_CLR                 0x40000000
 #define R92C_CAMCMD_POLLING             0x80000000
+#define R92C_CAMWRITE           0x674
 #define R92C_SECCFG             0x680
 #define R92C_SECCFG_TXUCKEY_DEF         0x0001
 #define R92C_SECCFG_RXUCKEY_DEF         0x0002
@@ -277,6 +280,19 @@
 #define R92C_SECCFG_RXENC_ENA           0x0008
 #define R92C_SECCFG_TXBCKEY_DEF         0x0040
 #define R92C_SECCFG_RXBCKEY_DEF         0x0080
+// Key table (CAM), written through CAMWRITE + CAMCMD: 8 dwords per entry
+// (CTL0, CTL1 = MAC address bytes 2-5, 4 key dwords, 2 more). Entries 0-3
+// hold the group keys by key index, entry 4 the pairwise key (OpenBSD).
+#define R92C_CAM_CTL0(e)        ((e) * 8 + 0)
+#define R92C_CAM_CTL1(e)        ((e) * 8 + 1)
+#define R92C_CAM_KEY(e, i)      ((e) * 8 + 2 + (i))
+#define R92C_CAM_CTL6(e)        ((e) * 8 + 6)
+#define R92C_CAM_CTL7(e)        ((e) * 8 + 7)
+#define R92C_CAM_KEYID_S                0
+#define R92C_CAM_ALGO_S                 2
+#define R92C_CAM_ALGO_AES               4
+#define R92C_CAM_VALID                  0x00008000
+#define R92C_CAM_MACLO_S                16
 #define R92C_RXFLTMAP0          0x6A0
 #define R92C_RXFLTMAP1          0x6A2
 #define R92C_RXFLTMAP2          0x6A4
@@ -384,7 +400,10 @@
 #define R92C_RXDW0_ICVERR               0x00008000
 #define R92C_RXDW0_INFOSZ_M             0x000F0000
 #define R92C_RXDW0_INFOSZ_S             16
+#define R92C_RXDW0_CIPHER_M             0x00700000  // security type of the frame
+#define R92C_RXDW0_CIPHER_S             20
 #define R92C_RXDW0_PHYST                0x04000000
+#define R92C_RXDW0_SWDEC                0x08000000  // FreeBSD: not decrypted by hardware
 #define R92C_RXDW2_PKTCNT_M             0x00FF0000
 #define R92C_RXDW2_PKTCNT_S             16
 #define R92C_RXDW3_RATE_M               0x0000003F  // 0-3 CCK, 4-11 OFDM
@@ -424,6 +443,7 @@
 #define R92C_TXDW1_QSEL_BE              0x00
 #define R92C_TXDW1_QSEL_MGNT            0x12
 #define R92C_TXDW1_RAID_S               16
+#define R92C_TXDW1_CIPHER_AES           0x00C00000  // CIPHER field (bits 22-23) = 3
 #define R92C_RAID_11BG                  4
 #define R92C_RAID_11B                   6
 #define R88E_TXDW2_AGGBK                0x00010000  // no A-MPDU aggregation
