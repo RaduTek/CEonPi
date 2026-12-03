@@ -295,7 +295,7 @@ controller so keyboards, mice and USB Ethernet work.
 - **Registry `Order` is hex** (vchiq `dword:28` = 40): vcaudio `dword:2C` loads after vchiq.
 
 ## USB Wi-Fi (`rtwlanu`, RTL8188EU / RTL8188FTV) - in development
-- **Read `docs/wifi.md`.** `src\drivers\rtwlanu` (`rtwlanu.dll`), catalog item `BSP_WIFI` (nested in
+- **Read `docs/rtwlanu.md`.** `src\drivers\rtwlanu` (`rtwlanu.dll`), catalog item `BSP_WIFI` (nested in
   `BSP_USBHOST` in bib/reg). USB IDs 0bda:8179 (8188EU), 0bda:f179 (8188FTV). SoftMAC chips.
   CE 7 needs an NDIS 6 Native Wi-Fi (ExtSTA) miniport (`SYSGEN_ETH_80211_NWIFI`).
 - References: OpenBSD `rtwn.c`/`if_urtwn.c`/`r92creg.h` (ISC, both chips) and FreeBSD `sys/dev/rtwn`

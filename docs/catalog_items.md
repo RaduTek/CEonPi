@@ -49,7 +49,7 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
     - **Display: basic framebuffer (raspiBasic_ddi)** (`BSP_RASPIDISPLAY`) - the original driver (Microsoft flat sample), kept as a known-good fallback
 - **Device Drivers\Network**
     - **USB Ethernet (SMSC LAN95xx)** (`BSP_ETHERNET`) - driver for the Ethernet chip built into the Pi 1 Model B/B+ (the Pi Zero has none), see [docs/ethernet.md](docs/ethernet.md) <br> Selects USB Host Support and Wired Local Area Network (NDIS, TCP/IP). Needs the "USB host controller" item
-    - **USB Wi-Fi (Realtek RTL8188EU/RTL8188FTV)** (`BSP_WIFI`) - `rtwlanu.dll`, in development: identifies the adapter, reads its MAC address and (RTL8188EU) starts its firmware, no network adapter yet, see [wifi.md](wifi.md) <br> Selects USB Host Support. Needs the "USB host controller" item
+    - **USB Wi-Fi (Realtek RTL8188EU/RTL8188FTV)** (`BSP_WIFI`) - `rtwlanu.dll`, in development: Native 802.11 adapter, open and WPA2-PSK networks, 802.11b/g rate control, no power save yet, see [rtwlanu.md](rtwlanu.md) <br> Selects USB Host Support. Needs the "USB host controller" item
 - **Device Drivers\VideoCore**
     - **VideoCore VCHIQ interface** (`BSP_VCHIQ`) - `vchiq.dll`: the message queue interface to the VideoCore firmware, the transport for hardware video decode (MMAL), with a user-mode interface for applications and filters. MPEG-2 and VC-1 decoding need a firmware licence. See [hwdecode.md](hwdecode.md)
 - **Device Drivers\SD**

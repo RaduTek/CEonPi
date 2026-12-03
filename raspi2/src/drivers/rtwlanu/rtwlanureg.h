@@ -411,6 +411,16 @@
 #define R88E_RXDW3_RPT_M                0x0000C000
 #define R88E_RXDW3_RPT_S                14
 #define R88E_RXDW3_RPT_RX               0
+#define R88E_RXDW3_RPT_TX1              1           // TX report (r88e_tx_rpt_ccx)
+
+// TX reports (OpenBSD r92creg.h): RTL8188E r88e_tx_rpt_ccx after the RX
+// descriptor; RTL8188F C2H event (id, sequence) + r92e_c2h_tx_rpt.
+#define R88E_RPTB1_PKT_OK               0x40
+#define R88E_RPTB2_RETRY_CNT_M          0x3F
+#define R92C_C2HEVT_TX_REPORT           3
+#define R92E_RPTB0_LIFE_EXPIRE          0x40
+#define R92E_RPTB0_RETRY_OVER           0x80
+#define R92E_RPTB2_RETRY_CNT_M          0x3F
 #define R88E_RX_ALIGN           128
 
 // PHY status (r88e_rx_phystat) byte offsets used for the RSSI
@@ -447,6 +457,7 @@
 #define R92C_RAID_11BG                  4
 #define R92C_RAID_11B                   6
 #define R88E_TXDW2_AGGBK                0x00010000  // no A-MPDU aggregation
+#define R92C_TXDW2_CCX_RPT              0x00080000  // ask for a TX report
 #define R92C_TXDW3_HWSEQEN              0x80000000  // in the dword at byte 12
 #define R92C_TXDW4_HWSEQ                0x00000080
 #define R92C_TXDW4_DRVRATE              0x00000100

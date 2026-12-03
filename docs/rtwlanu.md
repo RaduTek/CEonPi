@@ -40,6 +40,11 @@ its full beacon count once it settles.
   `Drivers\USB\LoadClients\3034_33145` (0bda:8179, RTL8188EU) and
   `3034_61817` (0bda:f179, RTL8188FTV), `Default\Default\RTWLANU`. Log lines
   start with `RTWLANU:`.
+- Hotplug (verified 2026-12-03): unplugging the adapter, connected or not,
+  ends with a few `RX transfer failed, usberr=0x5`, `device closed`, a reset
+  request and `miniport halt`; plugging the other chip in then attaches and
+  connects normally. The OS's `DOT11MSM: FAILED ... Scan Request` lines in
+  between are its last scan hitting the closed adapter.
 - Firmware: `files\rtl8188eufw.bin` and `files\rtl8188fufw.bin` go into the
   image as `\Windows\rtl8188eufw.bin` / `rtl8188fufw.bin` (FILES entries
   under `BSP_WIFI`), from linux-firmware (`rtlwifi/rtl8188eufw.bin`, v28.0,
@@ -114,7 +119,8 @@ errors. Firmware
   (`rtwn_r88f_get_rssi`).
 - Transmit: 40-byte descriptor (`urtwn_tx_fill_desc_gen2`): RAID 6 (b/g) /
   8 (b), rate in dword 4 with `DRVRATE` in dword 3, `HWSEQEN` in dword 7;
-  checksum as on the 88E. No TX reports requested.
+  checksum as on the 88E. TX reports arrive as C2H events (see "Rate
+  control").
 - Not done: IQ calibration (OpenBSD runs its generic one; ours is the 88E
   one), so skipped with a log line; WPA2 traffic worked without it. DIG
   runs with the 88E counter registers and does move the IGI on this chip
@@ -145,8 +151,7 @@ errors. Firmware
   from the eFuse map (CCK and HT40 indexes at 0x10/0x16, OFDM and HT20
   differences at 0x1B; FreeBSD `r88e_get_txpower`), when `RtwnSetChannel`
   enters a new group; each group's values are logged once
-  (`TX power group N`). EDCA parameters come from the MAC table. Not done:
-  rate fallback tables (no rate control yet).
+  (`TX power group N`). EDCA parameters come from the MAC table.
 - Receive: 4 bulk IN transfers of 16 KB stay queued. One transfer holds
   `PKTCNT` frames, each a 24-byte descriptor + PHY status (`RX_DRVINFO_SZ`
   = 4, 32 bytes) + frame, padded to 128 bytes. Transfers whose first
@@ -289,7 +294,7 @@ errors. Firmware
     length, frame control, address, EtherType, RSSI) and, every 30 s while
     connected when they moved, `data: TX n (failed sends, USB errors, ZLP),
     RX n indicated, n dropped`. The disconnect line gives the totals.
-- Not done: WEP, TKIP, rate control.
+- Not done: WEP, TKIP.
 
 ## Transmit and connect (`rtwlanutx.c`, `rtwlanuconn.c`)
 
@@ -314,9 +319,10 @@ an AP that has just gone.
   frames: management queue, MAC ID 0, 802.11b rate table, fixed CCK
   1 Mbit/s, first OUT endpoint (high queue, which also carries the
   management queue). Unicast data: best-effort queue, 802.11b/g rate table,
-  no aggregation, rate fallback limits `0x0001ff00`, fixed CCK 11 Mbit/s (no
-  rate control yet), second OUT endpoint (normal queue; OpenBSD's mapping
-  for two endpoints). Hardware sequence numbers for all. A transfer that is a
+  (802.11b table for an AP without OFDM rates), no aggregation, rate
+  fallback limits `0x0001ff00`, rate from rate control with a TX report
+  requested (`CCX_RPT`), second OUT endpoint (normal queue; OpenBSD's
+  mapping for two endpoints). Hardware sequence numbers for all. A transfer that is a
   whole number of USB packets is followed by a zero-length packet (logged
   the first time; not yet seen in a test); `dwchci` sends one for a 0-byte
   transfer.
@@ -346,6 +352,49 @@ an AP that has just gone.
   state disconnected). Scan requests are confirmed without a sweep (leaving
   the channel would lose the link). A disconnect or reset request sends a
   deauthentication (reason 3) and indicates the disassociation.
+
+## Rate control (`rtwlanurate.c`)
+
+AMRR on the 802.11b/g rates (1-54 Mbit/s; no 802.11n, the association
+request offers no HT capabilities), fed by per-frame TX reports, as OpenBSD
+`urtwn` does for these chips.
+
+Verified 2026-12-03 on both chips. RTL8188EU: from the first rate to 54M
+within ~10 s of traffic on both test APs (radunet, an 802.11g-only AP with
+rates `0xff0`, first rate 9M; linksys, b/g, first rate 11M), 5-10 % of
+frames retried. RTL8188FTV: reports arrive and drive the rate (11M -> 18M on
+linksys), but it settled at 18M with ~12 % of frames retried (between the
+success and failure thresholds), and on radunet it first stepped down to 6M.
+Why the FTV retries more is open (its missing IQ calibration is a
+suspect, not verified).
+
+- At association (`RtwnRateInit`): the AP's rates from the Supported /
+  Extended Supported Rates elements of the association response (else the
+  beacon); an AP without OFDM rates gets the 802.11b rate table (RAID), so
+  the chip's own fallback never picks an OFDM rate (`rtwn_r88e_ra_init`).
+  First rate CCK 11M (the fixed rate used before), or the fastest supported
+  rate below it. Logged as `rates 0x... (basic 0x...), ... table, first TX
+  rate ...` (bit n = hardware rate index n: 0-3 CCK 1-11M, 4-11 OFDM 6-54M).
+- Unicast data frames set `TXDW2.CCX_RPT`. Reports: RTL8188E `RPT` = 1
+  (TX1) in `RXDW3`, body `r88e_tx_rpt_ccx` (`PKT_OK`, retry count); RTL8188F
+  C2H event 3 (`TX_REPORT`) with `r92e_c2h_tx_rpt` (`RETRY_OVER` /
+  `LIFE_EXPIRE`, retry count). Both layouts verified: RTL8188E reports are
+  8 bytes, e.g. `82 40 07 90 ...` = `INT_CCX`, `PKT_OK`, 7 retries;
+  RTL8188F C2H events are 10 bytes, `03 <seq> <rptb0> <macid> <retries> ...`
+  with the sequence counting up. The first 3 per adapter are logged raw
+  (`TX report n:`).
+- Every 2 s while connected (`RtwnRateUpdate`, `ieee80211_amrr_choose`):
+  with more than 10 reports in the period, fewer than 10 % retried = success,
+  more than a third = failure. A success after the threshold of successful
+  periods (1, doubled up to 10 after an increase that failed at once) moves
+  one rate up, a failure one rate down, in order of speed (11M sits between
+  9M and 12M). Unlike OpenBSD, every report counts as a frame sent and a
+  failed frame as retried (OpenBSD counts only successes, so a rate where
+  every frame fails would never be left).
+- Log: `TX rate a -> b (n reports, m retried or failed)` for the first 20
+  changes per connection; with the 30 s data line `rate: TX ..., n up, n
+  down; TX reports n (retried, failed), n other reports`.
+- The link speed indicated to the OS stays 54 Mbit/s.
 
 ## WPA2 (`rtwlanukey.c`)
 

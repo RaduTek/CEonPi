@@ -653,6 +653,8 @@ static void RtwnConnect(PRTWN_ADAPTER pAd)
         return;
     }
     pAd->wAid = (WORD)(RtwnGet16(s_abFrame + WLAN_HDR_LEN + 4) & 0x3FFF);
+    RtwnRateInit(pAd, s_abFrame + WLAN_HDR_LEN + 6, cb - (WLAN_HDR_LEN + 6),
+                 bss.abIes, bss.cbIes);
 
     if (!RtwnHwLinkUp(pAd, bss.wBcnInt))
     {

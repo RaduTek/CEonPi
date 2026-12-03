@@ -15,10 +15,11 @@
 //   802.11b rate table, fixed rate CCK 1 Mbit/s, first bulk OUT endpoint
 //   (the high queue, which also carries the management queue: QMAP_HQ_NQ in
 //   rtwlanuinit.c);
-// - unicast data: best-effort queue, MAC ID 0, 802.11b/g rate table, no
-//   aggregation, rate fallback limits 0x0001ff00, on the second endpoint
-//   (the normal queue). OpenBSD's rate control is not ported: the rate is
-//   fixed (RTWN_TX_DATA_RATE).
+// - unicast data: best-effort queue, MAC ID 0, 802.11b/g rate table
+//   (802.11b for an AP without OFDM rates), no aggregation, rate fallback
+//   limits 0x0001ff00, on the second endpoint (the normal queue); the rate
+//   comes from rate control (rtwlanurate.c), and each frame asks for a TX
+//   report (CCX_RPT) that feeds it.
 // All frames get hardware sequence numbers. On WPA2 links data frames are
 // encrypted by the chip (CCMP, descriptor CIPHER = AES); the driver inserts
 // the CCMP header with the packet number (rtwlanukey.c, after urtwn_tx).
@@ -172,16 +173,17 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
     {
         // 40-byte descriptor (urtwn_tx_fill_desc_gen2): RAID values of the
         // gen2 table, rate in dword 4 with the driver-rate flag in dword 3,
-        // HWSEQEN in dword 7. No TX report requested (no rate control yet).
+        // HWSEQEN in dword 7.
         if (fData)
         {
             dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
-                  (R92E_RAID_11BG << R92C_TXDW1_RAID_S);  // MAC ID 0
+                  ((pAd->fRate11b ? R92E_RAID_11B : R92E_RAID_11BG) << R92C_TXDW1_RAID_S);
             if (fEncrypt)
                 dw1 |= R92C_TXDW1_CIPHER_AES;
-            RtwnPut32(pDesc + 4, dw1);
-            RtwnPut32(pDesc + 8, R88E_TXDW2_AGGBK);
-            RtwnPut32(pDesc + 16, RTWN_TX_DATA_RATE | (0x1F << R92E_TXDW4_DATARATEFB_S) |
+            RtwnPut32(pDesc + 4, dw1);                                  // MAC ID 0
+            RtwnPut32(pDesc + 8, R88E_TXDW2_AGGBK | R92C_TXDW2_CCX_RPT);
+            RtwnPut32(pDesc + 16, (pAd->bTxRate & R92E_TXDW4_DATARATE_M) |
+                                  (0x1F << R92E_TXDW4_DATARATEFB_S) |
                                   (8 << R92E_TXDW4_RTSRATE_S));       // RTS at OFDM 24M
             RtwnPut32(pDesc + 20, R92C_TXDW5_FB_LIMITS);
         }
@@ -197,12 +199,12 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
     else if (fData)
     {
         dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
-              (R92C_RAID_11BG << R92C_TXDW1_RAID_S);  // MAC ID 0
+              ((pAd->fRate11b ? R92C_RAID_11B : R92C_RAID_11BG) << R92C_TXDW1_RAID_S);
         if (fEncrypt)
             dw1 |= R92C_TXDW1_CIPHER_AES;
-        RtwnPut32(pDesc + 4, dw1);
-        RtwnPut32(pDesc + 8, R88E_TXDW2_AGGBK);
-        RtwnPut32(pDesc + 20, R92C_TXDW5_FB_LIMITS | RTWN_TX_DATA_RATE);
+        RtwnPut32(pDesc + 4, dw1);                                      // MAC ID 0
+        RtwnPut32(pDesc + 8, R88E_TXDW2_AGGBK | R92C_TXDW2_CCX_RPT);
+        RtwnPut32(pDesc + 20, R92C_TXDW5_FB_LIMITS | (pAd->bTxRate & R92C_TXDW5_DATARATE_M));
     }
     else
     {

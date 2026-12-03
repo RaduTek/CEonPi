@@ -289,6 +289,7 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
                ((dw3 & R88E_RXDW3_RPT_M) >> R88E_RXDW3_RPT_S) != R88E_RXDW3_RPT_RX)
     {
         pAd->dwRxReports++;
+        RtwnRateRxReport(pAd, p, cb);
         return;
     }
     dwAlign = f88f ? R88F_RX_ALIGN : R88E_RX_ALIGN;
@@ -747,6 +748,8 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
         {
             RtwnDigUpdate(pAd, &dwFaOfdm, &dwFaCck);
             dwLastDig = GetTickCount();
+            if (pAd->dwConnState == RTWN_CONN_RUN)
+                RtwnRateUpdate(pAd);
             RtwnConnRun(pAd);       // beacon loss check
         }
         // Data counters while connected, when they moved
@@ -762,6 +765,7 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
                           pAd->dwTxData, pAd->dwTxDataFail, pAd->dwTxErrors, pAd->dwTxZlp,
                           pAd->dwRxDataInd, pAd->dwRxDataDrop, pAd->bIgi));
                 RtwnKeyLogStats(pAd);
+                RtwnRateLogStats(pAd);
             }
         }
     }

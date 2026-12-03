@@ -98,12 +98,12 @@
 
 // Transmit: frames go out one at a time, each a synchronous bulk OUT
 // transfer of a descriptor (32 bytes, 40 on the 8188F) and the frame (management frames on the
-// first endpoint, data on the second). Data frames use one fixed rate (no
-// rate control yet): CCK 11 Mbit/s, which every 802.11b/g AP accepts.
+// first endpoint, data on the second). Management and group frames go at
+// CCK 1M; unicast data at the rate chosen by rate control (rtwlanurate.c).
 #define RTWN_TX_BUF_SIZE        4096
 #define RTWN_TX_TIMEOUT         1000    // ms per transfer
 #define RTWN_TX_PIPES           2       // bulk OUT endpoints used (HQ, NQ)
-#define RTWN_TX_DATA_RATE       3       // descriptor rate index: CCK 11M
+#define RTWN_TX_DATA_RATE       3       // first data rate after association: CCK 11M
 #define RTWN_FRAME_MAX          2346    // largest 802.11 frame (MPDU) sent or indicated
 #define RTWN_DATA_LOG_MAX       3       // first data frames logged each way
 #define RTWN_DATA_STATS_MS      30000   // data counters logged this often while connected
@@ -130,6 +130,16 @@
 #define RTWN_TIDS               16      // replay counters of the pairwise key
 #define RTWN_EXEMPT_MAX         32      // privacy exemption list entries kept
 #define RTWN_KEY_LOG_MAX        3       // first protected frames received, logged
+
+// Rate control (rtwlanurate.c): AMRR every RTWN_DIG_PERIOD_MS on the TX
+// reports of unicast data frames. Rate indexes 0-3 CCK 1-11M, 4-11 OFDM
+// 6-54M.
+#define RTWN_RATE_COUNT         12
+#define RTWN_AMRR_MIN_FRAMES    10      // reports a period needs before a decision
+#define RTWN_AMRR_MIN_SUCCESS   1       // good periods before a rate increase
+#define RTWN_AMRR_MAX_SUCCESS   10      // (doubled after a failed increase, up to this)
+#define RTWN_RPT_LOG_MAX        3       // first TX reports logged raw
+#define RTWN_RATE_LOG_MAX       20      // rate changes logged per connection
 
 // RtwnKeyRxCheck results
 #define RTWN_RXKEY_OK           0
@@ -291,6 +301,23 @@ typedef struct _RTWN_ADAPTER
     DWORD               dwTxErrors;
     DWORD               dwTxZlp;        // zero-length packets sent after a transfer
 
+    // Rate control (rtwlanurate.c). Set at association by the scan thread;
+    // the TX path reads bTxRate / fRate11b, the RX thread counts reports.
+    DWORD               dwRateMask;     // bit n: the AP supports rate index n
+    BOOL                fRate11b;       // 802.11b rate table (AP without OFDM)
+    volatile UCHAR      bTxRate;        // unicast data rate index
+    DWORD               dwAmrrSuccess;
+    DWORD               dwAmrrThreshold;
+    BOOL                fAmrrRecovery;
+    volatile LONG       lRptTx;         // TX reports this period
+    volatile LONG       lRptRetry;      // of which retried or failed
+    DWORD               dwRptTotal;
+    DWORD               dwRptRetried;
+    DWORD               dwRptFailed;
+    DWORD               dwRptOther;     // reports that are not TX reports
+    DWORD               dwRateUp;
+    DWORD               dwRateDown;
+
     // Connection (rtwlanuconn.c), run by the scan thread. The miniport
     // sets the parameters and lConnReq, then hConnEvent; the RX thread
     // passes management frames from the AP (one slot, under csConn).
@@ -415,6 +442,14 @@ DWORD RtwnKeyRxCheck(PRTWN_ADAPTER pAd, BOOL fGroup, const UCHAR *pbCcmp, DWORD 
 void RtwnKeySetExemptions(PRTWN_ADAPTER pAd, const USHORT *pw, DWORD n);
 BOOL RtwnKeyRxExempt(PRTWN_ADAPTER pAd, WORD wType, BOOL fGroup);
 void RtwnKeyLogStats(PRTWN_ADAPTER pAd);
+
+// rtwlanurate.c
+void RtwnRateInit(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes,
+                  const UCHAR *pBcnIes, DWORD cbBcnIes);            // scan thread
+void RtwnRateRxReport(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb); // RX thread
+void RtwnRateUpdate(PRTWN_ADAPTER pAd);                             // scan thread
+void RtwnRateLogStats(PRTWN_ADAPTER pAd);
+LPCTSTR RtwnRateText(UCHAR bRate);
 
 // rtwlanuconn.c
 BOOL RtwnConnRequest(PRTWN_ADAPTER pAd, LONG lReq);         // miniport (OID)
