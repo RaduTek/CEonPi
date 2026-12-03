@@ -16,3 +16,6 @@ src\apps\sertest
 src\apps\vcaudiocpl
 src\apps\vdectest
 src\apps\voltray
+src\Common\VidConDebugOut
+src\Common\vcmmal
+src\dshow
