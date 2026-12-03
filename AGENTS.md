@@ -13,7 +13,10 @@ controller so keyboards, mice and USB Ethernet work.
 - Coding agent runs on the host PC in a git clone of this repo. It can read and edit files but
   **cannot build or run anything inside the build VM**.
 - The build happens in a Windows 7 VM (Platform Builder 7 + Visual Studio 2008 SP1) at
-  `C:\WINCE700`. This repo is the contents of `C:\WINCE700\platform\raspi2`.
+  `C:\WINCE700`. The repo is cloned in the VM at `C:\Dev\CEonPi`; each `platform\<name>` folder
+  is junctioned into `C:\WINCE700\platform` (`mklink /J C:\WINCE700\platform\raspi1
+  C:\Dev\CEonPi\platform\raspi1`). The host sees the same working tree as `Y:\CEonPi`.
+  Directory moves fail with "Permission denied" while Visual Studio has the folders open.
 - The VM builds straight from this working tree (no commit or pull needed to test). The user
   builds, copies `kernel.img` to the SD card, boots the Pi and reports results (serial/KITL logs,
   photos of the screen, build logs, `bootlog.txt` in the repo root, which is gitignored).
@@ -45,8 +48,13 @@ controller so keyboards, mice and USB Ethernet work.
   headers in `src\dshow\fdkaac`, kept verbatim; see `docs/dshow.md`.)
 - Do not change the memory map (`files/config.bib`, `INC/image_cfg.*`) without asking.
 
-## Repository layout (under `raspi2/`)
-- `raspi2.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
+## Repository layout
+- `platform/raspi1`: the BCM2835 BSP (Pi 1, Zero; ARMV6), `_TGTPLAT` `raspi1`.
+  `platform/raspi2`: the BCM2836/2837 BSP (Pi 2, 3; ARMV7), being created.
+  `platform/raspi`: code shared by both (planned). `projects/RaspiCE`: sample OS design (Pi 1).
+  The BSP was called `raspi2` (ARMV6) until 2026-12-03; an OS design still naming `raspi2`
+  would pick up the ARMV7 BSP. Paths below are relative to `platform/raspi1/`.
+- `raspi1.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
   without a bootloader) and `BSP_NOTOUCH=1`.
 - `files/`: `config.bib` (memory map), `platform.bib`, `platform.reg`, `PostMakeimg.bat`
   (runs `mksdcard.ps1`: builds `<release dir>\sdcard`, a complete card: everything in
@@ -65,7 +73,7 @@ controller so keyboards, mice and USB Ethernet work.
   `\Windows\Registry` (OAL answers `IOCTL_HAL_GET_HIVE_CLEAN_FLAG` "keep"), and `config.bib`
   shrinks `FSRAMPERCENT` (both through `@CESYSGEN` conditions on `FILESYS_FSYSRAM`). See
   `docs/sdroot.md`.
-- BSP drivers are opt-in catalog items (`raspi2/Catalog/raspi2.pbcxml`, 2026-11-23): `BSP_USBHOST`
+- BSP drivers are opt-in catalog items (`Catalog/raspi1.pbcxml`, 2026-11-23): `BSP_USBHOST`
   (dwchci), `BSP_ETHERNET` (smsc95xx, nested inside `BSP_USBHOST`), `BSP_SDHOST` (sdhcbcm, replaced our
   old opt-out `BSP_NOSD`), `BSP_AUDIO`, plus `BSP_USEVIDASDEBUGPORT` (OAL on-screen debug output for
   no-KITL images). Display drivers are two mutually exclusive items (`<ChooseOneGroup>`, Location
@@ -74,13 +82,13 @@ controller so keyboards, mice and USB Ethernet work.
   neither the image is headless (untested). `BSP_NODISPLAY` (standard, `common.bib`/`.reg`) stays the
   outer gate. `BSP_NOUSB` is a **standard** variable read by the public `common.bib`/`common.reg`
   (drops the whole USB stack), so keep it as an outer gate, never repurpose it. The sample design
-  `RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in all three configurations.
+  `projects/RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in all three configurations.
   Video/media items: `BSP_VCHIQ`, `BSP_VDECTEST`, `BSP_VID32`, the DirectShow items
   `BSP_DSPROBE`, `BSP_DSHOW_VCVDEC`, `BSP_DSHOW_AACDEC`; audio is a choose-one group (`Device Drivers\Audio`):
   `BSP_VCAUDIO` (VideoCore, HDMI + analog) or `BSP_AUDIO` (PWM, analog only, no VCHIQ) (see the
   sections below and
   `docs/catalog_items.md`).
-  Core OS dependencies live in `raspi2/cebasecesysgen.bat` (`if "%BSP_X%"=="1" set SYSGEN_Y=1`,
+  Core OS dependencies live in `cebasecesysgen.bat` (`if "%BSP_X%"=="1" set SYSGEN_Y=1`,
   the stock IMX313DS pattern; cesysgen.bat calls it first in each pass). Tested 2026-11-23: a
   `<SysgenVariable>` on a BSP item does NOT make PB show or select dependencies.
 - `src/INC/`: `BCM2835.h` (peripheral registers), `dwcRegs.h` (DesignWare OTG registers,
@@ -339,4 +347,4 @@ projects all drive the USB controller. For the SD host, FreeBSD `bcm2835_sdhci.c
   release dir* step (`NMAKE ... U1077: 'if'`, no `LNK` lines) while the link itself reports
   `0 Errors`: an active **KITL connection holds a lock on the release-dir DLL**. Stop the
   KITL/debugger connection, then rebuild. Confirm by comparing the cesysgen target DLL timestamp
-  (newer) with the one in `...\RelDir\raspi2_ARMV6_Debug\` (stale).
+  (newer) with the one in `...\RelDir\raspi1_ARMV6_Debug\` (stale).

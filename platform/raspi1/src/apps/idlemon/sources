@@ -2,7 +2,7 @@
 #
 # Shows CPU load, idle percentage and GetIdleTime() in a small window.
 # Included in the image only when BSP_IDLEMON=1 (catalog item
-# "CPU Idle Monitor (demo)", or set it in raspi2.bat). Needs GWES (any OS
+# "CPU Idle Monitor (demo)", or set it in raspi1.bat). Needs GWES (any OS
 # design with a shell has it).
 
 TARGETNAME=idlemon

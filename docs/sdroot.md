@@ -33,7 +33,7 @@ and load from there.
 nothing finds the files; `sdoffload.ps1` refuses the combination).
 
 - **The list** is the `; SDOFFLOAD <name>` comment lines at the end of the MODULES section in
-  `raspi2\files\platform.bib`. Editing it changes a `.bib` input, so makeimg rebuilds `ce.bib`.
+  `platform\raspi1\files\platform.bib`. Editing it changes a `.bib` input, so makeimg rebuilds `ce.bib`.
   First list (about 4.6 MB of the 24.6 MB Checked image): the IE7/internet stack (`ieframe`,
   `wininet`, `urlmon`, `mlang`, `wininetui`; dependencies of selected catalog items) and the
   network command-line tools (`connmc`, `rnaapp`, `ping`, `ipconfig`, `route`, `netstat`, `net`,
@@ -106,7 +106,7 @@ drops the RAM file system (`fsysram`), which reserves about 15% of RAM (`FSRAMPE
 - Still unverified: where `initobj.dat` goes without a RAM FS (`mksdcard.ps1` already puts its
   items on the card).
 
-## How it works (`raspi2\files\platform.reg`, `IF BSP_SDROOT`)
+## How it works (`platform\raspi1\files\platform.reg`, `IF BSP_SDROOT`)
 The card must be mounted before the shell starts, so the SD drivers load in **boot phase 1**:
 - `init\BootVars` `"Flags"=dword:3`: storage manager (1) and device manager (2) start in boot phase
   1. The device manager loads drivers from the boot hive, signals `SYSTEM/BootPhase1`, waits for

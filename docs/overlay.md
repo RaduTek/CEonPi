@@ -40,7 +40,7 @@ UI plane is reachable only through the private escape below.
 ## Enabling it
 
 - Catalog item **Display: VideoCore IV (vc4disp)** (`BSP_VC4DISP`; adds DirectDraw, `SYSGEN_DDRAW`).
-- Registry `HKLM\Drivers\Display\vc4disp\Config` (defaults in `raspi2/files/platform.reg`):
+- Registry `HKLM\Drivers\Display\vc4disp\Config` (defaults in `platform/raspi1/files/platform.reg`):
   - `Overlay` = 1: answer the escape (video overlay and UI plane). 0 = the escape is unknown.
   - `Cutout` = 1: destination colour key (DirectDraw and escape). Costs a screen-sized ARGB buffer
     (3.6 MB at 720p, 8 MB at 1080p) while keyed video is shown.

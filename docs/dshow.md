@@ -26,7 +26,7 @@ Target player: **`ceplayer.exe`** (the CE 6 sample, ported into `src\apps\ceplay
 media player is not a target (user decision 2026-11-30: it needs the compositor, which performs
 badly).
 
-## Code layout (`raspi2\src\dshow`)
+## Code layout (`platform\raspi1\src\dshow`)
 
 - `dirs` - `common`, `dsprobeflt`, `dsprobe`, `vcvdec`, `vcvrend`, `fdkaac`, `aacdec` (in that
   order).

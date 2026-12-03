@@ -190,7 +190,7 @@ for documentation only. Check each licence before copying code into this BSP.
   - **Build trap (bit us twice).** `makeimg` builds the image registry from the copy of
     `platform.reg` in the **flat release dir**; it does **not** refresh it from the platform tree. A
     `platform.reg` edit needs **Copy Files to Release Directory** (or a manual copy into
-    `...\RelDir\raspi2_ARMV6_Debug\`) **before** `makeimg`, or the stale value is baked in. Confirm by
+    `...\RelDir\raspi1_ARMV6_Debug\`) **before** `makeimg`, or the stale value is baked in. Confirm by
     the `timeout control value of 0x..` log line changing. (Same lesson as the M1 SD-DLL packaging.)
 - **M2 (DMA) attempted and abandoned - built-in SDHCI DMA does not work on this silicon.**
   The shipping SD driver is **PIO only** (`DisableDMA=1`); the card mounts and reads/writes reliably.

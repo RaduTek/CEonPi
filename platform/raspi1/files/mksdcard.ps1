@@ -5,7 +5,7 @@
 # (not from a release-dir copy), so an edit takes effect without Copy Files to
 # Release Directory. Creates %_FLATRELEASEDIR%\sdcard from scratch, a complete
 # set of files for a blank FAT32 SD card:
-#   - every file in sdboot (raspi2\files\sdboot, copied to the release dir by
+#   - every file in sdboot (raspi1\files\sdboot, copied to the release dir by
 #     Copy Files to Release Directory): the Raspberry Pi firmware
 #     (bootcode.bin, start.elf, fixup.dat, the cut-down start_cd.elf /
 #     fixup_cd.dat), LICENCE.broadcom and our config.txt.

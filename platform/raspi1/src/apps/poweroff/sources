@@ -2,7 +2,7 @@
 #
 # Dialog (poweroff.rc) with Restart / Power off / Cancel; see poweroff.cpp.
 # Included in the image only when BSP_POWEROFF=1 (catalog item
-# "Shut Down dialog (poweroff.exe)", or set it in raspi2.bat). Needs GWES.
+# "Shut Down dialog (poweroff.exe)", or set it in raspi1.bat). Needs GWES.
 
 TARGETNAME=poweroff
 TARGETTYPE=PROGRAM

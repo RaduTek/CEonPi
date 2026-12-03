@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-set "BASE=..\RaspiCE\RaspiCE\RelDir"
+set "BASE=..\projects\RaspiCE\RaspiCE\RelDir"
 set "DRV=D:"
 
 if not exist "%BASE%\" (
@@ -26,7 +26,7 @@ if errorlevel 3 (
 ) else (
     set "CFG=Checked"
 )
-set "SRC=%BASE%\raspi2_ARMV6_%CFG%\sdcard"
+set "SRC=%BASE%\raspi1_ARMV6_%CFG%\sdcard"
 echo Selected: %CFG%
 echo.
 

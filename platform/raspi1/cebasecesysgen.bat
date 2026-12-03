@@ -6,7 +6,7 @@
 @REM here also pulls in its own dependencies (for example SYSGEN_USB_HID_CLIENTS
 @REM pulls in SYSGEN_USB_HID, which pulls in SYSGEN_USB; see public\cebase\oak\misc\winceos.bat).
 @REM
-@REM Each BSP catalog item (Catalog\raspi2.pbcxml) sets a BSP_ variable; the lines
+@REM Each BSP catalog item (Catalog\raspi1.pbcxml) sets a BSP_ variable; the lines
 @REM below add the Core OS components that item needs, the same way the stock
 @REM IMX313DS BSP does for BSP_ACC. A component is only ever added, never
 @REM removed: clearing a BSP item does not drop what other items still need.

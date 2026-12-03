@@ -1,6 +1,6 @@
 # Catalog items
 
-The BSP contains a bunch of optional add-ins that can be enabled using the Catalog Items View. Each one sets a `BSP_` environment variable (shown in brackets) and, through [raspi2/cebasecesysgen.bat](raspi2/cebasecesysgen.bat), makes sysgen add the Core OS components it needs ("Selects" below). These are added at sysgen time and may not show as ticked in the Catalog Items View. Items that need another BSP item say so ("Needs").
+The BSP contains a bunch of optional add-ins that can be enabled using the Catalog Items View. Each one sets a `BSP_` environment variable (shown in brackets) and, through [platform/raspi1/cebasecesysgen.bat](../platform/raspi1/cebasecesysgen.bat), makes sysgen add the Core OS components it needs ("Selects" below). These are added at sysgen time and may not show as ticked in the Catalog Items View. Items that need another BSP item say so ("Needs").
 
 The hardware drivers are opt-in too: an OS design without the USB host, Ethernet or SD host items gets none of those drivers, and one without a display item gets no display driver. The sample OS design (`RaspiCE`) selects all three plus the VideoCore IV display driver. The video items (VCHIQ, the DirectShow filters, the Media Player) are opt-in as well; see [hwdecode.md](hwdecode.md) and [dshow.md](dshow.md).
 

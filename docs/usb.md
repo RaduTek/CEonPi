@@ -85,7 +85,7 @@ points, the USBD interface, the root-hub and external-hub logic, enumeration and
 provide a `CHcd` subclass, the pipe factories and the `HcdPdd_*` functions. The CE EHCI driver
 (`...\usb20\ehci`) is the template for conventions.
 
-Source in `raspi2\src\drivers\dwchci`:
+Source in `platform\raspi1\src\drivers\dwchci`:
 
 | File | Content |
 |---|---|

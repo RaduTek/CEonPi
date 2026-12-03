@@ -9,7 +9,7 @@ call romimage sloader_ram.bib
 if NOT EXIST %SG_OUTPUT_ROOT%\platform\%_TGTPLAT%\target\%_TGTCPU%\%WINCEDEBUG%\sldr.bin goto skip2
 
 copy %SG_OUTPUT_ROOT%\platform\%_TGTPLAT%\target\%_TGTCPU%\%WINCEDEBUG%\sldr.bin %_flatreleasedir%\nk.bin
-copy %SG_OUTPUT_ROOT%\platform\%_TGTPLAT%\target\%_TGTCPU%\%WINCEDEBUG%\sldr.bin  C:\WINCE700\OSDesigns\PiProj2\PiProj2\RelDir\raspi2_ARMV6_Checked\nk.bin
+copy %SG_OUTPUT_ROOT%\platform\%_TGTPLAT%\target\%_TGTCPU%\%WINCEDEBUG%\sldr.bin  C:\WINCE700\OSDesigns\PiProj2\PiProj2\RelDir\raspi1_ARMV6_Checked\nk.bin
 
 goto end1
 :skip1
