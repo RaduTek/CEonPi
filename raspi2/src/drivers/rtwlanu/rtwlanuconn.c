@@ -560,8 +560,9 @@ static void RtwnDisconnect(PRTWN_ADAPTER pAd, ULONG ulReason, BOOL fDeauth)
     RtwnHwLinkDown(pAd);
     RtwnMgmtFlush(pAd);
     RtwnFormatMac(pAd->abBssid, szMac);
-    RTWNINIT((TEXT("RTWLANU: disconnected from %s after %u s, reason 0x%08x\r\n"),
-              szMac, (GetTickCount() - pAd->dwAssocTick) / 1000, ulReason));
+    RTWNINIT((TEXT("RTWLANU: disconnected from %s after %u s, reason 0x%08x (data TX %u, RX %u)\r\n"),
+              szMac, (GetTickCount() - pAd->dwAssocTick) / 1000, ulReason, pAd->dwTxData,
+              pAd->dwRxDataInd));
     RtwnIndDisassoc(pAd, ulReason);
     RtwnIndLinkState(pAd, FALSE);
 }

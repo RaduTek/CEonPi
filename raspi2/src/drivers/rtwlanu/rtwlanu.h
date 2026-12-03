@@ -13,7 +13,9 @@
 // NDIS 6 Native 802.11 (ExtSTA) miniport (rtwlanundis.c): the OS asks for
 // scans and reads the networks heard, and asks to connect, which the scan
 // thread does (rtwlanuconn.c: open authentication and association, with
-// management frames sent by rtwlanutx.c). No data frames yet.
+// management frames sent by rtwlanutx.c). Once associated, the miniport
+// sends the OS's 802.11 data frames (rtwlanutx.c) and indicates the data
+// frames the AP sends us.
 //
 #ifndef __RTWLANU_H__
 #define __RTWLANU_H__
@@ -92,11 +94,17 @@
 #define RTWN_DWELL_MS           20000
 #define RTWN_DWELL_MAX_CHANS    3
 
-// Transmit: management frames go out one at a time, each a synchronous
-// bulk OUT transfer of a 32-byte descriptor and the frame.
+// Transmit: frames go out one at a time, each a synchronous bulk OUT
+// transfer of a 32-byte descriptor and the frame (management frames on the
+// first endpoint, data on the second). Data frames use one fixed rate (no
+// rate control yet): CCK 11 Mbit/s, which every 802.11b/g AP accepts.
 #define RTWN_TX_BUF_SIZE        4096
 #define RTWN_TX_TIMEOUT         1000    // ms per transfer
 #define RTWN_TX_PIPES           2       // bulk OUT endpoints used (HQ, NQ)
+#define RTWN_TX_DATA_RATE       3       // descriptor rate index: CCK 11M
+#define RTWN_FRAME_MAX          2346    // largest 802.11 frame (MPDU) sent or indicated
+#define RTWN_DATA_LOG_MAX       3       // first data frames logged each way
+#define RTWN_DATA_STATS_MS      30000   // data counters logged this often while connected
 
 // Connection to an access point (open system authentication, then
 // association), each step retried; then the link is watched for beacons.
@@ -258,7 +266,9 @@ typedef struct _RTWN_ADAPTER
     UCHAR              *pTxBuf;
     ULONG               paTxBuf;
     DWORD               dwTxMgmt;
+    DWORD               dwTxData;
     DWORD               dwTxErrors;
+    DWORD               dwTxZlp;        // zero-length packets sent after a transfer
 
     // Connection (rtwlanuconn.c), run by the scan thread. The miniport
     // sets the parameters and lConnReq, then hConnEvent; the RX thread
@@ -286,13 +296,24 @@ typedef struct _RTWN_ADAPTER
     UCHAR               aabMgmtRx[RTWN_MGMT_SLOTS][RTWN_MGMT_MAX];
     DWORD               dwRxToUs;       // management frames addressed to us
 
-    // NDIS miniport (rtwlanundis.c). csNdis guards fMiniportActive against
-    // status indications from the scan thread.
+    // NDIS miniport (rtwlanundis.c). csNdis guards fMiniportActive and
+    // fPaused against status indications from the scan thread and receive
+    // indications from the RX thread (both made while holding it).
     CRITICAL_SECTION    csNdis;
     PVOID               hMiniport;      // NDIS_HANDLE
     HANDLE              hRegThread;
     BOOL                fNdisRegistered;
     volatile BOOL       fMiniportActive;
+    volatile BOOL       fPaused;
+    // Receive indication: one NET_BUFFER_LIST over one buffer, indicated
+    // with NDIS_RECEIVE_FLAGS_RESOURCES (NDIS is done with it on return)
+    PVOID               hNblPool;       // NDIS_HANDLE
+    PVOID               pRxNbl;         // PNET_BUFFER_LIST
+    PVOID               pRxMdl;         // PMDL
+    UCHAR              *pRxFrame;       // RTWN_FRAME_MAX bytes
+    DWORD               dwRxDataInd;    // data frames indicated to the OS
+    DWORD               dwRxDataDrop;   // data frames not for us / not indicated
+    DWORD               dwTxDataFail;   // sends completed with an error
 } RTWN_ADAPTER, *PRTWN_ADAPTER;
 
 // rtwlanuusb.c: register access. Never call from a USB transfer callback.
@@ -330,10 +351,12 @@ BOOL RtwnRequestScan(PRTWN_ADAPTER pAd, PVOID pvRequestId);
 void RtwnFlushBss(PRTWN_ADAPTER pAd);
 void RtwnFormatMac(const UCHAR *pb, TCHAR *psz);
 
-// rtwlanutx.c (from the scan thread only)
+// rtwlanutx.c. RtwnTxMgmt from the scan thread, RtwnTxData from the
+// miniport's send handler (any thread); both block until the transfer ends.
 BOOL RtwnTxStart(PRTWN_ADAPTER pAd);
 void RtwnTxStop(PRTWN_ADAPTER pAd);
 BOOL RtwnTxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb);
+BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb);
 
 // rtwlanuconn.c
 BOOL RtwnConnRequest(PRTWN_ADAPTER pAd, LONG lReq);         // miniport (OID)
@@ -344,6 +367,9 @@ void RtwnConnRxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb);  // RX threa
 BOOL RtwnNdisAttach(PRTWN_ADAPTER pAd);
 void RtwnNdisDetach(PRTWN_ADAPTER pAd);
 void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk);
+// RX thread: a data frame (802.11 header + body, no FCS) received while
+// associated; indicated to the OS if it comes from the AP and is for us.
+void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate);
 // NdisMIndicateStatusEx if the miniport is active (lStatus: NDIS_STATUS_*)
 BOOL RtwnNdisIndicate(PRTWN_ADAPTER pAd, LONG lStatus, PVOID pvRequestId,
                       PVOID pvBuf, DWORD cb);

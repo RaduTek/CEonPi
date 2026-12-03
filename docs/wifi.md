@@ -13,8 +13,9 @@ Then it registers an NDIS 6 Native 802.11 (ExtSTA) miniport: the OS asks for
 scans and reads the list of networks heard (verified: Native Wi-Fi binds, and
 the networks appear in the CE wireless UI). Connecting to an open network
 works (verified 2026-12-03: authentication and association with an open AP,
-the CE UI reports the connection); there is no data path yet, so no IP
-address (W5).
+the CE UI reports the connection), and so does the data path (verified
+2026-12-03 on an open AP: DHCP address, ping to the router, its admin page in
+Internet Explorer). No WPA2 yet (W6).
 
 The receive sensitivity is set by a dynamic initial gain loop (DIG, see
 below); verified on both adapter positions tested: every nearby network gets
@@ -216,24 +217,62 @@ its full beacon count once it settles.
   SSID, BSS type, authentication and cipher algorithms, exclude unencrypted,
   then the connect request (after a scan if one is pending).
   `OID_DOT11_MEDIA_STREAMING_ENABLED` arrives as 4 bytes (we keep the first).
-- Not done (W5): sends complete with `NDIS_STATUS_MEDIA_DISCONNECTED`, no
-  received data is indicated, keys are accepted and ignored.
+- Data path (verified 2026-12-03: DHCP, ping, web page; ~200 frames each
+  way with no failed sends, USB errors or dropped frames). Native Wi-Fi
+  hands the miniport complete 802.11
+  data frames (header + LLC/SNAP + payload) and expects the same back; it
+  does the Ethernet conversion and filtering itself.
+  - Send: `MiniportSendNetBufferLists` copies each `NET_BUFFER` out
+    (`NdisGetDataBuffer`) and sends it synchronously from the calling thread
+    (see Transmit below), then completes the NBLs before returning. Refused
+    with `NDIS_STATUS_PAUSED` while paused, `NDIS_STATUS_MEDIA_DISCONNECTED`
+    while not associated.
+  - Receive: while associated the RX thread passes data frames to
+    `RtwnNdisRxData`, which keeps those from the AP (FromDS, transmitter =
+    BSSID) to our MAC or to a group (not our own group frames relayed back),
+    drops null-function and protected frames (no keys yet), turns QoS data
+    into plain data (QoS control removed), and indicates the frame with a
+    `DOT11_EXTSTA_RECV_CONTEXT` (PHY 0, centre frequency, RSSI, rate) and
+    `NDIS_RECEIVE_FLAGS_RESOURCES`: one preallocated NBL/MDL/buffer, reused
+    as soon as the call returns, so `MiniportReturnNetBufferLists` is never
+    called. The indication runs under `csNdis`, as do pause and halt.
+  - The miniport starts paused (after initialize) and runs between restart
+    and pause.
+  - Log: the first 3 data frames each way (`TX data n:` / `RX data n:` with
+    length, frame control, address, EtherType, RSSI) and, every 30 s while
+    connected when they moved, `data: TX n (failed sends, USB errors, ZLP),
+    RX n indicated, n dropped`. The disconnect line gives the totals.
+- Not done: keys are accepted and ignored (no WPA2 yet, W6); no rate control.
 
 ## Transmit and connect (`rtwlanutx.c`, `rtwlanuconn.c`)
 
-Verified 2026-12-03 with an open 802.11b/g AP on channel 11 at -58 dBm:
-authenticated on the first try (22 ms), associated (AID 1, 40 ms, 2 frames
-sent); the OS accepted the association and connection completions and reported
-the connection as succeeded. Untested so far: the AP ending the link, beacon
-loss, disconnect from the UI.
+Connect verified 2026-12-03 with an open 802.11b/g AP on channel 11 at
+-58 dBm: authenticated on the first try (22 ms), associated (AID 1, 40 ms, 2
+frames sent); the OS accepted the association and connection completions and
+reported the connection as succeeded. Beacon loss verified 2026-12-03 (router
+unplugged): link ended after 10 s, the OS tore the connection down (security
+port deleted, reset request, DHCP released). Untested so far: the AP ending
+the link (deauthentication / disassociation), reconnecting when the AP returns.
+CE 7's wireless dialog has no Disconnect command (only Connect, Configure,
+Delete in `netui`), so a user-initiated disconnect cannot be tested from it.
+`UIO: Unknown indicated status [0x40030008]` after a disconnect is NDISUIO not
+knowing `NDIS_STATUS_DOT11_DISASSOCIATION`; harmless. A network stays in the
+list reported to the OS for 60 s after its last beacon, so the OS still lists
+an AP that has just gone.
 
-
-- Transmit: management frames only, one at a time from the scan thread, each
-  a synchronous bulk OUT transfer on the first OUT endpoint (high queue,
-  which also carries the management queue): a 32-byte descriptor (OpenBSD
-  `urtwn_tx_fill_desc` settings: management queue, MAC ID 0, 802.11b rate
-  table, fixed CCK 1 Mbit/s, hardware sequence number; checksum = XOR of the
-  first 16 16-bit words at byte 28), then the frame without FCS.
+- Transmit: one frame at a time, each a synchronous bulk OUT transfer of a
+  32-byte descriptor and the frame without FCS from one buffer (`csTx`).
+  Descriptor settings from OpenBSD `urtwn_tx_fill_desc`; checksum = XOR of
+  the first 16 16-bit words, at byte 28. Management and group-addressed
+  frames: management queue, MAC ID 0, 802.11b rate table, fixed CCK
+  1 Mbit/s, first OUT endpoint (high queue, which also carries the
+  management queue). Unicast data: best-effort queue, 802.11b/g rate table,
+  no aggregation, rate fallback limits `0x0001ff00`, fixed CCK 11 Mbit/s (no
+  rate control yet), second OUT endpoint (normal queue; OpenBSD's mapping
+  for two endpoints). Hardware sequence numbers for all. A transfer that is a
+  whole number of USB packets is followed by a zero-length packet (logged
+  the first time; not yet seen in a test); `dwchci` sends one for a 0-byte
+  transfer.
 - Join (`RtwnConnect`, scan thread): open networks only (authentication
   open, cipher none; anything else ends with candidate list exhausted). Picks
   the strongest network heard in the last 60 s with the desired SSID and no

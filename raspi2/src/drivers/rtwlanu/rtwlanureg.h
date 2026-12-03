@@ -426,9 +426,13 @@
 #define R92C_TXDW1_RAID_S               16
 #define R92C_RAID_11BG                  4
 #define R92C_RAID_11B                   6
+#define R88E_TXDW2_AGGBK                0x00010000  // no A-MPDU aggregation
 #define R92C_TXDW3_HWSEQEN              0x80000000  // in the dword at byte 12
 #define R92C_TXDW4_HWSEQ                0x00000080
 #define R92C_TXDW4_DRVRATE              0x00000100
 #define R92C_TXDW5_DATARATE_M           0x0000003F  // 0-3 CCK 1-11M, 4-11 OFDM 6-54M
+// Data frames: the rate fallback limits OpenBSD urtwn_tx_fill_desc sets
+// (0x0001ff00: data rate fallback limit 0x1F, RTS rate fallback limit 0xF)
+#define R92C_TXDW5_FB_LIMITS            0x0001FF00
 
 #endif // __RTWLANUREG_H__

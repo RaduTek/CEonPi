@@ -25,8 +25,18 @@
 // (OID_DOT11_ENUM_BSS_LIST, with each network's beacon IEs) and connect to
 // an open network: OID_DOT11_CONNECT_REQUEST indicates the connection
 // start and hands the join to the scan thread (rtwlanuconn.c), which makes
-// the other indications. There is no data path yet: sends complete with
-// NDIS_STATUS_MEDIA_DISCONNECTED.
+// the other indications.
+//
+// Data path (Native 802.11 frames: the OS builds and parses the 802.11
+// header and LLC/SNAP itself). Send: each NET_BUFFER is copied out and sent
+// synchronously by the calling thread (rtwlanutx.c), the NBLs are completed
+// before the handler returns; refused while paused or not associated.
+// Receive: the RX thread passes data frames; those from the AP to us (or a
+// group, not our own echoed back) are copied into one buffer, QoS data
+// turned into plain data, and indicated with a DOT11_EXTSTA_RECV_CONTEXT
+// and NDIS_RECEIVE_FLAGS_RESOURCES (NDIS copies what it keeps), under
+// csNdis so that pause and halt never race an indication. No keys yet:
+// protected frames are dropped.
 //
 // OID requests are serialized by NDIS and never pended here (a disconnect
 // or reset waits for the scan thread). Queries and methods are logged the
@@ -937,13 +947,21 @@ static NDIS_STATUS RtwnOidQuery(PRTWN_ADAPTER pAd, NDIS_OID Oid, PVOID pvBuf, UL
     case OID_GEN_VENDOR_DESCRIPTION:
         return RtwnWriteInfo(pvBuf, cbBuf, s_szVendor, sizeof(s_szVendor), pcbWritten, pcbNeeded);
 
-    // No data path yet: all counters are 0 (64-bit when the buffer allows)
+    // Data frame counters (64-bit when the buffer allows)
     case OID_GEN_XMIT_OK:
     case OID_GEN_RCV_OK:
     case OID_GEN_XMIT_ERROR:
     case OID_GEN_RCV_ERROR:
     case OID_GEN_RCV_NO_BUFFER:
     case OID_GEN_RCV_CRC_ERROR:
+        if (Oid == OID_GEN_XMIT_OK)
+            u.ull = pAd->dwTxData;
+        else if (Oid == OID_GEN_RCV_OK)
+            u.ull = pAd->dwRxDataInd;
+        else if (Oid == OID_GEN_XMIT_ERROR)
+            u.ull = pAd->dwTxDataFail;
+        else if (Oid == OID_GEN_RCV_CRC_ERROR)
+            u.ull = pAd->dwRxBad;
         return RtwnWriteInfo(pvBuf, cbBuf, &u, (cbBuf >= sizeof(ULONG64)) ? sizeof(ULONG64) :
                              sizeof(ULONG), pcbWritten, pcbNeeded);
 
@@ -961,10 +979,10 @@ static NDIS_STATUS RtwnOidQuery(PRTWN_ADAPTER pAd, NDIS_OID Oid, PVOID pvBuf, UL
         u.dot11stats.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
         u.dot11stats.Header.Revision = DOT11_STATISTICS_REVISION_1;
         u.dot11stats.Header.Size = sizeof(DOT11_STATISTICS);
-        u.dot11stats.MacUcastCounters.ullReceivedFrameCount = pAd->dwRxToUs;
-        u.dot11stats.MacUcastCounters.ullTransmittedFrameCount = pAd->dwTxMgmt;
+        u.dot11stats.MacUcastCounters.ullReceivedFrameCount = pAd->dwRxToUs + pAd->dwRxDataInd;
+        u.dot11stats.MacUcastCounters.ullTransmittedFrameCount = pAd->dwTxMgmt + pAd->dwTxData;
         u.dot11stats.MacUcastCounters.ullTransmittedFailureFrameCount = pAd->dwTxErrors;
-        u.dot11stats.PhyCounters[0].ullTransmittedFrameCount = pAd->dwTxMgmt;
+        u.dot11stats.PhyCounters[0].ullTransmittedFrameCount = pAd->dwTxMgmt + pAd->dwTxData;
         u.dot11stats.PhyCounters[0].ullFailedCount = pAd->dwTxErrors;
         u.dot11stats.PhyCounters[0].ullReceivedFrameCount = pAd->dwRxFrames;
         u.dot11stats.PhyCounters[0].ullFCSErrorCount = pAd->dwRxBad;
@@ -1349,19 +1367,73 @@ static VOID RtwnMpCancelOidRequest(NDIS_HANDLE hContext, PVOID pvRequestId)
     UNREFERENCED_PARAMETER(pvRequestId);
 }
 
+// Log a data frame (the first RTWN_DATA_LOG_MAX each way): length, the
+// addresses that matter and the LLC/SNAP EtherType.
+static void RtwnLogData(LPCTSTR pszDir, DWORD dwNum, const UCHAR *pWh, DWORD cb, DWORD cbHdr,
+                        const UCHAR *pPeer, int iRssi)
+{
+    TCHAR szPeer[20];
+    DWORD dwType = 0;
+
+    RtwnFormatMac(pPeer, szPeer);
+    if (cb >= cbHdr + 8 && pWh[cbHdr] == 0xAA && pWh[cbHdr + 1] == 0xAA)
+        dwType = (pWh[cbHdr + 6] << 8) | pWh[cbHdr + 7];
+    RTWNINIT((TEXT("RTWLANU: %s data %u: %u bytes, fc 0x%02x%02x, %s, EtherType 0x%04x, %d dBm\r\n"),
+              pszDir, dwNum, cb, pWh[0], pWh[1], szPeer, dwType, iRssi));
+}
+
 static VOID RtwnMpSendNbls(NDIS_HANDLE hContext, PNET_BUFFER_LIST pNbls,
                            NDIS_PORT_NUMBER PortNumber, ULONG ulSendFlags)
 {
     PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)hContext;
     PNET_BUFFER_LIST pNbl;
+    PNET_BUFFER pNb;
+    NDIS_STATUS st;
+    ULONG cb;
+    UCHAR *pFrame;
+    UCHAR abFrame[RTWN_FRAME_MAX];
 
     UNREFERENCED_PARAMETER(PortNumber);
 
-    // No data path yet (W5).
     for (pNbl = pNbls; pNbl != NULL; pNbl = NET_BUFFER_LIST_NEXT_NBL(pNbl))
-        NET_BUFFER_LIST_STATUS(pNbl) = NDIS_STATUS_MEDIA_DISCONNECTED;
-    if (s_dwSendsDropped++ == 0)
-        RTWNWARN((TEXT("RTWLANU: send: no data path yet, frames dropped\r\n")));
+    {
+        st = NDIS_STATUS_SUCCESS;
+        if (pAd->fPaused || !pAd->fMiniportActive)
+        {
+            st = NDIS_STATUS_PAUSED;
+        }
+        else if (pAd->dwConnState != RTWN_CONN_RUN)
+        {
+            st = NDIS_STATUS_MEDIA_DISCONNECTED;
+            if (s_dwSendsDropped++ == 0)
+                RTWNWARN((TEXT("RTWLANU: send while not associated, frames dropped\r\n")));
+        }
+        for (pNb = NET_BUFFER_LIST_FIRST_NB(pNbl); pNb != NULL && st == NDIS_STATUS_SUCCESS;
+             pNb = NET_BUFFER_NEXT_NB(pNb))
+        {
+            cb = NET_BUFFER_DATA_LENGTH(pNb);
+            if (cb < 24 || cb > RTWN_FRAME_MAX)
+            {
+                st = NDIS_STATUS_INVALID_LENGTH;
+                break;
+            }
+            // The frame itself if contiguous, else copied into abFrame
+            pFrame = (UCHAR *)NdisGetDataBuffer(pNb, cb, abFrame, 1, 0);
+            if (pFrame == NULL)
+            {
+                st = NDIS_STATUS_FAILURE;
+                break;
+            }
+            if (pAd->dwTxData < RTWN_DATA_LOG_MAX)
+                RtwnLogData(TEXT("TX"), pAd->dwTxData + 1, pFrame, cb, 24, pFrame + 16, 0);
+            if (!RtwnTxData(pAd, pFrame, cb))
+                st = NDIS_STATUS_FAILURE;
+        }
+        if (st != NDIS_STATUS_SUCCESS && st != NDIS_STATUS_PAUSED &&
+            st != NDIS_STATUS_MEDIA_DISCONNECTED)
+            pAd->dwTxDataFail++;
+        NET_BUFFER_LIST_STATUS(pNbl) = st;
+    }
     NdisMSendNetBufferListsComplete(pAd->hMiniport, pNbls,
                                     (ulSendFlags & NDIS_SEND_FLAGS_DISPATCH_LEVEL) ?
                                     NDIS_SEND_COMPLETE_FLAGS_DISPATCH_LEVEL : 0);
@@ -1369,13 +1441,14 @@ static VOID RtwnMpSendNbls(NDIS_HANDLE hContext, PNET_BUFFER_LIST pNbls,
 
 static VOID RtwnMpCancelSend(NDIS_HANDLE hContext, PVOID pvCancelId)
 {
+    // Sends are never queued.
     UNREFERENCED_PARAMETER(hContext);
     UNREFERENCED_PARAMETER(pvCancelId);
 }
 
 static VOID RtwnMpReturnNbls(NDIS_HANDLE hContext, PNET_BUFFER_LIST pNbls, ULONG ulFlags)
 {
-    // Nothing is indicated yet.
+    // Receives are indicated with NDIS_RECEIVE_FLAGS_RESOURCES: never returned.
     UNREFERENCED_PARAMETER(hContext);
     UNREFERENCED_PARAMETER(pNbls);
     UNREFERENCED_PARAMETER(ulFlags);
@@ -1383,16 +1456,25 @@ static VOID RtwnMpReturnNbls(NDIS_HANDLE hContext, PNET_BUFFER_LIST pNbls, ULONG
 
 static NDIS_STATUS RtwnMpPause(NDIS_HANDLE hContext, PNDIS_MINIPORT_PAUSE_PARAMETERS pParams)
 {
-    UNREFERENCED_PARAMETER(hContext);
+    PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)hContext;
+
     UNREFERENCED_PARAMETER(pParams);
+    // No receive indication runs once csNdis is ours; sends complete inline.
+    EnterCriticalSection(&pAd->csNdis);
+    pAd->fPaused = TRUE;
+    LeaveCriticalSection(&pAd->csNdis);
     RTWNINIT((TEXT("RTWLANU: miniport pause\r\n")));
     return NDIS_STATUS_SUCCESS;
 }
 
 static NDIS_STATUS RtwnMpRestart(NDIS_HANDLE hContext, PNDIS_MINIPORT_RESTART_PARAMETERS pParams)
 {
-    UNREFERENCED_PARAMETER(hContext);
+    PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)hContext;
+
     UNREFERENCED_PARAMETER(pParams);
+    EnterCriticalSection(&pAd->csNdis);
+    pAd->fPaused = FALSE;
+    LeaveCriticalSection(&pAd->csNdis);
     RTWNINIT((TEXT("RTWLANU: miniport restart\r\n")));
     return NDIS_STATUS_SUCCESS;
 }
@@ -1416,13 +1498,61 @@ static NDIS_STATUS RtwnMpReset(NDIS_HANDLE hContext, PBOOLEAN pfAddressingReset)
     return NDIS_STATUS_SUCCESS;
 }
 
+// The receive indication resources: an NBL pool, one NBL with its
+// NET_BUFFER, and an MDL over a frame buffer.
+static void RtwnRxResFree(PRTWN_ADAPTER pAd)
+{
+    if (pAd->pRxNbl != NULL)
+        NdisFreeNetBufferList((PNET_BUFFER_LIST)pAd->pRxNbl);
+    if (pAd->pRxMdl != NULL)
+        NdisFreeMdl((PMDL)pAd->pRxMdl);
+    if (pAd->hNblPool != NULL)
+        NdisFreeNetBufferListPool(pAd->hNblPool);
+    if (pAd->pRxFrame != NULL)
+        LocalFree(pAd->pRxFrame);
+    pAd->pRxNbl = NULL;
+    pAd->pRxMdl = NULL;
+    pAd->hNblPool = NULL;
+    pAd->pRxFrame = NULL;
+}
+
+static BOOL RtwnRxResAlloc(PRTWN_ADAPTER pAd, NDIS_HANDLE hMiniport)
+{
+    NET_BUFFER_LIST_POOL_PARAMETERS pp;
+
+    memset(&pp, 0, sizeof(pp));
+    pp.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+    pp.Header.Revision = NET_BUFFER_LIST_POOL_PARAMETERS_REVISION_1;
+    pp.Header.Size = sizeof(pp);
+    pp.ProtocolId = 0;                      // NDIS_PROTOCOL_ID_DEFAULT (not in CE's ndis.h)
+    pp.fAllocateNetBuffer = TRUE;
+    pp.PoolTag = 0x6E777452;                // "Rtwn"
+    pAd->hNblPool = NdisAllocateNetBufferListPool(hMiniport, &pp);
+    pAd->pRxFrame = (UCHAR *)LocalAlloc(LMEM_FIXED, RTWN_FRAME_MAX);
+    if (pAd->hNblPool != NULL && pAd->pRxFrame != NULL)
+        pAd->pRxMdl = NdisAllocateMdl(hMiniport, pAd->pRxFrame, RTWN_FRAME_MAX);
+    if (pAd->pRxMdl != NULL)
+        pAd->pRxNbl = NdisAllocateNetBufferAndNetBufferList(pAd->hNblPool, 0, 0,
+                                                            (PMDL)pAd->pRxMdl, 0, 0);
+    if (pAd->pRxNbl == NULL)
+    {
+        RTWNERR((TEXT("RTWLANU: cannot allocate the receive NBL (pool %p, buffer %p, MDL %p)\r\n"),
+                 pAd->hNblPool, pAd->pRxFrame, pAd->pRxMdl));
+        RtwnRxResFree(pAd);
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static VOID RtwnMpHalt(NDIS_HANDLE hContext, NDIS_HALT_ACTION Action)
 {
     PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)hContext;
 
     EnterCriticalSection(&pAd->csNdis);
     pAd->fMiniportActive = FALSE;
+    pAd->fPaused = TRUE;
     pAd->hMiniport = NULL;
+    RtwnRxResFree(pAd);
     LeaveCriticalSection(&pAd->csNdis);
     RTWNINIT((TEXT("RTWLANU: miniport halt (action %u)\r\n"), Action));
 }
@@ -1446,9 +1576,13 @@ static NDIS_STATUS RtwnMpInitialize(NDIS_HANDLE hMiniport, NDIS_HANDLE hDriverCo
     st = RtwnSetAttributes(pAd, hMiniport);
     if (st != NDIS_STATUS_SUCCESS)
         return st;
+    if (!RtwnRxResAlloc(pAd, hMiniport))
+        return NDIS_STATUS_RESOURCES;
 
+    // A miniport starts paused; NDIS calls MiniportRestart next.
     EnterCriticalSection(&pAd->csNdis);
     pAd->hMiniport = hMiniport;
+    pAd->fPaused = TRUE;
     pAd->fMiniportActive = TRUE;
     LeaveCriticalSection(&pAd->csNdis);
 
@@ -1502,6 +1636,99 @@ void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk)
 
     if (RtwnNdisIndicate(pAd, NDIS_STATUS_DOT11_SCAN_CONFIRM, pvRequestId, &stScan, sizeof(stScan)))
         RTWNINIT((TEXT("RTWLANU: scan confirm 0x%08x\r\n"), stScan));
+}
+
+//------------------------------------------------------------------------------
+// Receive indication (RX thread)
+//------------------------------------------------------------------------------
+#define RTWN_WH_LEN             24      // 3-address 802.11 header
+#define RTWN_FC0_QOS            0x80    // QoS data subtypes (8-15)
+#define RTWN_FC0_NODATA         0x40    // null-function subtypes (no body)
+#define RTWN_FC1_DIR_M          0x03
+#define RTWN_FC1_FROMDS         0x02
+#define RTWN_FC1_PROTECTED      0x40
+#define RTWN_FC1_ORDER          0x80    // with QoS: an HT control field follows
+
+void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate)
+{
+    PNET_BUFFER_LIST pNbl;
+    PNET_BUFFER pNb;
+    PMDL pMdl;
+    DOT11_EXTSTA_RECV_CONTEXT ctx;
+    DWORD cbHdr = RTWN_WH_LEN, cbOut = 0, dwNum = 0;
+    BOOL fGroup;
+
+    // From the AP (FromDS only, transmitter = BSSID) to us or to a group,
+    // but not our own group frames relayed back by the AP (source = us);
+    // with a body; not encrypted (no keys yet).
+    fGroup = (pWh[4] & 0x01) != 0;
+    if ((pWh[1] & RTWN_FC1_DIR_M) != RTWN_FC1_FROMDS ||
+        memcmp(pWh + 10, pAd->abBssid, 6) != 0 ||
+        (!fGroup && memcmp(pWh + 4, pAd->abMac, 6) != 0) ||
+        (fGroup && memcmp(pWh + 16, pAd->abMac, 6) == 0) ||
+        (pWh[0] & RTWN_FC0_NODATA) != 0 ||
+        (pWh[1] & RTWN_FC1_PROTECTED) != 0)
+    {
+        pAd->dwRxDataDrop++;
+        return;
+    }
+    if (pWh[0] & RTWN_FC0_QOS)
+        cbHdr += ((pWh[1] & RTWN_FC1_ORDER) ? 6 : 2);
+    if (cb <= cbHdr || cb - cbHdr + RTWN_WH_LEN > RTWN_FRAME_MAX)
+    {
+        pAd->dwRxDataDrop++;
+        return;
+    }
+
+    EnterCriticalSection(&pAd->csNdis);
+    if (pAd->fMiniportActive && !pAd->fPaused && pAd->pRxNbl != NULL)
+    {
+        // Plain (non-QoS) data frame: the 3-address header, then the body
+        cbOut = RTWN_WH_LEN + cb - cbHdr;
+        memcpy(pAd->pRxFrame, pWh, RTWN_WH_LEN);
+        pAd->pRxFrame[0] &= ~RTWN_FC0_QOS;
+        if (cbHdr != RTWN_WH_LEN)
+            pAd->pRxFrame[1] &= ~RTWN_FC1_ORDER;
+        memcpy(pAd->pRxFrame + RTWN_WH_LEN, pWh + cbHdr, cb - cbHdr);
+
+        pNbl = (PNET_BUFFER_LIST)pAd->pRxNbl;
+        pMdl = (PMDL)pAd->pRxMdl;
+        pNb = NET_BUFFER_LIST_FIRST_NB(pNbl);
+        pMdl->ByteCount = cbOut;
+        pMdl->Next = NULL;
+        NET_BUFFER_FIRST_MDL(pNb) = pMdl;
+        NET_BUFFER_CURRENT_MDL(pNb) = pMdl;
+        NET_BUFFER_DATA_OFFSET(pNb) = 0;
+        NET_BUFFER_CURRENT_MDL_OFFSET(pNb) = 0;
+        NET_BUFFER_DATA_LENGTH(pNb) = cbOut;
+        NET_BUFFER_NEXT_NB(pNb) = NULL;
+
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+        ctx.Header.Revision = DOT11_EXTSTA_RECV_CONTEXT_REVISION_1;
+        ctx.Header.Size = sizeof(ctx);
+        ctx.uPhyId = 0;
+        ctx.uChCenterFrequency = RtwnChanToMhz(pAd->bChan);
+        ctx.usNumberOfMPDUsReceived = 1;
+        ctx.lRSSI = iRssi;
+        ctx.ucDataRate = (bRate < RTWN_NUM_RATES) ? s_abRates[bRate] : 0;
+        NET_BUFFER_LIST_INFO(pNbl, MediaSpecificInformation) = &ctx;
+        NET_BUFFER_LIST_STATUS(pNbl) = NDIS_STATUS_SUCCESS;
+        NET_BUFFER_LIST_NEXT_NBL(pNbl) = NULL;
+
+        NdisMIndicateReceiveNetBufferLists(pAd->hMiniport, pNbl, 0, 1,
+                                           NDIS_RECEIVE_FLAGS_RESOURCES);
+        NET_BUFFER_LIST_INFO(pNbl, MediaSpecificInformation) = NULL;
+        dwNum = ++pAd->dwRxDataInd;
+    }
+    else
+    {
+        pAd->dwRxDataDrop++;
+    }
+    LeaveCriticalSection(&pAd->csNdis);
+
+    if (dwNum != 0 && dwNum <= RTWN_DATA_LOG_MAX)
+        RtwnLogData(TEXT("RX"), dwNum, pWh, cb, cbHdr, pWh + 16, iRssi);
 }
 
 //------------------------------------------------------------------------------

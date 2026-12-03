@@ -10,7 +10,10 @@
 //
 // Beacons and probe responses go into a table of networks (RTWN_MAX_BSS,
 // with their IEs), which the miniport reports to the OS (rtwlanundis.c,
-// OID_DOT11_ENUM_BSS_LIST). The scan thread tunes channels 1..13 in turn
+// OID_DOT11_ENUM_BSS_LIST). While associated, data frames go to the
+// miniport (RtwnNdisRxData), which indicates those from the AP to us; the
+// data counters are logged every RTWN_DATA_STATS_MS when they move. The
+// scan thread tunes channels 1..13 in turn
 // (RTWN_SCAN_DWELL_MS each): one sweep at start (each new network and then
 // the table are logged), then one sweep per OS scan request, confirmed to
 // the OS when it ends. Between sweeps it runs DIG every RTWN_DIG_PERIOD_MS
@@ -48,6 +51,7 @@
 #define WLAN_HDR_LEN            24
 #define WLAN_FC0_TYPE_M         0x0C
 #define WLAN_FC0_TYPE_MGMT      0x00
+#define WLAN_FC0_TYPE_DATA      0x08
 #define WLAN_FC0_SUBTYPE_S      4
 #define WLAN_SUBTYPE_PROBE_RESP 5
 #define WLAN_SUBTYPE_BEACON     8
@@ -332,6 +336,14 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
                      memcmp(pWh + 4, pAd->abMac, 6) == 0)
             {
                 RtwnConnRxMgmt(pAd, pWh, dwPktLen);
+            }
+            else if (dwPktLen >= WLAN_HDR_LEN &&
+                     (pWh[0] & WLAN_FC0_TYPE_M) == WLAN_FC0_TYPE_DATA &&
+                     pAd->dwConnState == RTWN_CONN_RUN)
+            {
+                iRssi = (dwInfoSz != 0 && (dw0 & R92C_RXDW0_PHYST)) ?
+                        RtwnRssi(pAd, dwRate, p + RTWN_RX_DESC_SIZE) : 0;
+                RtwnNdisRxData(pAd, pWh, dwPktLen, iRssi, (UCHAR)dwRate);
             }
         }
 
@@ -646,7 +658,7 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
     PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)lpv;
     HANDLE ahWait[3];
     DWORD i, nBss, dwWait, dwFaOfdm, dwFaCck, dwLastDig, dwNow, dwLeft;
-    DWORD dwScansSkipped = 0;
+    DWORD dwScansSkipped = 0, dwLastStats, dwStatsTx = 0, dwStatsRx = 0;
     PVOID pvRequestId;
     BOOL fOk;
     RTWN_BSS bss;
@@ -678,6 +690,7 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
     ahWait[1] = pAd->hScanReqEvent;
     ahWait[2] = pAd->hConnEvent;
     dwLastDig = GetTickCount();
+    dwLastStats = dwLastDig;
     while (!pAd->fClosing)
     {
         dwNow = GetTickCount();
@@ -712,6 +725,20 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
             RtwnDigUpdate(pAd, &dwFaOfdm, &dwFaCck);
             dwLastDig = GetTickCount();
             RtwnConnRun(pAd);       // beacon loss check
+        }
+        // Data counters while connected, when they moved
+        if (pAd->dwConnState == RTWN_CONN_RUN &&
+            GetTickCount() - dwLastStats >= RTWN_DATA_STATS_MS)
+        {
+            dwLastStats = GetTickCount();
+            if (pAd->dwTxData != dwStatsTx || pAd->dwRxDataInd != dwStatsRx)
+            {
+                dwStatsTx = pAd->dwTxData;
+                dwStatsRx = pAd->dwRxDataInd;
+                RTWNINIT((TEXT("RTWLANU: data: TX %u (%u failed sends, %u USB errors, %u ZLP), RX %u indicated, %u dropped; IGI 0x%02x\r\n"),
+                          pAd->dwTxData, pAd->dwTxDataFail, pAd->dwTxErrors, pAd->dwTxZlp,
+                          pAd->dwRxDataInd, pAd->dwRxDataDrop, pAd->bIgi));
+            }
         }
     }
     return 0;
