@@ -64,6 +64,9 @@ controller so keyboards, mice and USB Ethernet work.
   `obj\ARMV7`. Traps: build only through the BSP path, never in `platform\raspi` itself; a
   `SOURCES` entry deeper than `..\` fails with U1073 (`makefile.def` has inference rules only
   for `.`, `..\` and the CPU folder), which is why junctions are used.
+  Moving a folder to `platform/raspi`: `git mv` it before the junction exists; files still in the
+  index at the junction path are read back through it by `git add -A` (`.gitignore` does not
+  stop tracked files).
 - `raspi1.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
   without a bootloader) and `BSP_NOTOUCH=1`.
 - `files/`: `config.bib` (memory map), `platform.bib`, `platform.reg`, `PostMakeimg.bat`
