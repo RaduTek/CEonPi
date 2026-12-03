@@ -1,7 +1,8 @@
 //
 // rtwlanukey.c
 //
-// WPA2 (RSNA-PSK with CCMP) for the Realtek RTL8188EU USB Wi-Fi driver.
+// WPA2 (RSNA-PSK with CCMP) for the Realtek RTL8188EU / RTL8188FTV USB Wi-Fi
+// driver.
 //
 // Native Wi-Fi runs the 4-way handshake itself (EAPOL frames travel through
 // the data path) and hands the miniport the keys: the pairwise key with
@@ -304,7 +305,7 @@ void RtwnKeyLogStats(PRTWN_ADAPTER pAd)
     if (!pAd->fPairKey && pAd->dwGroupKeys == 0 && pAd->dwRxDecrypted == 0 &&
         pAd->dwRxNoKey == 0 && pAd->dwRxUnencDrop == 0 && pAd->dwTxNoKey == 0)
         return;
-    RTWNINIT((TEXT("RTWLANU: keys: pairwise %s, group 0x%x; TX %u encrypted, %u refused (no key); RX %u decrypted, %u replays, %u without key, %u bad header, %u ICV/MIC errors, %u unencrypted dropped, %u marked SWDEC\r\n"),
+    RTWNINIT((TEXT("RTWLANU: keys: pairwise %s, group 0x%x; TX %u encrypted, %u refused (no key); RX %u decrypted, %u replays, %u without key, %u bad header, %u ICV/MIC errors, %u unencrypted dropped, %u not decrypted (SWDEC)\r\n"),
               pAd->fPairKey ? TEXT("yes") : TEXT("no"), pAd->dwGroupKeys, pAd->dwTxEncrypted,
               pAd->dwTxNoKey, pAd->dwRxDecrypted, pAd->dwRxReplay, pAd->dwRxNoKey,
               pAd->dwRxKeyBad, pAd->dwRxIcvErr, pAd->dwRxUnencDrop, pAd->dwRxSwDec));

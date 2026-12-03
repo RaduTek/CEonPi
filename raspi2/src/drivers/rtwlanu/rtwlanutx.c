@@ -1,16 +1,16 @@
 //
 // rtwlanutx.c
 //
-// Transmit path of the Realtek RTL8188EU USB Wi-Fi driver. Management
-// frames (authentication, association, deauthentication; from the scan
-// thread) and the OS's data frames (from the miniport's send handler) go
-// out one at a time: a 32-byte TX descriptor, then the 802.11 frame, in one
-// bulk OUT transfer, waited for synchronously. csTx serializes the single
-// buffer.
+// Transmit path of the Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver.
+// Management frames (authentication, association, deauthentication; from
+// the scan thread) and the OS's data frames (from the miniport's send
+// handler) go out one at a time: a TX descriptor (32 bytes; the RTL8188FTV
+// uses the 40-byte "gen2" one), then the 802.11 frame, in one bulk OUT
+// transfer, waited for synchronously. csTx serializes the single buffer.
 //
-// Descriptor settings of OpenBSD urtwn_tx_fill_desc and the checksum and
-// pipe choice of urtwn_tx / urtwn_open_pipes (sys/dev/usb/if_urtwn.c), ISC
-// licence:
+// Descriptor settings of OpenBSD urtwn_tx_fill_desc /
+// urtwn_tx_fill_desc_gen2 and the checksum and pipe choice of urtwn_tx /
+// urtwn_open_pipes (sys/dev/usb/if_urtwn.c), ISC licence:
 // - management and group-addressed frames: management queue, MAC ID 0,
 //   802.11b rate table, fixed rate CCK 1 Mbit/s, first bulk OUT endpoint
 //   (the high queue, which also carries the management queue: QMAP_HQ_NQ in
@@ -61,7 +61,8 @@ static void RtwnPut32(UCHAR *p, DWORD dw)
     p[3] = (UCHAR)(dw >> 24);
 }
 
-// Descriptor checksum: XOR of the first 16 16-bit words.
+// Descriptor checksum: XOR of the first 16 16-bit words, at byte 28 (both
+// descriptor formats).
 static void RtwnTxChecksum(UCHAR *pDesc)
 {
     DWORD i;
@@ -133,18 +134,18 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
     fEncrypt = fEncrypt && fData;
     cbAir = cb + (fEncrypt ? RTWN_CCMP_HDR_LEN : 0);
     if (pAd->nTxPipes == 0 || pAd->pTxBuf == NULL || pAd->fClosing ||
-        cbAir > RTWN_TX_BUF_SIZE - RTWN_TX_DESC_SIZE)
+        cbAir > RTWN_TX_BUF_SIZE - pAd->cbTxDesc)
         return FALSE;
 
     iPipe = (fData && pAd->nTxPipes > 1) ? 1 : 0;
-    cbXfer = RTWN_TX_DESC_SIZE + cbAir;
+    cbXfer = pAd->cbTxDesc + cbAir;
     cbHdr = RtwnTxHdrLen(pFrame);
     if (fEncrypt && cb < cbHdr)
         return FALSE;
 
     EnterCriticalSection(&pAd->csTx);
     pDesc = pAd->pTxBuf;
-    pOut = pDesc + RTWN_TX_DESC_SIZE;
+    pOut = pDesc + pAd->cbTxDesc;
     if (fEncrypt)
     {
         if (!RtwnKeyTxHeader(pAd, pOut + cbHdr))
@@ -160,14 +161,40 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
     {
         memcpy(pOut, pFrame, cb);
     }
-    memset(pDesc, 0, RTWN_TX_DESC_SIZE);
+    memset(pDesc, 0, pAd->cbTxDesc);
 
-    dw0 = (cbAir & R92C_TXDW0_PKTLEN_M) | (RTWN_TX_DESC_SIZE << R92C_TXDW0_OFFSET_S) |
+    dw0 = (cbAir & R92C_TXDW0_PKTLEN_M) | (pAd->cbTxDesc << R92C_TXDW0_OFFSET_S) |
           R92C_TXDW0_OWN | R92C_TXDW0_FSG | R92C_TXDW0_LSG;
     if (fGroup)
         dw0 |= R92C_TXDW0_BMCAST;
     RtwnPut32(pDesc + 0, dw0);
-    if (fData)
+    if (pAd->dwChip == RTWN_CHIP_88F)
+    {
+        // 40-byte descriptor (urtwn_tx_fill_desc_gen2): RAID values of the
+        // gen2 table, rate in dword 4 with the driver-rate flag in dword 3,
+        // HWSEQEN in dword 7. No TX report requested (no rate control yet).
+        if (fData)
+        {
+            dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
+                  (R92E_RAID_11BG << R92C_TXDW1_RAID_S);  // MAC ID 0
+            if (fEncrypt)
+                dw1 |= R92C_TXDW1_CIPHER_AES;
+            RtwnPut32(pDesc + 4, dw1);
+            RtwnPut32(pDesc + 8, R88E_TXDW2_AGGBK);
+            RtwnPut32(pDesc + 16, RTWN_TX_DATA_RATE | (0x1F << R92E_TXDW4_DATARATEFB_S) |
+                                  (8 << R92E_TXDW4_RTSRATE_S));       // RTS at OFDM 24M
+            RtwnPut32(pDesc + 20, R92C_TXDW5_FB_LIMITS);
+        }
+        else
+        {
+            RtwnPut32(pDesc + 4, (R92C_TXDW1_QSEL_MGNT << R92C_TXDW1_QSEL_S) |
+                                 (R92E_RAID_11B << R92C_TXDW1_RAID_S)); // MAC ID 0
+            RtwnPut32(pDesc + 16, 0x1F << R92E_TXDW4_DATARATEFB_S);     // CCK 1M
+        }
+        RtwnPut32(pDesc + 12, R92E_TXDW3_DRVRATE);
+        RtwnPut32(pDesc + 32, R92E_TXDW7_HWSEQEN);
+    }
+    else if (fData)
     {
         dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
               (R92C_RAID_11BG << R92C_TXDW1_RAID_S);  // MAC ID 0
@@ -183,8 +210,11 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
                              (R92C_RAID_11B << R92C_TXDW1_RAID_S));   // MAC ID 0
         RtwnPut32(pDesc + 20, 0);                                     // CCK 1M
     }
-    RtwnPut32(pDesc + 12, R92C_TXDW3_HWSEQEN);
-    RtwnPut32(pDesc + 16, R92C_TXDW4_HWSEQ | R92C_TXDW4_DRVRATE);
+    if (pAd->dwChip != RTWN_CHIP_88F)
+    {
+        RtwnPut32(pDesc + 12, R92C_TXDW3_HWSEQEN);
+        RtwnPut32(pDesc + 16, R92C_TXDW4_HWSEQ | R92C_TXDW4_DRVRATE);
+    }
     RtwnTxChecksum(pDesc);
 
     dwUsbErr = RtwnTxXfer(pAd, iPipe, cbXfer, &dwBytes);

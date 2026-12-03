@@ -1,15 +1,17 @@
 //
 // rtwlanuinit.c
 //
-// RTL8188EU MAC, DMA, baseband (BB) and RF initialization and channel
-// selection (W3). Called after RtwnPowerOn; loads the firmware in the same
-// place OpenBSD does (after the DMA and MAC setup, before the MAC/BB/RF
-// tables).
+// RTL8188EU (W3) and RTL8188FTV (W7) MAC, DMA, baseband (BB) and RF
+// initialization and channel selection. Called after RtwnPowerOn; loads the
+// firmware in the same place OpenBSD does (after the DMA and MAC setup,
+// before the MAC/BB/RF tables). The RTL8188FTV differences follow the 88F
+// branches of the OpenBSD functions below; it has no IQ calibration yet.
 //
 // Follows OpenBSD rtwn_init, rtwn_rf_init, rtwn_rf_read/write,
 // rtwn_rxfilter_init, rtwn_enable_intr, rtwn_lc_calib, rtwn_set_chan
-// (sys/dev/ic/rtwn.c) and urtwn_llt_init, urtwn_dma_init, urtwn_aggr_init,
-// urtwn_mac_init, urtwn_bb_init (sys/dev/usb/if_urtwn.c), ISC licence:
+// (sys/dev/ic/rtwn.c) and urtwn_llt_init, urtwn_auto_llt_init,
+// urtwn_dma_init, urtwn_aggr_init, urtwn_burstlen_init, urtwn_mac_init,
+// urtwn_bb_init (sys/dev/usb/if_urtwn.c), ISC licence:
 //
 // Copyright (c) 2010 Damien Bergamini <damien.bergamini@free.fr>
 // Copyright (c) 2014 Kevin Lo <kevlo@FreeBSD.org>
@@ -48,6 +50,7 @@
 #include <stdlib.h>
 #include "rtwlanu.h"
 #include "rtwlanutbl.h"
+#include "rtwlanutbl88f.h"
 
 #define RTWN_ARRAY_LEN(a)   (sizeof(a) / sizeof((a)[0]))
 
@@ -95,7 +98,14 @@ static BOOL RtwnRfRead(PRTWN_ADAPTER pAd, DWORD dwAddr, DWORD *pdwVal)
                      R92C_HSSI_PARAM2_READ_EDGE))
         return FALSE;
     Sleep(1);
-    // The RTL8188E skips the third (edge restore) write of the 92C.
+    // The RTL8188E skips the third (edge restore) write of the 92C; the
+    // RTL8188F does it.
+    if (pAd->dwChip == RTWN_CHIP_88F)
+    {
+        if (!RtwnBbWrite(pAd, R92C_HSSI_PARAM2(0), dwReg | R92C_HSSI_PARAM2_READ_EDGE))
+            return FALSE;
+        Sleep(1);
+    }
     if (!RtwnBbRead(pAd, R92C_HSSI_PARAM1(0), &dwReg))
         return FALSE;
     if (!RtwnBbRead(pAd, (dwReg & R92C_HSSI_PARAM1_PI) ? R92C_HSPI_READBACK(0) :
@@ -145,13 +155,35 @@ static BOOL RtwnLltInit(PRTWN_ADAPTER pAd, DWORD dwPageCount)
     return RtwnLltWrite(pAd, i, dwPageCount + 1);
 }
 
+// RTL8188F: the chip builds the LLT itself (urtwn_auto_llt_init).
+static BOOL RtwnAutoLltInit(PRTWN_ADAPTER pAd)
+{
+    DWORD dwVal = 0;
+
+    if (!RtwnSetBits4(pAd, R92E_AUTO_LLT, 0, R92E_AUTO_LLT_EN))
+        return FALSE;
+    if (!RtwnWaitBits(pAd, R92E_AUTO_LLT, 4, R92E_AUTO_LLT_EN, 0, 100, 0, &dwVal))
+    {
+        RTWNERR((TEXT("RTWLANU: automatic LLT init timed out (0x%08x)\r\n"), dwVal));
+        return FALSE;
+    }
+    return TRUE;
+}
+
 static BOOL RtwnDmaInit(PRTWN_ADAPTER pAd)
 {
-    DWORD dwPages = R88E_TX_PAGE_COUNT, dwBoundary = R88E_TX_PAGE_COUNT + 1;
+    BOOL f88f = (pAd->dwChip == RTWN_CHIP_88F);
+    DWORD dwPageCnt = f88f ? R88F_TX_PAGE_COUNT : R88E_TX_PAGE_COUNT;
+    DWORD dwHqPages = f88f ? R88F_HQ_NPAGES : R88E_HQ_NPAGES;
+    DWORD dwNqPages = f88f ? R88F_NQ_NPAGES : R88E_NQ_NPAGES;
+    DWORD dwLqPages = f88f ? R88F_LQ_NPAGES : R88E_LQ_NPAGES;
+    DWORD dwRxDma = f88f ? R88F_MAX_RX_DMA_SIZE : R88E_MAX_RX_DMA_SIZE;
+    DWORD dwPbp = f88f ? R92C_PBP_256 : R92C_PBP_128;
+    DWORD dwPages = dwPageCnt, dwBoundary = dwPageCnt + 1;
     BOOL fHq = FALSE, fNq = FALSE, fLq = FALSE;
     WORD wQmap;
 
-    if (!RtwnLltInit(pAd, R88E_TX_PAGE_COUNT))
+    if (!(f88f ? RtwnAutoLltInit(pAd) : RtwnLltInit(pAd, dwPageCnt)))
         return FALSE;
 
     // Queues by number of bulk OUT endpoints: 1 = HQ, 2 = HQ+NQ, 3 = +LQ.
@@ -159,23 +191,23 @@ static BOOL RtwnDmaInit(PRTWN_ADAPTER pAd)
     {
     default:
         fLq = TRUE;
-        dwPages -= R88E_LQ_NPAGES;
+        dwPages -= dwLqPages;
         // fall through
     case 2:
         fNq = TRUE;
-        dwPages -= R88E_NQ_NPAGES;
+        dwPages -= dwNqPages;
         // fall through
     case 1:
         fHq = TRUE;
-        dwPages -= R88E_HQ_NPAGES;
+        dwPages -= dwHqPages;
         break;
     }
 
-    if (!RtwnWrite1(pAd, R92C_RQPN_NPQ, (UCHAR)(fNq ? R88E_NQ_NPAGES : 0)) ||
+    if (!RtwnWrite1(pAd, R92C_RQPN_NPQ, (UCHAR)(fNq ? dwNqPages : 0)) ||
         !RtwnWrite4(pAd, R92C_RQPN,
                     (dwPages << R92C_RQPN_PUBQ_S) |
-                    ((fHq ? R88E_HQ_NPAGES : 0) << R92C_RQPN_HPQ_S) |
-                    ((fLq ? R88E_LQ_NPAGES : 0) << R92C_RQPN_LPQ_S) |
+                    ((fHq ? dwHqPages : 0) << R92C_RQPN_HPQ_S) |
+                    ((fLq ? dwLqPages : 0) << R92C_RQPN_LPQ_S) |
                     R92C_RQPN_LD))
         return FALSE;
 
@@ -195,17 +227,55 @@ static BOOL RtwnDmaInit(PRTWN_ADAPTER pAd)
     if (!RtwnSetBits2(pAd, R92C_TRXDMA_CTRL, R92C_TRXDMA_CTRL_QMAP_M, wQmap))
         return FALSE;
 
-    // RX FIFO boundary, then 128-byte TX and RX pages.
-    return RtwnWrite2(pAd, R92C_TRXFF_BNDY + 2, R88E_MAX_RX_DMA_SIZE - 1) &&
-           RtwnWrite1(pAd, R92C_PBP, (R92C_PBP_128 << R92C_PBP_PSRX_S) |
-                                     (R92C_PBP_128 << R92C_PBP_PSTX_S));
+    // RX FIFO boundary, then the TX and RX page size (128 bytes, 256 on
+    // the RTL8188F).
+    return RtwnWrite2(pAd, R92C_TRXFF_BNDY + 2, (WORD)(dwRxDma - 1)) &&
+           RtwnWrite1(pAd, R92C_PBP, (UCHAR)((dwPbp << R92C_PBP_PSRX_S) |
+                                             (dwPbp << R92C_PBP_PSTX_S)));
 }
 
 //------------------------------------------------------------------------------
-// USB aggregation (urtwn_aggr_init, RTL8188E values)
+// USB aggregation (urtwn_aggr_init)
 //------------------------------------------------------------------------------
+
+// RTL8188F: burst length, A-MPDU and EDCA timing settings
+// (urtwn_burstlen_init, 88F branch). The burst length depends on the USB
+// speed: a 512-byte bulk IN packet means high speed.
+static BOOL RtwnBurstLenInit88f(PRTWN_ADAPTER pAd)
+{
+    UCHAR bBurst = ((pAd->wBulkInMax & 0x7FF) == 512) ? 0x1E : 0x2E;
+
+    return RtwnSetBits1(pAd, R92E_RXDMA_PRO, 0x30, bBurst) &&
+           RtwnSetBits1(pAd, R88F_HT_SINGLE_AMPDU, 0, R88F_HT_SINGLE_AMPDU_EN) &&
+           RtwnWrite2(pAd, R92C_MAX_AGGR_NUM, 0x0C14) &&
+           RtwnWrite1(pAd, R88F_AMPDU_MAX_TIME, 0x70) &&
+           RtwnWrite4(pAd, R92C_AGGLEN_LMT, 0xFFFFFFFF) &&
+           RtwnWrite1(pAd, R88F_RX_PKT_LIMIT, 0x18) &&
+           RtwnWrite1(pAd, R92C_PIFS, 0) &&
+           RtwnWrite1(pAd, R92C_FWHW_TXQ_CTRL, 0x80) &&
+           RtwnWrite4(pAd, R92C_FAST_EDCA_CTRL, 0x03086666) &&
+           RtwnWrite1(pAd, R92C_USTIME_TSF, 0x28) &&
+           RtwnWrite1(pAd, R88F_USTIME_EDCA, 0x28) &&
+           // Keep a USB bus reset from resetting the MAC.
+           RtwnSetBits1(pAd, R92C_RSV_CTRL, 0,
+                        R92C_RSV_CTRL_R_DIS_PRST_0 | R92C_RSV_CTRL_R_DIS_PRST_1);
+}
+
 static BOOL RtwnAggrInit(PRTWN_ADAPTER pAd)
 {
+    if (pAd->dwChip == RTWN_CHIP_88F)
+    {
+        // 6 descriptors per TX block; RX aggregation 5 pages / 32.
+        return RtwnBurstLenInit88f(pAd) &&
+               RtwnSetBits4(pAd, R92C_TDECTRL, R92C_TDECTRL_BLK_DESC_NUM_M,
+                            6 << R92C_TDECTRL_BLK_DESC_NUM_S) &&
+               RtwnWrite1(pAd, R92E_DWBCN1_CTRL, 6 << 1) &&
+               RtwnSetBits1(pAd, R92C_TRXDMA_CTRL, 0, R92C_TRXDMA_CTRL_RXDMA_AGG_EN) &&
+               RtwnWrite1(pAd, R92C_RXDMA_AGG_PG_TH, 5) &&
+               RtwnWrite1(pAd, R92C_RXDMA_AGG_PG_TH + 1, 32) &&
+               RtwnSetBits1(pAd, R92E_RXDMA_PRO, 0, R92E_RXDMA_PRO_DMA_MODE) &&
+               RtwnSetBits4(pAd, R92C_TXDMA_OFFSET_CHK, 0, R92C_TXDMA_OFFSET_CHK_DROP_DATA_EN);
+    }
     return RtwnSetBits4(pAd, R92C_TDECTRL, R92C_TDECTRL_BLK_DESC_NUM_M,
                         1 << R92C_TDECTRL_BLK_DESC_NUM_S) &&
            RtwnSetBits1(pAd, R92C_TRXDMA_CTRL, 0, R92C_TRXDMA_CTRL_RXDMA_AGG_EN) &&
@@ -217,8 +287,45 @@ static BOOL RtwnAggrInit(PRTWN_ADAPTER pAd)
 //------------------------------------------------------------------------------
 // Baseband (urtwn_bb_init) and RF (rtwn_rf_init) tables
 //------------------------------------------------------------------------------
+// Init tables of the chip (rtwlanutbl.h, rtwlanutbl88f.h)
+typedef struct
+{
+    const RTWN_MAC_INIT *pMac;
+    DWORD               nMac;
+    const USHORT        *pBbRegs;
+    const DWORD         *pBbVals;
+    DWORD               nBb;
+    const DWORD         *pAgc;
+    DWORD               nAgc;
+    const USHORT        *pRfRegs;
+    const DWORD         *pRfVals;
+    DWORD               nRf;
+} RTWN_INIT_TABLES;
+
+static const RTWN_INIT_TABLES g_Tables88e =
+{
+    g_Rtl8188euMac, RTWN_ARRAY_LEN(g_Rtl8188euMac),
+    g_Rtl8188euBbRegs, g_Rtl8188euBbVals, RTWN_ARRAY_LEN(g_Rtl8188euBbRegs),
+    g_Rtl8188euAgcVals, RTWN_ARRAY_LEN(g_Rtl8188euAgcVals),
+    g_Rtl8188euRfRegs, g_Rtl8188euRfVals, RTWN_ARRAY_LEN(g_Rtl8188euRfRegs)
+};
+
+static const RTWN_INIT_TABLES g_Tables88f =
+{
+    g_Rtl8188ftvMac, RTWN_ARRAY_LEN(g_Rtl8188ftvMac),
+    g_Rtl8188ftvBbRegs, g_Rtl8188ftvBbVals, RTWN_ARRAY_LEN(g_Rtl8188ftvBbRegs),
+    g_Rtl8188ftvAgcVals, RTWN_ARRAY_LEN(g_Rtl8188ftvAgcVals),
+    g_Rtl8188ftvRfRegs, g_Rtl8188ftvRfVals, RTWN_ARRAY_LEN(g_Rtl8188ftvRfRegs)
+};
+
+static const RTWN_INIT_TABLES *RtwnTables(PRTWN_ADAPTER pAd)
+{
+    return (pAd->dwChip == RTWN_CHIP_88F) ? &g_Tables88f : &g_Tables88e;
+}
+
 static BOOL RtwnBbInit(PRTWN_ADAPTER pAd)
 {
+    const RTWN_INIT_TABLES *pTbl = RtwnTables(pAd);
     DWORD i, dwReg, dwXtal;
 
     if (!RtwnSetBits2(pAd, R92C_SYS_FUNC_EN, 0,
@@ -231,12 +338,12 @@ static BOOL RtwnBbInit(PRTWN_ADAPTER pAd)
                     R92C_SYS_FUNC_EN_BB_GLB_RST | R92C_SYS_FUNC_EN_BBRSTB))
         return FALSE;
 
-    for (i = 0; i < RTWN_ARRAY_LEN(g_Rtl8188euBbRegs); i++)
-        if (!RtwnBbWrite(pAd, g_Rtl8188euBbRegs[i], g_Rtl8188euBbVals[i]))
+    for (i = 0; i < pTbl->nBb; i++)
+        if (!RtwnBbWrite(pAd, pTbl->pBbRegs[i], pTbl->pBbVals[i]))
             return FALSE;
 
-    for (i = 0; i < RTWN_ARRAY_LEN(g_Rtl8188euAgcVals); i++)
-        if (!RtwnBbWrite(pAd, R92C_OFDM0_AGCRSSITABLE, g_Rtl8188euAgcVals[i]))
+    for (i = 0; i < pTbl->nAgc; i++)
+        if (!RtwnBbWrite(pAd, R92C_OFDM0_AGCRSSITABLE, pTbl->pAgc[i]))
             return FALSE;
 
     if (!RtwnBbWrite(pAd, R92C_OFDM0_AGCCORE1(0), 0x69553422) ||
@@ -260,6 +367,7 @@ static BOOL RtwnBbInit(PRTWN_ADAPTER pAd)
 
 static BOOL RtwnRfInit(PRTWN_ADAPTER pAd)
 {
+    const RTWN_INIT_TABLES *pTbl = RtwnTables(pAd);
     DWORD i, dwReg, dwType;
     USHORT wReg;
 
@@ -275,9 +383,9 @@ static BOOL RtwnRfInit(PRTWN_ADAPTER pAd)
         return FALSE;
 
     // Table entries 0xF9..0xFE are delays, not registers.
-    for (i = 0; i < RTWN_ARRAY_LEN(g_Rtl8188euRfRegs); i++)
+    for (i = 0; i < pTbl->nRf; i++)
     {
-        wReg = g_Rtl8188euRfRegs[i];
+        wReg = pTbl->pRfRegs[i];
         switch (wReg)
         {
         case 0xFE:
@@ -288,7 +396,7 @@ static BOOL RtwnRfInit(PRTWN_ADAPTER pAd)
         case 0xFA:  RtwnDelayUs(5);     continue;
         case 0xF9:  RtwnDelayUs(1);     continue;
         }
-        if (!RtwnRfWrite(pAd, wReg, g_Rtl8188euRfVals[i]))
+        if (!RtwnRfWrite(pAd, wReg, pTbl->pRfVals[i]))
             return FALSE;
     }
 
@@ -778,13 +886,15 @@ static BOOL RtwnSetTxPower(PRTWN_ADAPTER pAd, UCHAR bChan)
     int iHt40;
     DWORD dwReg, dwOfdm, dwHt;
 
+    // The RTL8188F puts channel 14 in group 4 and does not lower CCK 2M
+    // (OpenBSD rtwn_r88e_get_txpower, 88F branches).
     bGroup = (bChan <= 2) ? 0 : (bChan <= 5) ? 1 : (bChan <= 8) ? 2 :
-             (bChan <= 11) ? 3 : (bChan <= 13) ? 4 : 5;
+             (bChan <= 11) ? 3 : (bChan <= 13 || pAd->dwChip == RTWN_CHIP_88F) ? 4 : 5;
     if (bGroup == pAd->bPwrGroup)
         return TRUE;
 
     bCck = RtwnClampPwr(pAd->abRom[R88E_ROM_CCK_TX_PWR + bGroup]);
-    bCck2 = (bCck < 9) ? 0 : (UCHAR)(bCck - 9);
+    bCck2 = (pAd->dwChip == RTWN_CHIP_88F) ? bCck : (bCck < 9) ? 0 : (UCHAR)(bCck - 9);
     iHt40 = (bGroup < 5) ? pAd->abRom[R88E_ROM_HT40_TX_PWR + bGroup] : 0;
     bDiff = pAd->abRom[R88E_ROM_TX_PWR_DIFF];
     bOfdm = RtwnClampPwr(iHt40 + RtwnSign4((UCHAR)(bDiff & 0x0F)));
@@ -818,17 +928,39 @@ static BOOL RtwnSetTxPower(PRTWN_ADAPTER pAd, UCHAR bChan)
     return TRUE;
 }
 
+// RTL8188F 20 MHz baseband settings (OpenBSD rtwn_set_chan, 88F branch;
+// the RX_DFIR value is written exactly as OpenBSD does, mask and all).
+static BOOL RtwnSetBw20_88f(PRTWN_ADAPTER pAd)
+{
+    return RtwnSetBits4(pAd, R92C_FPGA0_RFMOD, 0x00000700, 0x7 << 8) &&
+           RtwnSetBits4(pAd, R92C_FPGA0_RFMOD, 0x00007000, 0x5 << 12) &&
+           RtwnSetBits4(pAd, R92C_OFDM0_TX_PSDO_NOISE_WEIGHT, 0xC0000000, 0) &&
+           RtwnSetBits4(pAd, R92C_OFDM0_TX_PSDO_NOISE_WEIGHT, 0, 0x30000000) && // small bandwidth
+           RtwnSetBits4(pAd, R92C_OFDM0_RXAFE, 0, 0x30000000) &&                // ADC buffer clock
+           RtwnSetBits4(pAd, R88F_RX_DFIR, 0x00080000, 0) &&                    // OFDM RX DFIR
+           RtwnSetBits4(pAd, R88F_RX_DFIR, 0x00F00000, 0x3 << 15);
+}
+
 BOOL RtwnSetChannel(PRTWN_ADAPTER pAd, UCHAR bChan)
 {
+    BOOL f88f = (pAd->dwChip == RTWN_CHIP_88F);
+
     if (!pAd->fHwReady || bChan < 1 || bChan > 14)
         return FALSE;
 
     if (!RtwnSetTxPower(pAd, bChan) ||
-        !RtwnSetBits1(pAd, R92C_BWOPMODE, 0, R92C_BWOPMODE_20MHZ) ||
+        (!f88f && !RtwnSetBits1(pAd, R92C_BWOPMODE, 0, R92C_BWOPMODE_20MHZ)) ||
         !RtwnSetBits4(pAd, R92C_FPGA0_RFMOD, R92C_RFMOD_40MHZ, 0) ||
         !RtwnSetBits4(pAd, R92C_FPGA1_RFMOD, R92C_RFMOD_40MHZ, 0) ||
+        (f88f && !RtwnSetBw20_88f(pAd)) ||
         !RtwnRfWrite(pAd, R92C_RF_CHNLBW,
                      (pAd->dwRfChnlBw & ~0xFFFUL) | bChan | R88E_RF_CHNLBW_BW20))
+        return FALSE;
+
+    if (f88f && (!RtwnRfWrite(pAd, 0x87, 0x65) ||
+                 !RtwnRfWrite(pAd, 0x1C, 0) ||
+                 !RtwnRfWrite(pAd, 0xDF, 0x0140) ||
+                 !RtwnRfWrite(pAd, 0x1B, 0x1C6C)))
         return FALSE;
 
     pAd->bChan = bChan;
@@ -849,12 +981,13 @@ BOOL RtwnSetChannel(PRTWN_ADAPTER pAd, UCHAR bChan)
 
 static BOOL RtwnMacTable(PRTWN_ADAPTER pAd)
 {
+    const RTWN_INIT_TABLES *pTbl = RtwnTables(pAd);
     DWORD i;
 
-    for (i = 0; i < RTWN_ARRAY_LEN(g_Rtl8188euMac); i++)
-        if (!RtwnWrite1(pAd, g_Rtl8188euMac[i].reg, g_Rtl8188euMac[i].val))
+    for (i = 0; i < pTbl->nMac; i++)
+        if (!RtwnWrite1(pAd, pTbl->pMac[i].reg, pTbl->pMac[i].val))
             return FALSE;
-    return RtwnWrite1(pAd, R92C_MAX_AGGR_NUM, 0x07);
+    return (pAd->dwChip == RTWN_CHIP_88F) || RtwnWrite1(pAd, R92C_MAX_AGGR_NUM, 0x07);
 }
 
 static BOOL RtwnSetMacAddr(PRTWN_ADAPTER pAd)
@@ -870,8 +1003,9 @@ static BOOL RtwnSetMacAddr(PRTWN_ADAPTER pAd)
 BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
 {
     DWORD dwStart = GetTickCount(), dwT;
+    BOOL f88f = (pAd->dwChip == RTWN_CHIP_88F);
 
-    if (pAd->dwChip != RTWN_CHIP_88E)
+    if (pAd->dwChip != RTWN_CHIP_88E && !f88f)
         return FALSE;
     pAd->fHwReady = FALSE;
 
@@ -880,15 +1014,16 @@ BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
     // PHY status size in RX descriptors (64-bit words).
     RTWN_STEP("RX_DRVINFO_SZ", RtwnWrite1(pAd, R92C_RX_DRVINFO_SZ, 4));
 
-    // Interrupts (reported on the bulk IN pipe, there is no interrupt endpoint).
-    RTWN_STEP("interrupts",
-              RtwnWrite4(pAd, R88E_HISR, 0xFFFFFFFF) &&
-              RtwnWrite4(pAd, R88E_HIMR, R88E_HIMR_CPWM | R88E_HIMR_CPWM2 |
-                                         R88E_HIMR_TBDER | R88E_HIMR_PSTIMEOUT) &&
-              RtwnWrite4(pAd, R88E_HIMRE, R88E_HIMRE_RXFOVW | R88E_HIMRE_TXFOVW |
-                                          R88E_HIMRE_RXERR | R88E_HIMRE_TXERR) &&
-              RtwnSetBits1(pAd, R92C_USB_SPECIAL_OPTION, 0,
-                           R92C_USB_SPECIAL_OPTION_INT_BULK_SEL));
+    // Interrupts (reported on the bulk IN pipe, there is no interrupt
+    // endpoint); OpenBSD leaves them off on the RTL8188F.
+    RTWN_STEP("interrupts", f88f ||
+              (RtwnWrite4(pAd, R88E_HISR, 0xFFFFFFFF) &&
+               RtwnWrite4(pAd, R88E_HIMR, R88E_HIMR_CPWM | R88E_HIMR_CPWM2 |
+                                          R88E_HIMR_TBDER | R88E_HIMR_PSTIMEOUT) &&
+               RtwnWrite4(pAd, R88E_HIMRE, R88E_HIMRE_RXFOVW | R88E_HIMRE_TXFOVW |
+                                           R88E_HIMRE_RXERR | R88E_HIMRE_TXERR) &&
+               RtwnSetBits1(pAd, R92C_USB_SPECIAL_OPTION, 0,
+                            R92C_USB_SPECIAL_OPTION_INT_BULK_SEL)));
 
     RTWN_STEP("MAC address", RtwnSetMacAddr(pAd));
 
@@ -922,7 +1057,7 @@ BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
               RtwnWrite2(pAd, R92C_BCN_CTRL, (R92C_BCN_CTRL_DIS_TSF_UDT0 << 8) |
                                              R92C_BCN_CTRL_DIS_TSF_UDT0) &&
               RtwnWrite2(pAd, R92C_TBTT_PROHIBIT, 0x6404) &&
-              RtwnWrite1(pAd, R92C_DRVERLYINT, R92C_DRVERLYINT_INIT_TIME) &&
+              (f88f || RtwnWrite1(pAd, R92C_DRVERLYINT, R92C_DRVERLYINT_INIT_TIME)) &&
               RtwnWrite1(pAd, R92C_BCNDMATIM, R92C_BCNDMATIM_INIT_TIME) &&
               RtwnWrite2(pAd, R92C_BCNTCFG, 0x660F));
 
@@ -952,7 +1087,13 @@ BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
                                    R92C_SECCFG_TXENC_ENA | R92C_SECCFG_RXENC_ENA |
                                    R92C_SECCFG_TXBCKEY_DEF | R92C_SECCFG_RXBCKEY_DEF));
     RTWN_STEP("HW sequence", RtwnWrite1(pAd, R92C_HWSEQ_CTRL, 0xFF));
-    RTWN_STEP("IQ calibration", RtwnIqCalib(pAd));
+    // Our IQ calibration is the RTL8188E one (FreeBSD r88e_iq_calib); the
+    // RTL8188F has none yet.
+    if (f88f)
+        RTWNINIT((TEXT("RTWLANU: IQ calibration skipped (not implemented for the %s)\r\n"),
+                  pAd->pszChip));
+    else
+        RTWN_STEP("IQ calibration", RtwnIqCalib(pAd));
     RTWN_STEP("LC calibration", RtwnLcCalib(pAd));
     RTWN_STEP("GPIO", RtwnSetBits1(pAd, R92C_GPIO_MUXCFG, R92C_GPIO_MUXCFG_ENBT, 0));
 
@@ -965,8 +1106,10 @@ BOOL RtwnHwInit(PRTWN_ADAPTER pAd)
         return FALSE;
     }
 
-    // TX reports (for rate control later).
-    RTWN_STEP("TX reports", RtwnSetBits1(pAd, R88E_TX_RPT_CTRL, 0, R88E_TX_RPT_CTRL_EN));
+    // TX reports (for rate control later; the RTL8188F sends them as C2H
+    // events instead, which the RX path skips).
+    RTWN_STEP("TX reports", f88f ||
+              RtwnSetBits1(pAd, R88E_TX_RPT_CTRL, 0, R88E_TX_RPT_CTRL_EN));
     RTWN_STEP("DIG", RtwnDigInit(pAd));
 
     RTWNINIT((TEXT("RTWLANU: %s radio ready on channel 1, init took %u ms\r\n"),

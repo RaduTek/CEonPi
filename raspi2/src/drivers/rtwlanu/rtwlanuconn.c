@@ -2,7 +2,7 @@
 // rtwlanuconn.c
 //
 // Connecting to an access point (Native 802.11 ExtSTA infrastructure mode),
-// for the Realtek RTL8188EU USB Wi-Fi driver.
+// for the Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver.
 //
 // The miniport (rtwlanundis.c) turns OID_DOT11_CONNECT_REQUEST,
 // OID_DOT11_DISCONNECT_REQUEST and OID_DOT11_RESET_REQUEST into requests

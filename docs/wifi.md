@@ -7,7 +7,10 @@ first attempt, `MCUFWDL` ends at `0x000300C6` = RAM code, checksum OK, ready).
 It then sets up the MAC, DMA, baseband and radio, and runs a passive
 receive-only scan of channels 1-13 that logs the networks it hears
 (verified: radio init ~560 ms including the firmware, both nearby access
-points found with correct SSID, channel and plausible RSSI).
+points found with correct SSID, channel and plausible RSSI). The RTL8188FTV
+goes through the same path with its own power sequence, firmware, tables and
+descriptors (verified 2026-12-03: firmware, scan, WPA2 connect, DHCP and
+Internet Explorer; see "RTL8188FTV differences").
 
 Then it registers an NDIS 6 Native 802.11 (ExtSTA) miniport: the OS asks for
 scans and reads the list of networks heard (verified: Native Wi-Fi binds, and
@@ -37,9 +40,10 @@ its full beacon count once it settles.
   `Drivers\USB\LoadClients\3034_33145` (0bda:8179, RTL8188EU) and
   `3034_61817` (0bda:f179, RTL8188FTV), `Default\Default\RTWLANU`. Log lines
   start with `RTWLANU:`.
-- Firmware: `files\rtl8188eufw.bin` goes into the image as
-  `\Windows\rtl8188eufw.bin` (FILES entry under `BSP_WIFI`), from
-  linux-firmware (`rtlwifi/rtl8188eufw.bin`, v28.0, 15262 bytes). Its licence,
+- Firmware: `files\rtl8188eufw.bin` and `files\rtl8188fufw.bin` go into the
+  image as `\Windows\rtl8188eufw.bin` / `rtl8188fufw.bin` (FILES entries
+  under `BSP_WIFI`), from linux-firmware (`rtlwifi/rtl8188eufw.bin`, v28.0,
+  15262 bytes; `rtlwifi/rtl8188fufw.bin`, v4.0, 21020 bytes). Their licence,
   `files\LICENCE.rtlwifi_firmware.txt`, allows redistribution in binary form
   with the notice, forbids reverse engineering, and grants patents only in
   combination with an OSI-licensed operating system (so not for CE).
@@ -74,6 +78,47 @@ its full beacon count once it settles.
   `MCUFWDL` bits 18:16), 196 bytes per request; wait for
   `MCUFWDL.CHKSUM_RPT`, set `RDY`, restart the 8051 (`SYS_FUNC_EN.CPUEN`),
   wait for `WINTINI_RDY`.
+
+## RTL8188FTV differences
+
+The RTL8188FTV runs the same code with the 88F branches of OpenBSD
+`urtwn`/`rtwn`. Verified 2026-12-03 (`SYS_CFG` `0x04441525`): powered on,
+firmware V4.0 running after 153 ms (first attempt, `MCUFWDL` `0x000501C6`),
+radio ready 702 ms after power-on; the sweep found the same networks as the
+RTL8188EU with plausible RSSI; DIG settled at IGI 0x2F-0x33; connected to a
+WPA2-PSK AP (handshake, both keys, DHCP address, web pages in IE), 0 ICV/MIC
+errors. Firmware
+`files\rtl8188fufw.bin` (linux-firmware `rtlwifi/rtl8188fufw.bin`, v4.0,
+21020 bytes, signature `0x88F1`; same licence file), FILES entry next to the
+88E one.
+
+- Power on (`urtwn_r88f_power_on`): WL suspend and USB APHY LDO (0xC4 bit 4)
+  first, software LPS off, then the 88E-like HWPDN / `APFM_ONMAC` sequence;
+  `AFE_LDO_CTRL` = 0x35.
+- Firmware: the 8051 is enabled (`CPUEN`) before the download, the byte after
+  `MCUFWDL` is left alone, the 8051 reset also cycles the MCU IO wrapper
+  (`RSV_CTRL.MIO_EN`), and `HMETFR` = 0x0F afterwards.
+- DMA: automatic LLT (`AUTO_LLT`), 247 TX pages (HQ 12, NQ 2, LQ 2), RX DMA
+  0x3F80, 256-byte pages. Aggregation adds the burst length (from the USB
+  speed), A-MPDU and EDCA timing registers (`urtwn_burstlen_init`), 6
+  descriptors per TX block, RX aggregation 5 / 32, `RXDMA_PRO.DMA_MODE`.
+- No host interrupts and no `DRVERLYINT`; MAC table without the extra
+  `MAX_AGGR_NUM`; own MAC/BB/AGC/RF tables (`rtwlanutbl88f.h`, generated
+  like the 88E file). RF reads do the third (edge restore) write.
+- Channel: no `BWOPMODE`; extra 20 MHz baseband settings and four RF writes
+  (0x87, 0x1C, 0xDF, 0x1B) per tune. The `RX_DFIR` write copies OpenBSD
+  exactly (it clears 0x00F00000 and sets `0x3 << 15`, which looks like a
+  typo there). TX power: channel 14 in group 4, CCK 2M not lowered.
+- Receive: frames padded to 8 bytes, 7-bit rate field (MCS from 12, no HT
+  flag), reports flagged by `RXDW2` bit 28 (C2H), own CCK RSSI formula
+  (`rtwn_r88f_get_rssi`).
+- Transmit: 40-byte descriptor (`urtwn_tx_fill_desc_gen2`): RAID 6 (b/g) /
+  8 (b), rate in dword 4 with `DRVRATE` in dword 3, `HWSEQEN` in dword 7;
+  checksum as on the 88E. No TX reports requested.
+- Not done: IQ calibration (OpenBSD runs its generic one; ours is the 88E
+  one), so skipped with a log line; WPA2 traffic worked without it. DIG
+  runs with the 88E counter registers and does move the IGI on this chip
+  (0x20 to 0x33 on the test bench, 3500-12000 OFDM false alarms per sweep).
 
 ## Radio init and receive (`rtwlanuinit.c`, `rtwlanurx.c`)
 
@@ -352,14 +397,18 @@ sent again with the same PN).
   there is no pairwise key. The OS sends the EtherType in network byte
   order (EAPOL arrives as the USHORT `0x8e88`: action 2, unicast); both byte
   orders are matched anyway.
+- `RXDW0` bit 27 (`SWDEC`) means the chip did not decrypt the frame:
+  verified on the RTL8188FTV, where group frames that arrived before the
+  group key was in the CAM came with cipher 0 and `SWDEC`, and a few more
+  just after the keys were set. Such frames are dropped before the replay
+  check (their body is ciphertext: before this rule 5 were passed to the OS,
+  one logged with a garbage EtherType). On decrypted frames the descriptor's cipher field reads 4 (AES).
 - Log: the first 3 protected frames received (`RX protected n:` key index,
   PN, descriptor cipher / `SWDEC` bits, result), `first encrypted send`, and
   every 30 s a `keys:` line (encrypted sends, sends without a key,
-  decrypted, replays, no key, bad header, unencrypted dropped, SWDEC,
-  ICV/MIC errors).
-- The RX descriptor's cipher field reads 4 (AES) on decrypted frames;
-  `SWDEC` was never set, so what it means is still unknown (only counted).
-  `SECCFG` as set by the radio init (default-key bits included) works with
+  decrypted, replays, no key, bad header, unencrypted dropped, not
+  decrypted (`SWDEC`), ICV/MIC errors).
+- `SECCFG` as set by the radio init (default-key bits included) works with
   the pairwise CAM entry.
 - Not supported: TKIP group keys (would need software Michael MIC), WEP,
   management frame protection.

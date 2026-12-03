@@ -329,6 +329,7 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
     pAd->bcdDevice = pDevInfo->Descriptor.bcdDevice;
     pAd->dwChip = dwChip;
     pAd->pszChip = (dwChip == RTWN_CHIP_88E) ? TEXT("RTL8188EU") : TEXT("RTL8188FTV");
+    pAd->cbTxDesc = (dwChip == RTWN_CHIP_88E) ? RTWN_TX_DESC_SIZE : RTWN_TX_DESC_SIZE_GEN2;
     pAd->hCtlEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
     if (pAd->hCtlEvent == NULL)
     {
@@ -355,26 +356,18 @@ BOOL USBDeviceAttach(USB_HANDLE hDevice, LPCUSB_FUNCS lpUsbFuncs,
         return FALSE;
     }
 
-    // Power on, MAC/BB/RF init with the firmware, then receive and scan
-    // (RTL8188EU only so far). A failure is logged but the device stays
-    // attached, without a network adapter.
-    if (pAd->dwChip == RTWN_CHIP_88E)
+    // Power on, MAC/BB/RF init with the firmware, then receive and scan. A
+    // failure is logged but the device stays attached, without a network
+    // adapter.
+    if (!RtwnPowerOn(pAd))
+        RTWNERR((TEXT("RTWLANU: power on failed\r\n")));
+    else if (!RtwnHwInit(pAd))
+        RTWNERR((TEXT("RTWLANU: radio init failed\r\n")));
+    else if (!RtwnRxStart(pAd))
     {
-        if (!RtwnPowerOn(pAd))
-            RTWNERR((TEXT("RTWLANU: power on failed\r\n")));
-        else if (!RtwnHwInit(pAd))
-            RTWNERR((TEXT("RTWLANU: radio init failed\r\n")));
-        else if (!RtwnRxStart(pAd))
-        {
-            RTWNERR((TEXT("RTWLANU: receive start failed\r\n")));
-            RtwnRxStop(pAd);
-            pAd->fClosing = FALSE;
-        }
-    }
-    else
-    {
-        RTWNWARN((TEXT("RTWLANU: %s power on and firmware are not implemented yet\r\n"),
-                  pAd->pszChip));
+        RTWNERR((TEXT("RTWLANU: receive start failed\r\n")));
+        RtwnRxStop(pAd);
+        pAd->fClosing = FALSE;
     }
 
     if (!lpUsbFuncs->lpRegisterNotificationRoutine(hDevice, RtwnDeviceNotify, pAd))

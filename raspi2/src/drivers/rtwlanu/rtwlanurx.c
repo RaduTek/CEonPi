@@ -4,9 +4,9 @@
 // Receive path and the passive scan. A thread keeps RTWN_RX_BUFFERS bulk IN
 // transfers queued and parses each completed one: a USB transfer carries
 // one or more frames, each behind a 24-byte RX descriptor and the PHY
-// status, padded to 128 bytes (RTL8188EU). Transfers whose first
-// descriptor is a report (TX report, interrupt status) are counted and
-// skipped.
+// status, padded to 128 bytes (RTL8188EU) or 8 bytes (RTL8188FTV).
+// Transfers whose first descriptor is a report (TX report, interrupt
+// status, C2H event) are counted and skipped.
 //
 // Beacons and probe responses go into a table of networks (RTWN_MAX_BSS,
 // with their IEs), which the miniport reports to the OS (rtwlanundis.c,
@@ -22,8 +22,8 @@
 // itself is passive. RTWN_DWELL_TEST adds the beacon-rate check after the
 // first sweep.
 //
-// Descriptor layout and the RTL8188E RSSI formula follow OpenBSD
-// urtwn_rxeof / urtwn_rx_frame (if_urtwn.c) and rtwn_r88e_get_rssi
+// Descriptor layout and the RSSI formulas follow OpenBSD urtwn_rxeof /
+// urtwn_rx_frame (if_urtwn.c) and rtwn_r88e_get_rssi / rtwn_r88f_get_rssi
 // (rtwn.c), ISC licence:
 //
 // Copyright (c) 2010 Damien Bergamini <damien.bergamini@free.fr>
@@ -65,14 +65,26 @@ static DWORD RtwnGet32(const UCHAR *p)
     return (DWORD)p[0] | ((DWORD)p[1] << 8) | ((DWORD)p[2] << 16) | ((DWORD)p[3] << 24);
 }
 
-// rtwn_r88e_get_rssi: CCK rates (0..3) from the AGC report, OFDM/HT from
-// the signal quality report.
+// rtwn_r88e_get_rssi / rtwn_r88f_get_rssi: CCK rates (0..3) from the AGC
+// report (LNA and VGA index), OFDM/HT from the signal quality report.
 static int RtwnRssi(PRTWN_ADAPTER pAd, DWORD dwRate, const UCHAR *pPhy)
 {
     static const signed char acCckOff[8] = { 20, 14, 10, -4, -16, -22, -38, -40 };
     UCHAR bAgc = pPhy[R88E_PHYST_AGC_RPT];
     int iRpt, iRaw;
 
+    if (dwRate <= 3 && pAd->dwChip == RTWN_CHIP_88F)
+    {
+        iRaw = -2 * (bAgc & 0x1F);
+        switch (bAgc >> 5)
+        {
+        case 7:  return ((bAgc & 0x1F) > 27) ? -100 : iRaw - 46;
+        case 5:  return iRaw - 32;
+        case 3:  return iRaw - 20;
+        case 1:  return iRaw - 6;
+        default: return 0;
+        }
+    }
     if (dwRate <= 3)
     {
         iRpt = (bAgc >> 5) & 7;
@@ -259,7 +271,8 @@ static void RtwnRxBeacon(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRss
 
 static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
 {
-    DWORD dw0, dw3, dwPkts, dwPktLen, dwInfoSz, dwTot, dwRate, dwClass;
+    DWORD dw0, dw3, dwPkts, dwPktLen, dwInfoSz, dwTot, dwRate, dwClass, dwAlign;
+    BOOL f88f = (pAd->dwChip == RTWN_CHIP_88F);
     const UCHAR *pWh;
     int iRssi;
 
@@ -269,12 +282,16 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
         return;
     }
 
+    // Reports: RTL8188E by the RPT field of dword 3, RTL8188F by the C2H
+    // flag of dword 2 (urtwn_rxeof).
     dw3 = RtwnGet32(p + 12);
-    if (((dw3 & R88E_RXDW3_RPT_M) >> R88E_RXDW3_RPT_S) != R88E_RXDW3_RPT_RX)
+    if (f88f ? (RtwnGet32(p + 8) & R92E_RXDW2_RPT_C2H) != 0 :
+               ((dw3 & R88E_RXDW3_RPT_M) >> R88E_RXDW3_RPT_S) != R88E_RXDW3_RPT_RX)
     {
         pAd->dwRxReports++;
         return;
     }
+    dwAlign = f88f ? R88F_RX_ALIGN : R88E_RX_ALIGN;
 
     dwPkts = (RtwnGet32(p + 8) & R92C_RXDW2_PKTCNT_M) >> R92C_RXDW2_PKTCNT_S;
     if (dwPkts == 0)
@@ -297,8 +314,12 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
             break;
         }
 
-        dwRate = dw3 & R92C_RXDW3_RATE_M;
-        dwClass = ((dw3 & R92C_RXDW3_HT) || dwRate >= 12) ? RTWN_RATE_HT :
+        // RTL8188F: 7-bit rate, MCS from 12 up (no separate HT flag).
+        if (f88f)
+            dwRate = dw3 & R92E_RXDW3_RATE_M;
+        else
+            dwRate = dw3 & R92C_RXDW3_RATE_M;
+        dwClass = ((!f88f && (dw3 & R92C_RXDW3_HT)) || dwRate >= 12) ? RTWN_RATE_HT :
                   (dwRate >= 4) ? RTWN_RATE_OFDM : RTWN_RATE_CCK;
 
         if (dw0 & (R92C_RXDW0_CRCERR | R92C_RXDW0_ICVERR))
@@ -349,7 +370,7 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
             }
         }
 
-        dwTot = (dwTot + R88E_RX_ALIGN - 1) & ~(R88E_RX_ALIGN - 1);
+        dwTot = (dwTot + dwAlign - 1) & ~(dwAlign - 1);
         if (dwTot >= cb)
             break;
         p += dwTot;

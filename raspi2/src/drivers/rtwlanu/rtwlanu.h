@@ -6,8 +6,8 @@
 //
 // USBD loads the DLL for 0bda:8179 (RTL8188EU) or 0bda:f179 (RTL8188FTV) and
 // calls USBDeviceAttach (rtwlanuusb.c). At attach the driver identifies the
-// chip, reads the eFuse map and logs the MAC address (rtwlanuchip.c). On the
-// RTL8188EU it then powers the chip on (rtwlanufw.c), sets up the MAC, DMA,
+// chip, reads the eFuse map and logs the MAC address (rtwlanuchip.c). It
+// then powers the chip on (rtwlanufw.c), sets up the MAC, DMA,
 // baseband and radio and starts the 8051 firmware (rtwlanuinit.c), and runs
 // a receive thread and a passive scan (rtwlanurx.c). Then it registers an
 // NDIS 6 Native 802.11 (ExtSTA) miniport (rtwlanundis.c): the OS asks for
@@ -60,8 +60,9 @@
 // transfer, far longer than the 5-10 us the BSD drivers wait between polls)
 #define RTWN_EFUSE_POLLS        100
 
-// RTL8188EU firmware file (FILES entry in platform.bib)
+// Firmware files (FILES entries in platform.bib)
 #define RTWN_FW_FILE_88E        TEXT("\\Windows\\rtl8188eufw.bin")
+#define RTWN_FW_FILE_88F        TEXT("\\Windows\\rtl8188fufw.bin")
 
 // Largest register block one vendor request may carry
 #define RTWN_REG_BLOCK_MAX      254
@@ -96,7 +97,7 @@
 #define RTWN_DWELL_MAX_CHANS    3
 
 // Transmit: frames go out one at a time, each a synchronous bulk OUT
-// transfer of a 32-byte descriptor and the frame (management frames on the
+// transfer of a descriptor (32 bytes, 40 on the 8188F) and the frame (management frames on the
 // first endpoint, data on the second). Data frames use one fixed rate (no
 // rate control yet): CCK 11 Mbit/s, which every 802.11b/g AP accepts.
 #define RTWN_TX_BUF_SIZE        4096
@@ -135,6 +136,7 @@
 #define RTWN_RXKEY_NOKEY        1
 #define RTWN_RXKEY_REPLAY       2
 #define RTWN_RXKEY_BAD          3       // no ExtIV bit
+#define RTWN_RXKEY_SWDEC        4       // not decrypted by the chip (dropped)
 
 // Connection states (dwConnState)
 #define RTWN_CONN_IDLE          0
@@ -230,6 +232,7 @@ typedef struct _RTWN_ADAPTER
     // Chip
     DWORD               dwChip;         // RTWN_CHIP_*
     LPCTSTR             pszChip;
+    DWORD               cbTxDesc;       // TX descriptor: 32 (8188E) or 40 (8188F)
     DWORD               dwSysCfg;
     DWORD               dwEfuseUsed;    // physical eFuse bytes in use
     UCHAR               abRom[RTWN_EFUSE_MAP_LEN];
@@ -352,7 +355,7 @@ typedef struct _RTWN_ADAPTER
     DWORD               dwRxNoKey;
     DWORD               dwRxKeyBad;
     DWORD               dwRxUnencDrop;  // unencrypted, excluded and not exempt
-    DWORD               dwRxSwDec;      // accepted although marked SWDEC
+    DWORD               dwRxSwDec;      // protected, marked SWDEC: dropped
     DWORD               dwRxIcvErr;     // ICV/MIC errors reported by the chip
     DWORD               dwRxProt;       // protected frames seen (for the log)
 } RTWN_ADAPTER, *PRTWN_ADAPTER;
@@ -370,7 +373,7 @@ BOOL RtwnWrite4(PRTWN_ADAPTER pAd, WORD wAddr, DWORD dwVal);
 // rtwlanuchip.c
 BOOL RtwnIdentify(PRTWN_ADAPTER pAd);
 
-// rtwlanufw.c (RTL8188EU only so far)
+// rtwlanufw.c
 BOOL RtwnSetBits1(PRTWN_ADAPTER pAd, WORD wAddr, UCHAR bClr, UCHAR bSet);
 BOOL RtwnSetBits2(PRTWN_ADAPTER pAd, WORD wAddr, WORD wClr, WORD wSet);
 BOOL RtwnSetBits4(PRTWN_ADAPTER pAd, WORD wAddr, DWORD dwClr, DWORD dwSet);
@@ -379,7 +382,7 @@ BOOL RtwnWaitBits(PRTWN_ADAPTER pAd, WORD wAddr, DWORD cb, DWORD dwMask,
 BOOL RtwnPowerOn(PRTWN_ADAPTER pAd);
 BOOL RtwnLoadFirmware(PRTWN_ADAPTER pAd);
 
-// rtwlanuinit.c (RTL8188EU only so far)
+// rtwlanuinit.c
 BOOL RtwnHwInit(PRTWN_ADAPTER pAd);
 BOOL RtwnSetChannel(PRTWN_ADAPTER pAd, UCHAR bChan);
 BOOL RtwnDigUpdate(PRTWN_ADAPTER pAd, DWORD *pdwOfdmFa, DWORD *pdwCckFa);

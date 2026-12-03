@@ -1,12 +1,14 @@
 //
 // rtwlanufw.c
 //
-// Power-on and 8051 firmware download for the RTL8188EU (W2). The RTL8188FTV
-// has its own power sequence and is not handled here yet.
+// Power-on and 8051 firmware download for the RTL8188EU (W2) and the
+// RTL8188FTV (W7).
 //
 // Follows FreeBSD rtwn (r88eu_power_on in rtl8188e/usb/r88eu_init.c,
 // rtwn_load_firmware in if_rtwn_fw.c, r88e_fw_reset and
-// r88e_fw_download_enable in rtl8188e/r88e_fw.c), ISC licence:
+// r88e_fw_download_enable in rtl8188e/r88e_fw.c) and, for the RTL8188FTV,
+// OpenBSD (urtwn_r88f_power_on in if_urtwn.c, rtwn_load_firmware and
+// rtwn_r88e_fw_reset in rtwn.c), ISC licence:
 //
 // Copyright (c) 2010 Damien Bergamini <damien.bergamini@free.fr>
 // Copyright (c) 2014 Kevin Lo <kevlo@FreeBSD.org>
@@ -116,12 +118,63 @@ BOOL RtwnWaitBits(PRTWN_ADAPTER pAd, WORD wAddr, DWORD cb, DWORD dwMask,
 }
 
 //------------------------------------------------------------------------------
+// Power on, RTL8188FTV (OpenBSD urtwn_r88f_power_on)
+//------------------------------------------------------------------------------
+static BOOL RtwnPowerOn88f(PRTWN_ADAPTER pAd)
+{
+    DWORD dwVal = 0;
+
+    // Enable WL suspend, USB APHY LDO off in suspend, software LPS off.
+    if (!RtwnSetBits2(pAd, R92C_APS_FSMCO,
+                      R92C_APS_FSMCO_AFSM_HSUS | R92C_APS_FSMCO_AFSM_PCIE, 0) ||
+        !RtwnSetBits1(pAd, R88F_USB_APHY_LDO, 0x10, 0) ||
+        !RtwnSetBits2(pAd, R92C_APS_FSMCO, R92C_APS_FSMCO_APFM_RSM, 0))
+        return FALSE;
+
+    if (!RtwnWaitBits(pAd, R92C_APS_FSMCO, 4, R92C_APS_FSMCO_SUS_HOST,
+                      R92C_APS_FSMCO_SUS_HOST, 100, 0, &dwVal))
+    {
+        RTWNERR((TEXT("RTWLANU: chip not power ready (APS_FSMCO 0x%08x)\r\n"), dwVal));
+        return FALSE;
+    }
+
+    // Disable HWPDN and WL suspend, then power the MAC on.
+    if (!RtwnSetBits2(pAd, R92C_APS_FSMCO, R92C_APS_FSMCO_APDM_HPDN, 0) ||
+        !RtwnSetBits2(pAd, R92C_APS_FSMCO, R92C_APS_FSMCO_AFSM_HSUS, 0) ||
+        !RtwnSetBits2(pAd, R92C_APS_FSMCO, 0, R92C_APS_FSMCO_APFM_ONMAC))
+        return FALSE;
+
+    if (!RtwnWaitBits(pAd, R92C_APS_FSMCO, 2, R92C_APS_FSMCO_APFM_ONMAC, 0,
+                      100, 0, &dwVal))
+    {
+        RTWNERR((TEXT("RTWLANU: MAC power on did not complete (APS_FSMCO 0x%04x)\r\n"), dwVal));
+        return FALSE;
+    }
+
+    // Reduce RF noise; enable the MAC DMA, WMAC, scheduler and security
+    // blocks.
+    if (!RtwnWrite1(pAd, R92C_AFE_LDO_CTRL, 0x35) ||
+        !RtwnWrite2(pAd, R92C_CR, 0) ||
+        !RtwnSetBits2(pAd, R92C_CR, 0,
+                      R92C_CR_HCI_TXDMA_EN | R92C_CR_TXDMA_EN |
+                      R92C_CR_HCI_RXDMA_EN | R92C_CR_RXDMA_EN |
+                      R92C_CR_PROTOCOL_EN | R92C_CR_SCHEDULE_EN |
+                      R92C_CR_ENSEC | R92C_CR_CALTMR_EN))
+        return FALSE;
+
+    RTWNINIT((TEXT("RTWLANU: %s powered on\r\n"), pAd->pszChip));
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
 // Power on (r88eu_power_on)
 //------------------------------------------------------------------------------
 BOOL RtwnPowerOn(PRTWN_ADAPTER pAd)
 {
     DWORD dwVal = 0;
 
+    if (pAd->dwChip == RTWN_CHIP_88F)
+        return RtwnPowerOn88f(pAd);
     if (pAd->dwChip != RTWN_CHIP_88E)
         return FALSE;
 
@@ -173,10 +226,17 @@ BOOL RtwnPowerOn(PRTWN_ADAPTER pAd)
 // Firmware download (rtwn_load_firmware)
 //------------------------------------------------------------------------------
 
-// Restart the 8051 (r88e_fw_reset).
+// Restart the 8051 (r88e_fw_reset). The RTL8188F also cycles the MCU IO
+// wrapper around it (OpenBSD rtwn_r88e_fw_reset, 88F branch).
 static BOOL RtwnFwReset(PRTWN_ADAPTER pAd)
 {
     WORD w;
+
+    if (pAd->dwChip == RTWN_CHIP_88F)
+        return RtwnSetBits2(pAd, R92C_RSV_CTRL, R88E_RSV_CTRL_MIO_EN, 0) &&
+               RtwnSetBits2(pAd, R92C_SYS_FUNC_EN, R92C_SYS_FUNC_EN_CPUEN, 0) &&
+               RtwnSetBits2(pAd, R92C_RSV_CTRL, 0, R88E_RSV_CTRL_MIO_EN) &&
+               RtwnSetBits2(pAd, R92C_SYS_FUNC_EN, 0, R92C_SYS_FUNC_EN_CPUEN);
 
     if (!RtwnRead2(pAd, R92C_SYS_FUNC_EN, &w))
         return FALSE;
@@ -193,9 +253,11 @@ static BOOL RtwnFwDownloadEnable(PRTWN_ADAPTER pAd, BOOL fEnable)
         return RtwnSetBits1(pAd, R92C_MCUFWDL, 0, R92C_MCUFWDL_EN) &&
                RtwnSetBits1Shift(pAd, R92C_MCUFWDL, R92C_MCUFWDL_ROM_DLEN, 0, 2);
     }
-    // Download disable; the next byte is reserved for firmware extension.
-    return RtwnSetBits1(pAd, R92C_MCUFWDL, R92C_MCUFWDL_EN, 0) &&
-           RtwnWrite1(pAd, R92C_MCUFWDL + 1, 0);
+    // Download disable; on the RTL8188E the next byte is reserved for
+    // firmware extension (OpenBSD skips it on the RTL8188F).
+    if (!RtwnSetBits1(pAd, R92C_MCUFWDL, R92C_MCUFWDL_EN, 0))
+        return FALSE;
+    return (pAd->dwChip == RTWN_CHIP_88F) || RtwnWrite1(pAd, R92C_MCUFWDL + 1, 0);
 }
 
 // Write one page (up to 4 KB) of code through the download window.
@@ -277,13 +339,23 @@ BOOL RtwnLoadFirmware(PRTWN_ADAPTER pAd)
 {
     UCHAR *pbFile, *pb, bFwdl;
     DWORD cbFile, cb, dwTry, dwPage, dwOff, dwChunk, dwVal = 0, dwStart;
-    WORD wSig;
+    WORD wSig, wWantSig;
     BOOL fLoaded = FALSE, fOk = FALSE;
 
-    if (pAd->dwChip != RTWN_CHIP_88E)
+    if (pAd->dwChip == RTWN_CHIP_88E)
+    {
+        pbFile = RtwnReadFile(RTWN_FW_FILE_88E, &cbFile);
+        wWantSig = R88E_FW_SIGNATURE;
+    }
+    else if (pAd->dwChip == RTWN_CHIP_88F)
+    {
+        pbFile = RtwnReadFile(RTWN_FW_FILE_88F, &cbFile);
+        wWantSig = R88F_FW_SIGNATURE;
+    }
+    else
+    {
         return FALSE;
-
-    pbFile = RtwnReadFile(RTWN_FW_FILE_88E, &cbFile);
+    }
     if (pbFile == NULL)
         return FALSE;
     dwStart = GetTickCount();
@@ -292,7 +364,7 @@ BOOL RtwnLoadFirmware(PRTWN_ADAPTER pAd)
     pb = pbFile;
     cb = cbFile;
     wSig = (WORD)(pb[0] | (pb[1] << 8));
-    if ((wSig >> 4) == R88E_FW_SIGNATURE)
+    if ((wSig >> 4) == wWantSig)
     {
         RTWNINIT((TEXT("RTWLANU: firmware V%u.%u (%02u-%02u %02u:%02u), %u bytes of code\r\n"),
                   pb[4] | (pb[5] << 8), pb[6] | (pb[7] << 8),
@@ -302,8 +374,8 @@ BOOL RtwnLoadFirmware(PRTWN_ADAPTER pAd)
     }
     else
     {
-        RTWNWARN((TEXT("RTWLANU: firmware has no RTL8188E header (signature 0x%04x), loading it whole\r\n"),
-                  wSig));
+        RTWNWARN((TEXT("RTWLANU: firmware has no %s header (signature 0x%04x), loading it whole\r\n"),
+                  pAd->pszChip, wSig));
     }
 
     // If the 8051 already runs code from RAM, stop it first.
@@ -315,6 +387,11 @@ BOOL RtwnLoadFirmware(PRTWN_ADAPTER pAd)
         if (!RtwnWrite1(pAd, R92C_MCUFWDL, 0) || !RtwnFwReset(pAd))
             goto done;
     }
+
+    // The RTL8188F needs the 8051 enabled for the download.
+    if (pAd->dwChip == RTWN_CHIP_88F &&
+        !RtwnSetBits2(pAd, R92C_SYS_FUNC_EN, 0, R92C_SYS_FUNC_EN_CPUEN))
+        goto done;
 
     if (!RtwnFwDownloadEnable(pAd, TRUE))
         goto done;
@@ -366,6 +443,10 @@ BOOL RtwnLoadFirmware(PRTWN_ADAPTER pAd)
     RTWNINIT((TEXT("RTWLANU: firmware running (MCUFWDL 0x%08x), download took %u ms in %u attempt(s)\r\n"),
               dwVal, GetTickCount() - dwStart, dwTry - 1));
     fOk = TRUE;
+
+    // RTL8188F: initialize the host-to-card command boxes.
+    if (pAd->dwChip == RTWN_CHIP_88F && !RtwnWrite1(pAd, R92C_HMETFR, 0x0F))
+        fOk = FALSE;
 
 done:
     LocalFree(pbFile);

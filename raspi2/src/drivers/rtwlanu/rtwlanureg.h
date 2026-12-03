@@ -96,7 +96,7 @@
 #define RTWN_FW_START_ADDR      0x1000
 #define RTWN_FW_PAGE_SIZE       4096
 #define RTWN_FW_MAX_BLOCK_SIZE  196
-#define RTWN_FW_MAX_SIZE        0x4000  // including the header
+#define RTWN_FW_MAX_SIZE        0x8000  // including the header (8188F: 21020 bytes)
 #define RTWN_FW_HDR_SIZE        32
 #define R88E_FW_SIGNATURE       0x88E
 
@@ -403,7 +403,7 @@
 #define R92C_RXDW0_CIPHER_M             0x00700000  // security type of the frame
 #define R92C_RXDW0_CIPHER_S             20
 #define R92C_RXDW0_PHYST                0x04000000
-#define R92C_RXDW0_SWDEC                0x08000000  // FreeBSD: not decrypted by hardware
+#define R92C_RXDW0_SWDEC                0x08000000  // not decrypted by the chip (verified)
 #define R92C_RXDW2_PKTCNT_M             0x00FF0000
 #define R92C_RXDW2_PKTCNT_S             16
 #define R92C_RXDW3_RATE_M               0x0000003F  // 0-3 CCK, 4-11 OFDM
@@ -454,5 +454,63 @@
 // Data frames: the rate fallback limits OpenBSD urtwn_tx_fill_desc sets
 // (0x0001ff00: data rate fallback limit 0x1F, RTS rate fallback limit 0xF)
 #define R92C_TXDW5_FB_LIMITS            0x0001FF00
+
+//
+// W7: RTL8188FTV (RTL8188FU). Values from OpenBSD r92creg.h / if_urtwn.c.
+//
+#define R88F_FW_SIGNATURE       0x88F
+#define R92C_RSV_CTRL           0x01C   // 16 bit
+#define R92C_RSV_CTRL_R_DIS_PRST_0      0x0020
+#define R92C_RSV_CTRL_R_DIS_PRST_1      0x0040
+#define R88E_RSV_CTRL_MIO_EN            0x0100  // MCU IO wrapper
+#define R92C_AFE_LDO_CTRL       0x027   // 8 bit
+#define R88F_USB_APHY_LDO       0x0C4   // 8 bit, bit 4: USB APHY LDO in suspend
+#define R92C_APS_FSMCO_APFM_RSM         0x00000400
+#define R92C_HMETFR             0x1CC
+#define R92E_AUTO_LLT           0x224
+#define R92E_AUTO_LLT_EN                0x00010000
+#define R92E_DWBCN1_CTRL        0x228
+#define R92E_RXDMA_PRO          0x290
+#define R92E_RXDMA_PRO_DMA_MODE         0x02
+#define R88F_AMPDU_MAX_TIME     0x456
+#define R92C_AGGLEN_LMT         0x458
+#define R92C_FAST_EDCA_CTRL     0x460
+#define R88F_HT_SINGLE_AMPDU    0x4C7
+#define R88F_HT_SINGLE_AMPDU_EN         0x80
+#define R92C_PIFS               0x512
+#define R92C_USTIME_TSF         0x55C
+#define R88F_RX_PKT_LIMIT       0x60C
+#define R88F_USTIME_EDCA        0x638
+#define R92C_RESP_SIFS_CCK      0x63C
+#define R92C_RESP_SIFS_OFDM     0x63E
+#define R92C_OFDM0_RXAFE        0xC10
+#define R92C_OFDM0_TX_PSDO_NOISE_WEIGHT 0xCE4
+#define R88F_RX_DFIR            0x954
+#define R92C_PBP_256            2
+
+// TX/RX queue pages (if_urtwn.c R88F_*)
+#define R88F_HQ_NPAGES          12
+#define R88F_LQ_NPAGES          2
+#define R88F_NQ_NPAGES          2
+#define R88F_TX_PAGE_COUNT      247
+#define R88F_MAX_RX_DMA_SIZE    0x3F80
+
+// RX: frames are padded to 8 bytes; rate is 7 bits (0-3 CCK, 4-11 OFDM,
+// 12+ MCS); C2H reports (TX reports) are flagged in dword 2.
+#define R88F_RX_ALIGN           8
+#define R92E_RXDW2_RPT_C2H              0x10000000
+#define R92E_RXDW3_RATE_M               0x0000007F
+
+// TX: the 40-byte "gen2" descriptor (struct r92e_tx_desc_usb): dwords 0-6,
+// the 16-bit checksum at byte 28 (same XOR over the first 32 bytes), dword 7
+// (HWSEQEN in bit 15), the 16-bit sequence word at byte 36.
+#define RTWN_TX_DESC_SIZE_GEN2  40
+#define R92E_RAID_11BG                  6
+#define R92E_RAID_11B                   8
+#define R92E_TXDW3_DRVRATE              0x00000100
+#define R92E_TXDW4_DATARATE_M           0x0000007F
+#define R92E_TXDW4_DATARATEFB_S         8
+#define R92E_TXDW4_RTSRATE_S            24
+#define R92E_TXDW7_HWSEQEN              0x00008000
 
 #endif // __RTWLANUREG_H__

@@ -2,7 +2,7 @@
 // rtwlanundis.c
 //
 // NDIS 6.0 Native 802.11 miniport (Extensible Station, ExtSTA) side of the
-// Realtek RTL8188EU USB Wi-Fi driver.
+// Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver.
 //
 // How the adapter comes up (as in smsc95xx):
 // - USBDeviceAttach starts the radio and the receive path, then
@@ -99,7 +99,7 @@ static NDIS_HANDLE s_hDriver = NULL;
 
 static WCHAR s_szMiniport[] = L"RTWLANU";
 static WCHAR s_szInstance[] = L"RTWLANU1";
-static const CHAR s_szVendor[] = "Realtek RTL8188EU USB Wi-Fi (rtwlanu)";
+static const CHAR s_szVendor[] = "Realtek RTL8188EU/RTL8188FTV USB Wi-Fi (rtwlanu)";
 
 // Rates in 500 kbit/s units: CCK 1, 2, 5.5, 11, OFDM 6..54
 static const UCHAR s_abRates[] = { 2, 4, 11, 22, 12, 18, 24, 36, 48, 72, 96, 108 };
@@ -1849,8 +1849,21 @@ void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UC
     {
         // Decrypted by the chip: CCMP header after the 802.11 header, MIC at
         // the end; both go, after the key and replay check.
-        dwKey = RtwnKeyRxCheck(pAd, fGroup, pWh + cbHdr,
-                               (pWh[0] & RTWN_FC0_QOS) ? (pWh[RTWN_WH_LEN] & 0x0F) : 0, &ullPn);
+        // SWDEC: the chip did not decrypt the frame (seen with cipher 0 on
+        // frames that arrived before their key was in the CAM, and on a few
+        // just after); the body is still ciphertext, so drop it before the
+        // replay check.
+        if (dwRxDw0 & R92C_RXDW0_SWDEC)
+        {
+            pAd->dwRxSwDec++;
+            dwKey = RTWN_RXKEY_SWDEC;
+        }
+        else
+        {
+            dwKey = RtwnKeyRxCheck(pAd, fGroup, pWh + cbHdr,
+                                   (pWh[0] & RTWN_FC0_QOS) ? (pWh[RTWN_WH_LEN] & 0x0F) : 0,
+                                   &ullPn);
+        }
         dwProt = ++pAd->dwRxProt;
         if (dwProt <= RTWN_KEY_LOG_MAX)
             RTWNINIT((TEXT("RTWLANU: RX protected %u: %u bytes, %s, key index %u, PN %u, descriptor cipher %u%s -> %s\r\n"),
@@ -1859,14 +1872,13 @@ void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UC
                       (dwRxDw0 & R92C_RXDW0_SWDEC) ? TEXT(" SWDEC") : TEXT(""),
                       (dwKey == RTWN_RXKEY_OK) ? TEXT("ok") : (dwKey == RTWN_RXKEY_NOKEY) ?
                       TEXT("no key") : (dwKey == RTWN_RXKEY_REPLAY) ? TEXT("replay") :
+                      (dwKey == RTWN_RXKEY_SWDEC) ? TEXT("not decrypted") :
                       TEXT("no ExtIV")));
         if (dwKey != RTWN_RXKEY_OK)
         {
             pAd->dwRxDataDrop++;
             return;
         }
-        if (dwRxDw0 & R92C_RXDW0_SWDEC)
-            pAd->dwRxSwDec++;
         pBody = pWh + cbHdr + RTWN_CCMP_HDR_LEN;
         cbBody = cb - cbHdr - RTWN_CCMP_HDR_LEN - RTWN_CCMP_MIC_LEN;
     }
