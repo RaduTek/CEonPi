@@ -18,3 +18,13 @@
 /src/Common/VidConDebugOut
 /src/Common/vcmmal
 /src/dshow
+/src/drivers/raspiBasic_ddi
+/src/drivers/vc4disp
+/src/drivers/dwchci
+/src/drivers/sdhcbcm
+/src/drivers/smsc95xx
+/src/drivers/pwmaudio
+/src/drivers/vchiq
+/src/drivers/vcaudio
+/src/drivers/cir
+/src/drivers/pl011ser
