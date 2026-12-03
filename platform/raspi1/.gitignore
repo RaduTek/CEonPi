@@ -1,0 +1,3 @@
+# Junctions to platform\raspi, created by utils\mkjunctions.bat from
+# junctions.txt. Keep this list equal to junctions.txt.
+/src/apps/idlemon

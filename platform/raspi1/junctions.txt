@@ -1,0 +1,4 @@
+; Folders this BSP takes from platform\raspi (shared code), relative to the
+; BSP root. utils\mkjunctions.bat turns each line into a junction to the same
+; path under platform\raspi. List every line in .gitignore here as well.
+src\apps\idlemon

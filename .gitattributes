@@ -22,6 +22,7 @@ makefile     text eol=crlf
 *.pbcxml     text eol=crlf
 *.html       text eol=crlf
 *.rc         text eol=crlf
+junctions.txt text eol=crlf
 platform.db  text eol=crlf
 OSDesign.db  text eol=crlf
 # Binary files: never touch

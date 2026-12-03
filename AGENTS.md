@@ -15,8 +15,9 @@ controller so keyboards, mice and USB Ethernet work.
 - The build happens in a Windows 7 VM (Platform Builder 7 + Visual Studio 2008 SP1) at
   `C:\WINCE700`. The repo is cloned in the VM at `C:\Dev\CEonPi`; each `platform\<name>` folder
   is junctioned into `C:\WINCE700\platform` (`mklink /J C:\WINCE700\platform\raspi1
-  C:\Dev\CEonPi\platform\raspi1`). The host sees the same working tree as `Y:\CEonPi`.
-  Directory moves fail with "Permission denied" while Visual Studio has the folders open.
+  C:\Dev\CEonPi\platform\raspi1`; not needed for `platform\raspi`). Then run
+  `utils\mkjunctions.bat` in the VM (see "Shared code" below). The host sees the same working
+  tree as `Y:\CEonPi`. Directory moves fail with "Permission denied" while Visual Studio has the folders open.
 - The VM builds straight from this working tree (no commit or pull needed to test). The user
   builds, copies `kernel.img` to the SD card, boots the Pi and reports results (serial/KITL logs,
   photos of the screen, build logs, `bootlog.txt` in the repo root, which is gitignored).
@@ -51,9 +52,18 @@ controller so keyboards, mice and USB Ethernet work.
 ## Repository layout
 - `platform/raspi1`: the BCM2835 BSP (Pi 1, Zero; ARMV6), `_TGTPLAT` `raspi1`.
   `platform/raspi2`: the BCM2836/2837 BSP (Pi 2, 3; ARMV7), being created.
-  `platform/raspi`: code shared by both (planned). `projects/RaspiCE`: sample OS design (Pi 1).
+  `platform/raspi`: code shared by both (see "Shared code"). `projects/RaspiCE`: sample OS design (Pi 1).
   The BSP was called `raspi2` (ARMV6) until 2026-12-03; an OS design still naming `raspi2`
   would pick up the ARMV7 BSP. Paths below are relative to `platform/raspi1/`.
+- **Shared code:** a folder in `platform/raspi` reaches a BSP through a directory junction at the
+  same relative path (`platform\raspi1\src\apps\idlemon` -> `platform\raspi\src\apps\idlemon`).
+  `platform\<bsp>\junctions.txt` lists them; `utils\mkjunctions.bat` (run in the VM) creates
+  them; the same paths go in `platform\<bsp>\.gitignore`. The shared folder holds the real
+  `sources`/`makefile`; `build.exe` sets `BUILDROOT` from the path it runs in, so the building
+  BSP's `sources.cmn` and `_TARGETPLATROOT` apply, and objects land in `obj\ARMV6` or
+  `obj\ARMV7`. Traps: build only through the BSP path, never in `platform\raspi` itself; a
+  `SOURCES` entry deeper than `..\` fails with U1073 (`makefile.def` has inference rules only
+  for `.`, `..\` and the CPU folder), which is why junctions are used.
 - `raspi1.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
   without a bootloader) and `BSP_NOTOUCH=1`.
 - `files/`: `config.bib` (memory map), `platform.bib`, `platform.reg`, `PostMakeimg.bat`

@@ -2,8 +2,12 @@
 #
 # Shows CPU load, idle percentage and GetIdleTime() in a small window.
 # Included in the image only when BSP_IDLEMON=1 (catalog item
-# "CPU Idle Monitor (demo)", or set it in raspi1.bat). Needs GWES (any OS
+# "CPU Idle Monitor (demo)", or set it in the BSP's .bat). Needs GWES (any OS
 # design with a shell has it).
+#
+# Shared by all BSPs: each one reaches this folder through a junction
+# (platform\<bsp>\junctions.txt, created by utils\mkjunctions.bat). Build it
+# through the BSP path, never from platform\raspi directly.
 
 TARGETNAME=idlemon
 TARGETTYPE=PROGRAM
