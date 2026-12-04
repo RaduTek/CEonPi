@@ -5,11 +5,21 @@
 ; lines are filtered by cefilter from the OS components, "IF BSP_xxx" lines
 ; by makeimg from the environment (catalog items set BSP_ variables).
 ;
-; Bring-up: no BSP drivers yet. The drivers shared in platform\raspi are added
-; here, with their catalog items, as they are brought up on the Pi 2 / 3.
+; The drivers shared in platform\raspi are added here, with their catalog
+; items, as they are brought up on the Pi 2 / 3.
 ;
-
 MODULES
+
+;------------- Display Driver ----------------------------------------------
+; @CESYSGEN IF CE_MODULES_DISPLAY
+; Catalog item "Display: basic framebuffer (raspiBasic_ddi)" (BSP_RASPIDISPLAY).
+IF BSP_NODISPLAY !
+IF BSP_RASPIDISPLAY
+    raspibasic_ddi.dll        $(_FLATRELEASEDIR)\raspibasic_ddi.dll     NK         SHMK
+ENDIF BSP_RASPIDISPLAY
+ENDIF BSP_NODISPLAY !
+; @CESYSGEN ENDIF CE_MODULES_DISPLAY
+
 
 FILES
 ; Boot console font and splash bitmaps, read by the OAL (src\Common\

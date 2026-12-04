@@ -2,3 +2,4 @@ DIRS= common \
 	oal     \
 	mykitlcore    \
 	kitl    \
+	drivers \

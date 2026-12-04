@@ -2,6 +2,7 @@
 # junctions.txt. Keep this list equal to junctions.txt.
 /src/sharedinc
 /src/Common/VidConDebugOut
+/src/drivers/raspiBasic_ddi
 /src/oal/oallib
 /src/kitl
 /src/MyKitlCore

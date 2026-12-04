@@ -3,6 +3,7 @@
 ; path under platform\raspi. List every line in .gitignore here as well.
 src\sharedinc
 src\Common\VidConDebugOut
+src\drivers\raspiBasic_ddi
 src\oal\oallib
 src\kitl
 src\MyKitlCore

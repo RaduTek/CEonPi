@@ -5,10 +5,11 @@ BCM2837 (Pi 2 Model B v1.2, Pi 3 Model B/B+, Cortex-A53 running in 32-bit mode),
 ARMV7. It shares its OAL C code, KITL, drivers, applications and SD card files with the raspi1
 BSP through junctions to `platform/raspi` (see AGENTS.md, "Shared code").
 
-**State:** bring-up. The BSP builds the OAL, serial KITL and the boot console only; no drivers.
-Verified on a Pi 3 Model B (Checked, serial log, no KITL): `startup.s` (entered in HYP), the
-kernel, `OEMInit` (VFP, memory size), the boot splash, the filesystem start. Anything else below
-is unverified unless it says so.
+**State:** bring-up. The BSP builds the OAL, serial KITL, the boot console and the basic display
+driver. Verified on a Pi 3 Model B (Checked, serial log, no KITL): `startup.s` (entered in HYP),
+the kernel, `OEMInit` (VFP, memory size), the boot splash, the filesystem, device manager, NDIS and
+networking, GWES with `raspiBasic_ddi` and the Explorer desktop at 1920x1080. Anything else
+below is unverified unless it says so.
 
 ## Using it
 
@@ -20,7 +21,11 @@ is unverified unless it says so.
   "On-screen debug output" to show it on the screen as well).
 - Catalog items (`Catalog/raspi2.pbcxml`): "UART0: KITL and serial debug log" (`BSP_UART_KITL`),
   "GPIO17 mode: use as RTS for UART0" (`BSP_UART_RTS`), "On-screen debug output"
-  (`BSP_USEVIDASDEBUGPORT`).
+  (`BSP_USEVIDASDEBUGPORT`), "Display: basic framebuffer (raspiBasic_ddi)" (`BSP_RASPIDISPLAY`).
+- File system: there is no SD card driver yet, so the image needs the RAM and ROM file system
+  and the RAM-based registry (no persistent registry). With the Microsoft "ROM-only File System"
+  item (raspi1 with `BSP_SDROOT`) filesys waits for ever for a bootable volume: the boot stops
+  silently after the filesystem starts (verified on a Pi 3).
 - SD card: copy `<release dir>\sdcard` to a FAT32 card. It holds `kernel7.img`, which the Pi 2
   and Pi 3 firmware loads by default (a Pi 1 loads `kernel.img`, so one card can hold both
   BSPs' kernels). Serial: GPIO14 TX, GPIO15 RX, 115200 8N1, as on the Pi 1.

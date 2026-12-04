@@ -1,15 +1,27 @@
 ;
 ; CEonPi raspi2 BSP (Raspberry Pi 2 and 3): platform registry entries.
 ;
-; Conditionals work as in platform.bib. Bring-up: no BSP drivers yet; the
-; driver keys from platform\raspi1\files\platform.reg are added with their
-; drivers, with the Pi 2 / 3 values (bus offset 0xC0000000, peripheral
-; addresses at 0x3F000000).
+; Conditionals work as in platform.bib. The driver keys from
+; platform\raspi1\files\platform.reg are added with their drivers, with the
+; Pi 2 / 3 values (bus offset 0xC0000000, peripheral addresses at 0x3F000000).
 ;
 
 ;------------ Display -------------------------------------------------------
 ; @CESYSGEN IF CE_MODULES_DISPLAY
 IF BSP_NODISPLAY !
+
+IF BSP_RASPIDISPLAY
+[HKEY_LOCAL_MACHINE\Drivers\Display\raspiddibasic\Config]
+    "DisplayDll"="raspibasic_ddi.dll"
+
+[HKEY_LOCAL_MACHINE\System\GDI\Drivers]
+    "Display"="raspibasic_ddi.dll"
+
+; GWES passes this value to the display driver, which opens the key it
+; points to for its configuration.
+[HKEY_LOCAL_MACHINE\System\GDI\DisplayCandidates]
+    "Candidate10"="Drivers\\Display\\raspiddibasic\\Config"
+ENDIF BSP_RASPIDISPLAY
 
 [HKEY_LOCAL_MACHINE\System\GDI\Rotation]
     "Angle"=dword:0

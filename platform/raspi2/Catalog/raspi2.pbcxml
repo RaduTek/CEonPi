@@ -15,6 +15,7 @@
     <BspItemId>Item:CEonPi:UartKitl:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UartRts:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VidDebug:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:RaspiDisplay:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:UartKitl:raspi2">
     <Title>UART0: KITL and serial debug log</Title>
@@ -47,6 +48,18 @@
     <SourceCode>
       <Title>OAL DEBUG OUTPUT SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:RaspiDisplay:raspi2">
+    <Title>Display: basic framebuffer (raspiBasic_ddi)</Title>
+    <Description>The basic display driver (raspibasic_ddi.dll, Microsoft flat sample): the desktop uses the framebuffer the firmware set up at boot. Choose one display driver; with none the image is headless and GWES has no display. Sets BSP_RASPIDISPLAY=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_RASPIDISPLAY</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
+    <Location>Device Drivers\Display</Location>
+    <SourceCode>
+      <Title>BASIC DISPLAY DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\RASPIBASIC_DDI</Path>
     </SourceCode>
   </Item>
 </CatalogFile>
