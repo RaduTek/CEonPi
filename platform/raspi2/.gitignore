@@ -1,0 +1,9 @@
+# Junctions to platform\raspi, created by utils\mkjunctions.bat from
+# junctions.txt. Keep this list equal to junctions.txt.
+/src/sharedinc
+/src/Common/VidConDebugOut
+/src/oal/oallib
+/src/kitl
+/src/MyKitlCore
+/files/sdboot
+/files/scripts

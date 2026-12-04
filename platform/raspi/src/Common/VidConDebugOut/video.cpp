@@ -21,6 +21,8 @@
 #include <image_cfg.h>
 #include "video.h"
 
+extern "C" LPVOID NKCreateStaticMapping (DWORD dwPhysBase, DWORD cbSize);
+
 //
 // Structure used by video mailbox
 //
@@ -169,17 +171,27 @@ int InitVideoSystem(int nWidth, int nHeight, int nBitsPerPixel, HSURF *phVidFram
 	if (pFBS->pFrameBuff != 0)
 	{
 		//
-		// The value returned is in the 0x4xxxxxxx range.  Mask off the 4xxx xxxx and
-		// or it into the Axxx xxxx block.  This means that the full RAM range must
-		// be included in the OEMAddressTable.
+		// The firmware returns a bus address (0x4xxxxxxx on the BCM2835,
+		// 0xCxxxxxxx on the BCM2836/7); bits 31:30 are the alias, the rest
+		// is the ARM physical address. In the first 512 MB the uncached
+		// OEMAddressTable view (0xA0000000 + pa) is used. A 1 GB board
+		// (Pi 2/3) has the VideoCore memory, and so the framebuffer, near
+		// the top of its RAM, outside that view: it gets an (uncached)
+		// static mapping.
 		//
 		PVOID pUVA;
 		DWORD dwPhysBuff;
 		if (fVirtualMem)
 		{
-			dwPhysBuff = (DWORD)pFBS->pFrameBuff;
-			pFBS->pFrameBuff = (PBYTE)((DWORD)pFBS->pFrameBuff & 0x1fffffff);
-			pUVA = (PBYTE)((DWORD)pFBS->pFrameBuff | 0xA0000000);
+			dwPhysBuff = (DWORD)pFBS->pFrameBuff & 0x3fffffff;
+			pFBS->pFrameBuff = (PBYTE)dwPhysBuff;
+			if (dwPhysBuff + pFBS->dwFrameBuffSize <= 0x20000000)
+				pUVA = (PBYTE)(dwPhysBuff | 0xA0000000);
+			else
+				pUVA = NKCreateStaticMapping (dwPhysBuff >> 8, pFBS->dwFrameBuffSize);
+			Debug (TEXT("Video: framebuffer pa %x size %x va %x\r\n"), dwPhysBuff, pFBS->dwFrameBuffSize, pUVA);
+			if (pUVA == 0)
+				return -1;
 
 			//Debug (TEXT("pFrameBuff      virt:%x phys:%x  size:%d\r\n"), pUVA, pFBS->pFrameBuff, pFBS->dwFrameBuffSize);
 			//Debug (TEXT("pFrameBuff end  virt:%x phys:%x\r\n"), (DWORD)pUVA+pFBS->dwFrameBuffSize, (DWORD)pFBS->pFrameBuff+pFBS->dwFrameBuffSize);

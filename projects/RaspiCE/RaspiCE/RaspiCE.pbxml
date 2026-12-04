@@ -147,6 +147,55 @@
       <BoardSupportPackage Name="Bsp" PlatformFolder="raspi1" FriendlyName="raspi1: ARMV6" />
       <Cpu Name="Cpu" CpuName="ARMV6" />
     </Configuration>
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Debug" FriendlyName="raspi2 ARMV7 Debug">
+      <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+      </FeatureCollection>
+      <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
+      <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
+      </BuildOptionCollection>
+      <StringDictionary Name="EnvironmentVariables" />
+      <LocaleInfo Name="LocaleInformation" />
+      <CustomBuildActions Name="CustomBuildActions" />
+      <PBPEntryCollection Name="PBProjectOptions" EnforceUniqueItems="False" />
+      <BoardSupportPackage Name="Bsp" PlatformFolder="raspi2" FriendlyName="raspi2: ARMV7" />
+      <Cpu Name="Cpu" CpuName="ARMV7" />
+    </Configuration>
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Retail" FriendlyName="raspi2 ARMV7 Release">
+      <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+      </FeatureCollection>
+      <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
+      <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNODEBUGGER" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNOKITL" OptionValue="1" />
+      </BuildOptionCollection>
+      <StringDictionary Name="EnvironmentVariables" />
+      <LocaleInfo Name="LocaleInformation" />
+      <CustomBuildActions Name="CustomBuildActions" />
+      <PBPEntryCollection Name="PBProjectOptions" EnforceUniqueItems="False" />
+      <BoardSupportPackage Name="Bsp" PlatformFolder="raspi2" FriendlyName="raspi2: ARMV7" />
+      <Cpu Name="Cpu" CpuName="ARMV7" />
+    </Configuration>
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Checked" FriendlyName="raspi2 ARMV7 Checked">
+      <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+      </FeatureCollection>
+      <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
+      <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNOKITL" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNODEBUGGER" OptionValue="1" />
+      </BuildOptionCollection>
+      <StringDictionary Name="EnvironmentVariables" />
+      <LocaleInfo Name="LocaleInformation" />
+      <CustomBuildActions Name="CustomBuildActions" />
+      <PBPEntryCollection Name="PBProjectOptions" EnforceUniqueItems="False" />
+      <BoardSupportPackage Name="Bsp" PlatformFolder="raspi2" FriendlyName="raspi2: ARMV7" />
+      <Cpu Name="Cpu" CpuName="ARMV7" />
+    </Configuration>
   </ConfigurationCollection>
   <SdkCollection Name="SDKs" />
 </Workspace>

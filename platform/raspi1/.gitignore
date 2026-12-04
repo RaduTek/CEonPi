@@ -29,3 +29,8 @@
 /src/drivers/cir
 /src/drivers/pl011ser
 /src/sharedinc
+/src/oal/oallib
+/src/kitl
+/src/MyKitlCore
+/files/sdboot
+/files/scripts

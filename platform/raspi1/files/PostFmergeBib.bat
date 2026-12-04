@@ -9,7 +9,7 @@ rem Copy Files to Release Directory). -ExecutionPolicy Bypass: the default
 rem policy blocks scripts. "< NUL": no console input for powershell.exe.
 rem
 echo Running %0
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%_TARGETPLATROOT%\files\sdoffload.ps1" < NUL
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%_TARGETPLATROOT%\files\scripts\sdoffload.ps1" < NUL
 if ERRORLEVEL 1 goto failed
 goto endit
 :failed

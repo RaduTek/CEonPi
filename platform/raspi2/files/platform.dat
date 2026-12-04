@@ -1,0 +1,4 @@
+;
+; CEonPi raspi2 BSP: custom values for the RAM-based file system (initobj.dat).
+; Empty during bring-up; desktop shortcuts come with the application items.
+;

@@ -28,6 +28,17 @@ void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd);
 
 OEMWRITEDEBUGBYTPROC *pWriteCharFunc = 0;
 
+#ifdef VIDEO_DEBUG_OUT
+// On-screen debug output also goes to UART0 (OEMWriteDebugByte_Serial does
+// nothing when UART0 carries KITL or COM1), so a serial capture keeps the
+// whole log, and a console that does not show still leaves a trace.
+static void WriteDebugByte_ScreenAndSerial(BYTE bChar)
+{
+	VidCON_WriteDebugByteExtern(bChar);
+	OEMWriteDebugByte_Serial(bChar);
+}
+#endif
+
 int OEMReadDebugByteDummy(void);
 void Debug(LPCTSTR szFormat, ...);
 
@@ -105,7 +116,7 @@ void OEMInitDebugSerial(void)
 		//VidCON_WriteDebugString (L"Video out test string.\r\n");
 
 		// default is to use the serial port for debug.
-		pWriteCharFunc = &VidCON_WriteDebugByteExtern;
+		pWriteCharFunc = &WriteDebugByte_ScreenAndSerial;
 
 		Debug (L"Debug Out Redirected to screen...\r\n\r\n");
 	}

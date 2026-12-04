@@ -4,8 +4,8 @@
 # Called by PostFmergeBib.bat, which makeimg runs right after fmerge writes
 # ce.bib and before romimage (public\common\oak\misc\makeimg.proj,
 # CreateConfigBibFile). That target only runs when a .bib input changed or
-# ce.bib is missing. The script runs from %_TARGETPLATROOT%\files (not from a
-# release-dir copy), so an edit takes effect without Copy Files to Release
+# ce.bib is missing. The script runs from %_TARGETPLATROOT%\files\scripts (shared by
+# the BSPs; not from a release-dir copy), so an edit takes effect without Copy Files to Release
 # Directory.
 #
 # With BSP_SDOFFLOAD=1 (catalog item "Load optional modules from the SD

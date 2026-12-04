@@ -8,6 +8,9 @@ Global
 		raspi1 ARMV6 Checked|Platform Builder (_TGTCPU) = raspi1 ARMV6 Checked|Platform Builder (_TGTCPU)
 		raspi1 ARMV6 Debug|Platform Builder (_TGTCPU) = raspi1 ARMV6 Debug|Platform Builder (_TGTCPU)
 		raspi1 ARMV6 Release|Platform Builder (_TGTCPU) = raspi1 ARMV6 Release|Platform Builder (_TGTCPU)
+		raspi2 ARMV7 Checked|Platform Builder (_TGTCPU) = raspi2 ARMV7 Checked|Platform Builder (_TGTCPU)
+		raspi2 ARMV7 Debug|Platform Builder (_TGTCPU) = raspi2 ARMV7 Debug|Platform Builder (_TGTCPU)
+		raspi2 ARMV7 Release|Platform Builder (_TGTCPU) = raspi2 ARMV7 Release|Platform Builder (_TGTCPU)
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi1 ARMV6 Checked|Platform Builder (_TGTCPU).ActiveCfg = raspi1 ARMV6 Checked|Platform Builder (_TGTCPU)
@@ -16,6 +19,12 @@ Global
 		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi1 ARMV6 Debug|Platform Builder (_TGTCPU).Build.0 = raspi1 ARMV6 Debug|Platform Builder (_TGTCPU)
 		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi1 ARMV6 Release|Platform Builder (_TGTCPU).ActiveCfg = raspi1 ARMV6 Release|Platform Builder (_TGTCPU)
 		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi1 ARMV6 Release|Platform Builder (_TGTCPU).Build.0 = raspi1 ARMV6 Release|Platform Builder (_TGTCPU)
+		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi2 ARMV7 Checked|Platform Builder (_TGTCPU).ActiveCfg = raspi2 ARMV7 Checked|Platform Builder (_TGTCPU)
+		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi2 ARMV7 Checked|Platform Builder (_TGTCPU).Build.0 = raspi2 ARMV7 Checked|Platform Builder (_TGTCPU)
+		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi2 ARMV7 Debug|Platform Builder (_TGTCPU).ActiveCfg = raspi2 ARMV7 Debug|Platform Builder (_TGTCPU)
+		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi2 ARMV7 Debug|Platform Builder (_TGTCPU).Build.0 = raspi2 ARMV7 Debug|Platform Builder (_TGTCPU)
+		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi2 ARMV7 Release|Platform Builder (_TGTCPU).ActiveCfg = raspi2 ARMV7 Release|Platform Builder (_TGTCPU)
+		{F083F792-C39E-48C6-A450-E70EF97208AD}.raspi2 ARMV7 Release|Platform Builder (_TGTCPU).Build.0 = raspi2 ARMV7 Release|Platform Builder (_TGTCPU)
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

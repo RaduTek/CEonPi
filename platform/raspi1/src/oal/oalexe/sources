@@ -53,5 +53,6 @@ TARGETLIBS= \
     $(_PLATCOMMONLIB)\$(_CPUINDPATH)\oal_vfp_arm.lib             \
     $(_PLATCOMMONLIB)\$(_CPUINDPATH)\oal_memory_arm.lib         \
     $(_PLATLIB)\$(_CPUDEPPATH)\oal.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\oal_startup.lib \
 
 

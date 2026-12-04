@@ -32,7 +32,7 @@ echo deleting old kernel.img from the release dir (now in sdcard\kernel.img)
 del kernel.img
 :nooldkern
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%_TARGETPLATROOT%\files\mksdcard.ps1" < NUL
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%_TARGETPLATROOT%\files\scripts\mksdcard.ps1" < NUL
 if ERRORLEVEL 1 goto mksdfail
 popd
 

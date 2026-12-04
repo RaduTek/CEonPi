@@ -1,0 +1,147 @@
+;
+; Copyright (c) Microsoft Corporation.  All rights reserved.
+;
+;
+; Use of this sample source code is subject to the terms of the Microsoft
+; license agreement under which you licensed this sample source code. If
+; you did not accept the terms of the license agreement, you are not
+; authorized to use this sample source code. For the terms of the license,
+; please see the license agreement between you and Microsoft or, if applicable,
+; see the LICENSE.RTF on your install media or the root of your tools installation.
+; THE SAMPLE SOURCE CODE IS PROVIDED "AS IS", WITH NO WARRANTIES OR INDEMNITIES.
+;
+
+;============================================================
+;============================================================
+; The MEMORY section defines the physical memory available on
+; the device and describes how that memory can be used.
+MEMORY
+
+; The table below defines how the operating system, including
+; BSP, drivers, and all other non-bootloader components,
+; will be laid out in memory by romimage.exe.  The RAMIMAGE
+; portion is the area available for the operating system code
+; and data.  The RAM potion is the area available for
+; allocations (stack or heap).  The ARGS region is
+; typically shared with the bootloader.  It is physical memory
+; reserved in a known location so the bootloader can pass
+; custom arguments to the operating system.
+;
+; The format of the table is:
+; <region name> <starting hex memory adress> <size in hex> <region type>
+;
+;
+; Use IMGFLASH to set a kernel that will be loaded from the SD card without
+; a bootloader.  IMGFLASH not defined configures NK to be downloaded via KITL
+;
+; RAM below ends at 0x88000000 (128 MB). That is only the baseline: OEMInit
+; (init.c GetMainMemoryEnd) sets dwMainMemoryEndAddress to the ARM memory size
+; the firmware reports (256 MB board minus gpu_mem), and the kernel uses that
+; instead. 128 MB is also what OEMInit falls back to if the query fails.
+;
+IF IMGFLASH !
+#define     NKSTART      80040000
+#define     NKLEN        02000000    ; 32MB (Max size. This will be auto-sized)
+#define     RAMSTART     82040000
+#define     RAMLEN       05FC0000    ; up to 0x88000000, extended by OEMInit
+ELSE
+#define     NKSTART      80008000
+; NKLEN is only a ceiling: AUTOSIZE returns the unused part to RAM, and
+; kernel.img is cut at the real image end (mksdcard.ps1), so a large value
+; costs neither RAM nor card space. Release (WINCESHIP=1): 64 MB. Debug and
+; Checked (no WINCESHIP) are larger: 80 MB.
+IF WINCESHIP
+#define     NKLEN        04000000    ; 64MB (Max size. This will be auto-sized)
+#define     RAMSTART     84008000
+#define     RAMLEN       03FF8000    ; up to 0x88000000, extended by OEMInit
+ELSE
+#define     NKLEN        05000000    ; 80MB (Max size. This will be auto-sized)
+#define     RAMSTART     85008000
+#define     RAMLEN       02FF8000    ; up to 0x88000000, extended by OEMInit
+ENDIF
+ENDIF
+
+;-----------------------------------------------------
+;   NAME        ADDRESS     SIZE            TYPE
+;-----------------------------------------------------
+    NK         $(NKSTART)  $(NKLEN)        RAMIMAGE
+    RAM        $(RAMSTART) $(RAMLEN)       RAM
+
+; Common RAM areas
+
+    IRQSTACK    80000000    00001000        RESERVED
+IF IMGFLASH  !   
+    SBOOT       80001000    0003e000        RESERVED
+    ARGS        8003f000    00001000        RESERVED
+ENDIF
+
+;NK Zones
+;DBGPARAM dpCurSettings = {
+;    TEXT("NK Kernel"), {
+;    TEXT("Schedule"),   TEXT("Memory"),    TEXT("ObjDisp"),   TEXT("Debugger"),
+;    TEXT("Security"), TEXT("Loader"),    TEXT("VirtMem"),   TEXT("Loader2"),
+;    TEXT("ThreadIDs"),  TEXT("MapFile"),   TEXT("PhysMem"),   TEXT("SEH"),
+;    TEXT("OpenExe"),    TEXT("Error"), TEXT("Paging"), TEXT("APIEntry") },
+;    0x2010         // Turn on bit 0 for schedule, 1 for memory, etc... (default: security and error)
+;//  0x51a0         // useful for VM debugging
+;//  0xdde6         // useful for when things don't even boot
+;//  0xc934         // useful for when things boot somewhat
+;//  0x4100
+;};
+
+; Fixup vars
+;   nk.exe:initialOALLogZones        00000000 0000ffff      FIXUPVAR
+;   kernel.dll:initialKernelLogZones 00000000 0000ffff      FIXUPVAR
+   kernel.dll:initialKernelLogZones 00000000 00000010      FIXUPVAR
+
+;============================================================
+;============================================================
+; The CONFIG section defines configuration options.  These are
+; options that are passed to romimage.exe.
+CONFIG
+
+; The specifies that writeable sequences in the MODULES section
+; will not be compressed.
+COMPRESSION=ON
+
+; This setting determines whether profiler structure and symbols
+; are included by the kernel.
+IF IMGPROFILER
+    PROFILE=ON
+ELSE
+    PROFILE=OFF
+ENDIF
+
+; This specifies that the writable sections of the kernel
+; are relocated to the start of RAM.  This needs to be on
+; since the kernel begins executing with the MMU off.
+KERNELFIXUPS=ON
+
+; This specifies that the RAM and RAMIMAGE memory sections
+; may have their boundary adjusted dynamically by romimage.exe
+; so that the RAMIMAGE section is just big enough to fit
+; the code and data, and the rest of the physical RAM is
+; available to the kernel as RAM for allocations.
+AUTOSIZE=ON
+
+;
+; Define the ROM values to setup .nb0 file which is a binary
+; image.  We use the .nb0 as our kernel.img
+;
+IF IMGFLASH 
+    ROMSTART = 80008000
+    ROMSIZE = $(NKLEN)
+    ROMWIDTH = 32
+ENDIF
+
+; RAM given to the RAM file system (object store). Each byte is the number of
+; 4 KB pages per MB for the 1st, 2nd and 3rd 2 MB and the rest of RAM.
+; With the RAM file system (default): ~15% for the store, remainder for
+; programs. With the ROM-only file system there is no RAM store (the SD card
+; holds files and registry, docs\sdroot.md), so keep only 32 pages, as CEPC
+; does for persistent storage (IMGPERSISTENTSTORAGE).
+; @CESYSGEN IF FILESYS_FSYSRAM
+FSRAMPERCENT=0x25252525
+; @CESYSGEN ELSE
+FSRAMPERCENT=0x00000010
+; @CESYSGEN ENDIF FILESYS_FSYSRAM

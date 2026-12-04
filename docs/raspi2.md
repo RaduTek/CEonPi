@@ -1,0 +1,98 @@
+# raspi2 BSP: Raspberry Pi 2 and 3
+
+`platform/raspi2` is the Windows CE 7 BSP for the BCM2836 (Pi 2 Model B v1.1, Cortex-A7) and
+BCM2837 (Pi 2 Model B v1.2, Pi 3 Model B/B+, Cortex-A53 running in 32-bit mode), built for
+ARMV7. It shares its OAL C code, KITL, drivers, applications and SD card files with the raspi1
+BSP through junctions to `platform/raspi` (see AGENTS.md, "Shared code").
+
+**State:** bring-up. The BSP builds the OAL, serial KITL and the boot console only; no drivers.
+Verified on a Pi 3 Model B (Checked, serial log, no KITL): `startup.s` (entered in HYP), the
+kernel, `OEMInit` (VFP, memory size), the boot splash, the filesystem start. Anything else below
+is unverified unless it says so.
+
+## Using it
+
+- In the VM: junction the BSP into the CE tree (`mklink /J C:\WINCE700\platform\raspi2
+  C:\Dev\CEonPi\platform\raspi2`; delete an old `raspi2` junction first, it pointed at the BSP
+  now called raspi1), then run `utils\mkjunctions.bat`.
+- OS design: `projects/RaspiCE` has `raspi2 ARMV7 Debug/Release/Checked` configurations.
+  Debug has KITL; Release and Checked have no KITL and send the debug log to UART0 (add
+  "On-screen debug output" to show it on the screen as well).
+- Catalog items (`Catalog/raspi2.pbcxml`): "UART0: KITL and serial debug log" (`BSP_UART_KITL`),
+  "GPIO17 mode: use as RTS for UART0" (`BSP_UART_RTS`), "On-screen debug output"
+  (`BSP_USEVIDASDEBUGPORT`).
+- SD card: copy `<release dir>\sdcard` to a FAT32 card. It holds `kernel7.img`, which the Pi 2
+  and Pi 3 firmware loads by default (a Pi 1 loads `kernel.img`, so one card can hold both
+  BSPs' kernels). Serial: GPIO14 TX, GPIO15 RX, 115200 8N1, as on the Pi 1.
+
+## How it boots
+
+1. The firmware loads `kernel7.img` at physical `0x8000` and starts core 0 there, MMU and caches
+   off. Current firmware enters in HYP mode (verified on a Pi 3). Cores 1-3 wait in the firmware's ARM stub at
+   physical 0-0xFF, polling their mailboxes.
+2. `src/oal/startup/startup.s` (per BSP): leaves HYP for SVC (HYP traps off, as Linux
+   `hyp-stub.S`, then `ERET`), turns the MMU and data cache off, invalidates the TLBs, I-cache and
+   branch predictor, cleans and invalidates every data cache level by set/way, and jumps to
+   `KernelStart` with `OEMAddressTable`.
+3. With `STARTUP_UART` (catalog item `BSP_UART_KITL` and `IMGNOKITL=1`, set in
+   `src/oal/startup/sources`), it first programs UART0 for 115200 at a 48 MHz UART clock and
+   prints `raspi2: StartUp in HYP` (or `SVC`): the first sign of life before the kernel. The
+   48 MHz assumption holds (the firmware reports 48 MHz on a Pi 3).
+4. The shared OAL then runs as on the Pi 1: `OEMInitDebugSerial` maps the peripherals
+   (`PERIPHERAL_PA_BASE` `0x3F000000`, 16 MB), `OALUartInit` programs UART0 from the clock the
+   firmware reports, `OEMInit` reads the ARM memory size (capped at 512 MB).
+
+## Differences from raspi1
+
+| | raspi1 (BCM2835) | raspi2 (BCM2836/7) |
+|---|---|---|
+| CPU | ARM1176JZF-S, ARMV6 | Cortex-A7 / A53, ARMV7 |
+| Peripherals | `0x20000000`, 32 MB window | `0x3F000000`, 16 MB; ARM local block `0x40000000` |
+| `RASPI_DMA_BUS_OFFSET` | `0x40000000` (L2-coherent alias) | `0xC0000000` (assumed, Linux dma-ranges) |
+| `RASPI_SMEM_IMPORT_ALIAS` | `0x80000000` | `0xC0000000` (assumed) |
+| Card kernel | `kernel.img` | `kernel7.img` |
+| Cache library | `src/oal/cache` (ours + CE's `oal_cache_arm.lib`) | `src/oal/cache` (ours, ARMv7) |
+| Entry mode | SVC | HYP (left in `startup.s`) |
+
+- Cache library `src/oal/cache` (`oal_cache_raspi2.lib`, our code): `OALCacheGlobalsInit` reads
+  the geometry from CLIDR/CCSIDR; `OEMCacheRangeFlush` cleans or flushes data lines by MVA to the
+  Point of Coherency (L1 and L2 in one operation; the L2 flags are treated like the L1 ones), or
+  the whole cache by set/way when the range is at least the L2 size; an instruction sync writes
+  the data range back first. TLB: unified operations; one page with `TLBIMVAA` (any ASID), so no
+  ASID bookkeeping. Local operations only (one core). CE's `oal_cache_arm.lib` (raspi1) decodes
+  the ARMv6 cache type register and cannot be used; the ARMv7 library in CE's TI OMAP35xx SoC
+  folder is not built by platform common (`soc` is commented out in
+  `platform\common\src\dirs`), which is why we have our own.
+- UART0 on the Pi 3: the firmware gives the PL011 to the Bluetooth chip on GPIO32/33 (ALT3) and
+  the mini UART to GPIO14/15. `OALUartInit` (`uart.c`) muxes GPIO14/15 to ALT0 and turns
+  GPIO32/33 into inputs if they are in ALT3, so only GPIO15 drives RXD0. No `config.txt` overlay
+  needed (to verify).
+
+- Framebuffer: on a 1 GB board the firmware places it near the top of RAM (Pi 3: physical
+  `0x3E7FE000`), outside the 512 MB `OEMAddressTable` view. `InitVideoSystem` (`video.cpp`) takes
+  bus address `& 0x3FFFFFFF` as the physical address and maps a framebuffer above 512 MB with
+  `NKCreateStaticMapping` (uncached). Verified: the boot splash shows.
+- Pi 3 facts seen at boot: `CpuId 0x410fd034` (Cortex-A53 r0p4), `FPSID 0x41034034`, firmware
+  ARM memory 948 MB (CE uses 512 MB), UART clock 48 MHz.
+
+## Traps
+
+- Keep physical `0x0000`-`0x0FFF` reserved (`config.bib` `IRQSTACK 80000000 00001000
+  RESERVED`): the ARM stub that parks cores 1-3 lives there.
+- `startup.s` runs with the MMU off at physical `0x8000` while linked at virtual `0x80008000`:
+  only pc-relative label addresses work (`add r0, pc, #label - (. + 8)`); literal pool constants
+  must be physical register addresses.
+- ARMv7 instructions the VS2008 assembler may not know are `DCD` encodings in `startup.s`
+  (`DSB`, `ISB`, `WFI`, `ERET`, `MSR ELR_hyp`). The CP15 barrier forms are avoided: they depend on
+  `SCTLR.CP15BEN`.
+
+## Open questions
+
+- `[OAL] PowerUp USB status 0 rc -1`: the USB power-on mailbox call fails on the Pi 3.
+- VFP: `VfpOemInit` (CE's `oal_vfp_arm.lib`, auto-detect) reads MVFR0 and sets `OAL_EXTENDED_VFP_REGISTERS`
+  when there are 32 D registers, so the kernel saves all of them; not yet confirmed by a test.
+- `ACTLR.SMP` (A7) / `CPUECTLR.SMPEN` (A53): assumed set by the firmware's ARM stub (the bit can
+  only be written in secure mode). Needed for coherent caches even on one core.
+- Bus offset `0xC0000000` for DMA and VCHIQ on the BCM2836/7: from Linux, not tested.
+- RAM above 512 MB (the boards have 1 GB): not used; needs a different static map.
+- SMP (4 cores), the ARM local interrupt controller, the generic timer: not started.

@@ -13,7 +13,7 @@ This is very easy. An SD card of any size is needed, formatted to a single FAT p
 
 If SD card persistence is enabled, `Windows`, `Program Files` and other folders will also be part of the `sdcard` folder. The SD card becomes the root file system, and the files above will be visible in My Device. To fix this, set the system FAT file attribute to all the system boot files.
 
-The firmware files and `config.txt` live in [platform/raspi1/files/sdboot](../platform/raspi1/files/sdboot); the firmware comes from the official Raspberry Pi firmware repository ([raspberrypi/firmware](https://github.com/raspberrypi/firmware/tree/master/boot)) and is redistributed under its licence (`LICENCE.broadcom`). I was a little surprised that the latest work just fine, I expected I'd have to dig up the old boot files from 2013.
+The firmware files and `config.txt` live in [platform/raspi/files/sdboot](../platform/raspi/files/sdboot); the firmware comes from the official Raspberry Pi firmware repository ([raspberrypi/firmware](https://github.com/raspberrypi/firmware/tree/master/boot)) and is redistributed under its licence (`LICENCE.broadcom`). I was a little surprised that the latest work just fine, I expected I'd have to dig up the old boot files from 2013.
 
 The `config.txt` file is quite short:
 

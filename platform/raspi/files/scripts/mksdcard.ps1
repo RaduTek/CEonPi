@@ -1,15 +1,17 @@
 #
 # mksdcard.ps1 - builds the SD card folder in the flat release directory.
 #
-# Called by PostMakeimg.bat after romimage. Runs from %_TARGETPLATROOT%\files
-# (not from a release-dir copy), so an edit takes effect without Copy Files to
+# Called by PostMakeimg.bat after romimage. Runs from %_TARGETPLATROOT%\files\scripts
+# (shared by the BSPs; not from a release-dir copy), so an edit takes effect without Copy Files to
 # Release Directory. Creates %_FLATRELEASEDIR%\sdcard from scratch, a complete
 # set of files for a blank FAT32 SD card:
-#   - every file in sdboot (raspi1\files\sdboot, copied to the release dir by
+#   - every file in sdboot (platform\raspi\files\sdboot, reached through the
+#     BSP's files\sdboot junction and copied to the release dir by
 #     Copy Files to Release Directory): the Raspberry Pi firmware
 #     (bootcode.bin, start.elf, fixup.dat, the cut-down start_cd.elf /
 #     fixup_cd.dat), LICENCE.broadcom and our config.txt.
-#   - sdcard\kernel.img : nk.nb0 cut at the real image end (see below).
+#   - sdcard\kernel.img (ARMV6) or sdcard\kernel7.img (ARMV7): nk.nb0 cut at
+#     the real image end (see below).
 #     nk.nb0 itself stays in place.
 #   - with BSP_SDROOT=1 : the folders and files that initobj.dat lists for
 #     the root file system (desktop shortcuts, \Windows\Desktop,
@@ -116,7 +118,7 @@ function Write-KernelImg([string] $nb0, [string] $kimg, [bool] $noTrim) {
     finally {
         $fs.Close()
     }
-    Write-Log ("kernel.img written from nk.nb0 ({0} of {1} bytes, first word 0x{2:X8})" -f $len, $data.Length, (Get-LE32 $data 0))
+    Write-Log ("{3} written from nk.nb0 ({0} of {1} bytes, first word 0x{2:X8})" -f $len, $data.Length, (Get-LE32 $data 0), [System.IO.Path]::GetFileName($kimg))
 }
 
 function Invoke-MkSdCard {
@@ -174,10 +176,14 @@ function Invoke-MkSdCard {
     }
     Write-Log ([string]$nBoot + " boot files copied from sdboot")
 
-    # kernel.img
+    # kernel.img (ARMV6, Pi 1 / Zero) or kernel7.img (ARMV7, Pi 2 / 3): the
+    # names the firmware loads by default on those boards, so one card can
+    # hold both.
+    $kernelName = "kernel.img"
+    if ($env:_TGTCPU -eq "ARMV7") { $kernelName = "kernel7.img" }
     $nb0 = [System.IO.Path]::Combine($frd, "nk.nb0")
     if (-not [System.IO.File]::Exists($nb0)) { Stop-Script ("nk.nb0 not found in " + $frd) }
-    Write-KernelImg $nb0 ([System.IO.Path]::Combine($sd, "kernel.img")) ($env:BSP_NOTRIM -eq "1")
+    Write-KernelImg $nb0 ([System.IO.Path]::Combine($sd, $kernelName)) ($env:BSP_NOTRIM -eq "1")
 
     # initobj.dat items, only when the SD card is the root file system.
     if ($env:BSP_SDROOT -eq "1") {

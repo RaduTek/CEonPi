@@ -1,0 +1,21 @@
+;
+; CEonPi raspi2 BSP (Raspberry Pi 2 and 3): modules and files of the image.
+;
+; Conditionals work as in platform\raspi1\files\platform.bib: "; @CESYSGEN IF"
+; lines are filtered by cefilter from the OS components, "IF BSP_xxx" lines
+; by makeimg from the environment (catalog items set BSP_ variables).
+;
+; Bring-up: no BSP drivers yet. The drivers shared in platform\raspi are added
+; here, with their catalog items, as they are brought up on the Pi 2 / 3.
+;
+
+MODULES
+
+FILES
+; Boot console font and splash bitmaps, read by the OAL (src\Common\
+; VidConDebugOut); uncompressed (U) so the OAL can use them in place.
+    font.bmp    $(_FLATRELEASEDIR)\BootConsoleFont.8.bmp		  NK	U
+    splash.bmp  $(_FLATRELEASEDIR)\splash_logo.24.bmp		  NK	U
+    splashsm.bmp $(_FLATRELEASEDIR)\windowsce_rect.bmp		  NK	U
+    ldbar.bmp   $(_FLATRELEASEDIR)\loading_bar.bmp		  NK	U
+    ldfill.bmp  $(_FLATRELEASEDIR)\loading_bar_fill.bmp		  NK	U

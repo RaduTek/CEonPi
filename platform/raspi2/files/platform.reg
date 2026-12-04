@@ -1,0 +1,34 @@
+;
+; CEonPi raspi2 BSP (Raspberry Pi 2 and 3): platform registry entries.
+;
+; Conditionals work as in platform.bib. Bring-up: no BSP drivers yet; the
+; driver keys from platform\raspi1\files\platform.reg are added with their
+; drivers, with the Pi 2 / 3 values (bus offset 0xC0000000, peripheral
+; addresses at 0x3F000000).
+;
+
+;------------ Display -------------------------------------------------------
+; @CESYSGEN IF CE_MODULES_DISPLAY
+IF BSP_NODISPLAY !
+
+[HKEY_LOCAL_MACHINE\System\GDI\Rotation]
+    "Angle"=dword:0
+
+; Let GWES save/restore video memory during suspend/resume
+[HKEY_LOCAL_MACHINE\SYSTEM\GWE]
+    "PORepaint"=dword:1
+
+ENDIF BSP_NODISPLAY !
+; @CESYSGEN ENDIF CE_MODULES_DISPLAY
+
+;------------ Shell and power -----------------------------------------------
+; Disable shell rect animation
+[HKEY_LOCAL_MACHINE\SYSTEM\GWE]
+    "Animate"=dword:0
+
+; Never suspend on idle: Suspend halts the board (shutdown) on this BSP
+; (OEMPowerOff, src\oal\oallib\power.c), so the power manager must not enter
+; it by itself. 0 = never.
+[HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\Power\Timeouts]
+    "ACSuspendTimeout"=dword:0
+    "BattSuspendTimeout"=dword:0

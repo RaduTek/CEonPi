@@ -53,6 +53,23 @@ static void OALUartSetPinFunction(DWORD dwPin, DWORD dwFunc)
 }
 
 //------------------------------------------------------------------------------
+// OALUartReleasePin - Makes a pin an input if it is set to dwFunc, so only
+// GPIO14/15 are routed to UART0. On the Pi 3 the firmware gives UART0 to the
+// Bluetooth chip on GPIO32/33 (ALT3); a second RXD0 pin would fight GPIO15.
+// On boards where the pin has another function it is left alone.
+//
+static void OALUartReleasePin(DWORD dwPin, DWORD dwFunc)
+{
+	volatile DWORD *pSel;
+	DWORD dwShift;
+
+	pSel = (volatile DWORD *)(g_p2835Regs + GPIO_BASEOFF + (dwPin / 10) * 4);
+	dwShift = (dwPin % 10) * 3;
+	if (((*pSel >> dwShift) & GPFSEL_MASK) == dwFunc)
+		OALUartSetPinFunction(dwPin, 0);
+}
+
+//------------------------------------------------------------------------------
 // OALUartComputeDivisors - PL011 baud divisor: clock / (16 * baud) as a 16.6
 // fixed point value, rounded. 48 MHz -> 26 + 3/64, 3 MHz -> 1 + 40/64 at
 // 115200.
@@ -109,6 +126,8 @@ void OALUartInit(DWORD *pdwClock, DWORD *pdwIbrd, DWORD *pdwFbrd)
 	pUart[UART0_OFF_IMSC / 4] = 0;
 	pUart[UART0_OFF_ICR / 4] = UART_ICR_ALL;
 
+	OALUartReleasePin(32, GPFSEL_ALT3);
+	OALUartReleasePin(33, GPFSEL_ALT3);
 	OALUartSetPinFunction(14, GPFSEL_ALT0);
 	OALUartSetPinFunction(15, GPFSEL_ALT0);
 #ifdef BSP_UART_RTS

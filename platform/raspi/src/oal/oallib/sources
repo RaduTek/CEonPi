@@ -79,9 +79,8 @@ SOURCES= \
     cir.c \
     uart.c \
 
-
-ARM_SOURCES =    \
-    startup.s
+# The CPU startup code (StartUp, RaspiCpuWaitForInterrupt) is per BSP:
+# src\oal\startup in each BSP builds oal_startup.lib.
 
 
 FILE_VIEW_ROOT_FOLDER= \

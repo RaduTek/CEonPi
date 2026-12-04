@@ -51,8 +51,10 @@ controller so keyboards, mice and USB Ethernet work.
 
 ## Repository layout
 - `platform/raspi1`: the BCM2835 BSP (Pi 1, Zero; ARMV6), `_TGTPLAT` `raspi1`.
-  `platform/raspi2`: the BCM2836/2837 BSP (Pi 2, 3; ARMV7), being created.
-  `platform/raspi`: code shared by both (see "Shared code"). `projects/RaspiCE`: sample OS design (Pi 1).
+  `platform/raspi2`: the BCM2836/2837 BSP (Pi 2, 3; ARMV7), in bring-up (see "Pi 2/3 BSP" below).
+  `platform/raspi`: code shared by both (see "Shared code"). `projects/RaspiCE`: the OS design, with
+  configurations for both BSPs (`raspi1 ARMV6 ...`, `raspi2 ARMV7 ...`); OS components are shared,
+  each configuration selects its own BSP catalog items.
   The BSP was called `raspi2` (ARMV6) until 2026-12-03; an OS design still naming `raspi2`
   would pick up the ARMV7 BSP. Paths below are relative to `platform/raspi1/`.
 - **Shared code:** a folder in `platform/raspi` reaches a BSP through a directory junction at the
@@ -64,22 +66,28 @@ controller so keyboards, mice and USB Ethernet work.
   `obj\ARMV7`. Traps: build only through the BSP path, never in `platform\raspi` itself; a
   `SOURCES` entry deeper than `..\` fails with U1073 (`makefile.def` has inference rules only
   for `.`, `..\` and the CPU folder), which is why junctions are used.
+  Shared today: `src\sharedinc`, `src\oal\oallib` (all OAL C code), `src\kitl`, `src\MyKitlCore`,
+  `src\Common\*`, drivers, apps, `src\dshow`, `files\sdboot` (firmware, `config.txt`) and
+  `files\scripts` (`mksdcard.ps1`, `sdoffload.ps1`). Per BSP: `src\INC`, `src\oal\startup`
+  (`startup.s` -> `oal_startup.lib`), `src\oal\oalexe` (link list, cache library), `files\*.bib`,
+  `.reg`, `.dat`, the post-build `.bat` files, catalog, `*.bat`, the `dirs` files.
   Moving a folder to `platform/raspi`: `git mv` it before the junction exists; files still in the
   index at the junction path are read back through it by `git add -A` (`.gitignore` does not
   stop tracked files).
 - `raspi1.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
   without a bootloader) and `BSP_NOTOUCH=1`.
 - `files/`: `config.bib` (memory map), `platform.bib`, `platform.reg`, `PostMakeimg.bat`
-  (runs `mksdcard.ps1`: builds `<release dir>\sdcard`, a complete card: everything in
-  `files/sdboot` (Pi firmware, `LICENCE.broadcom`, our `config.txt`), `kernel.img` (`nk.nb0`
-  trimmed) and the `initobj.dat` folders/shortcuts when `BSP_SDROOT=1`; copy its contents to a
+  (runs `files\scripts\mksdcard.ps1`: builds `<release dir>\sdcard`, a complete card: everything in
+  `files/sdboot` (Pi firmware, `LICENCE.broadcom`, our `config.txt`), `kernel.img` (ARMV6) or
+  `kernel7.img` (ARMV7; the names the firmware loads by default, so one card can hold both) from
+  `nk.nb0` trimmed and the `initobj.dat` folders/shortcuts when `BSP_SDROOT=1`; copy its contents to a
   blank FAT32 card). The firmware must stay in the `sdboot` subfolder: makeimg merges every
   top-level `*.dat` in the release dir, and `fixup.dat` is binary (`.gitattributes` marks
   `files/sdboot` firmware as binary; the `*.dat` CRLF rule would corrupt it).
-  `PostFmergeBib.bat` (runs `sdoffload.ps1`): with `BSP_SDOFFLOAD=1` drops the modules listed as
+  `PostFmergeBib.bat` (runs `files\scripts\sdoffload.ps1`): with `BSP_SDOFFLOAD=1` drops the modules listed as
   `; SDOFFLOAD` in `platform.bib` from `ce.bib` before romimage; `mksdcard.ps1` puts them in
   `sdcard\Windows`. Helper scripts are Windows PowerShell 2.0 (the VM's version), run from
-  `%_TARGETPLATROOT%\files` (not release-dir copies) with `-ExecutionPolicy Bypass`; write text
+  `%_TARGETPLATROOT%\files\scripts` (not release-dir copies) with `-ExecutionPolicy Bypass`; write text
   files with `[IO.File]::WriteAllLines(..., [Text.Encoding]::Default)`, never `Out-File`/`>`
   (UTF-16 in PS 2.0). With the Microsoft "ROM-only File System" item (no `fsysram`) and
   `BSP_SDROOT=1`, the card is also the bootable volume: registry hives persist in the card's
@@ -112,9 +120,9 @@ controller so keyboards, mice and USB Ethernet work.
   and structures; `image_cfg.h` includes it), the driver/app API headers, `dwcRegs.h` (unused,
   unverified). Shared code never hard-codes a peripheral address or bus offset: it uses these
   constants, so the same source builds for each BSP.
-- `src/oal/oallib/`: `startup.s` (GPIO and UART setup), `init.c` (OEMInit, powers USB on through
-  the mailbox), interrupt and debug code. The OAL already maps a USB host SYSINTR to VideoCore
-  IRQ 9.
+- `src/oal/oallib/` (shared): `init.c` (OEMInit, powers USB on through the mailbox), interrupt,
+  timer, debug, UART and IOCTL code. `src/oal/startup/startup.s` (per BSP): `StartUp` and
+  `RaspiCpuWaitForInterrupt`. The OAL already maps a USB host SYSINTR to VideoCore IRQ 9.
 - `src/kitl/` and `src/MyKitlCore/`: KITL over the PL011 UART (`kitlSerDrv.c`).
 - `src/drivers/raspiBasic_ddi/`: original display driver (framebuffer through the mailbox), kept as a
   fallback. `src/drivers/vc4disp/`: its successor (see "Display driver" below).
@@ -123,7 +131,7 @@ controller so keyboards, mice and USB Ethernet work.
 ## Boot and hardware facts learned so far
 - SD card root (FAT32): `bootcode.bin`, `start.elf`, `fixup.dat`, `kernel.img`, `config.txt`
   (all generated into `<release dir>\sdcard` by the build; `config.txt` source is
-  `files/sdboot/config.txt`).
+  `platform/raspi/files/sdboot/config.txt`).
 - `config.txt` needs `hdmi_force_hotplug=1` (display). No `init_uart_clock`: `OALUartInit`
   (`src\oal\oallib\uart.c`, called from `OEMInitDebugSerial`) asks the firmware for the UART clock
   (property tag `0x00030002`, clock id 2, via `GetBootClockRate` in `video.cpp`; fallback 48 MHz)
@@ -168,6 +176,17 @@ controller so keyboards, mice and USB Ethernet work.
   by `ddi.c` `SetMode`); in on-screen log mode (KITL / `BSP_USEVIDASDEBUGPORT=1`) only `splashsm.bmp`
   top-left, with the full-width console scrolling below it. The BMPs are uncompressed (`U`) FILES
   entries in `platform.bib`.
+
+## Pi 2/3 BSP (`raspi2`) - bring-up, nothing verified on hardware yet
+- **Read `docs/raspi2.md`.** BCM2836/2837, ARMV7 (Cortex-A7 / A53 in AArch32), test boards two
+  Pi 3 Model B. Same memory map as raspi1 (512 MB RAM window, peripherals by
+  `NKCreateStaticMapping`), peripherals at `0x3F000000`, card file `kernel7.img`.
+- `startup.s` leaves HYP mode (current firmware enters there), cleans the caches by set/way and,
+  in serial-log images without KITL, prints `raspi2: StartUp in HYP` before the kernel runs.
+- Cache library: our own ARMv7 `src\oal\cache` (CE's `oal_cache_arm.lib` decodes the ARMv6 cache
+  type register; platform common never builds the TI OMAP ARMv7 one, `soc` is commented out).
+- Trap (from documentation): cores 1-3 wait in the firmware's ARM stub at physical 0-0xFF, so
+  `config.bib` must keep reserving `0x80000000`-`0x80001000` (`IRQSTACK ... RESERVED`).
 
 ## USB host driver (`dwchci`) - working
 - **Read `docs/usb.md` first** (architecture, verified facts, development log, remaining work).

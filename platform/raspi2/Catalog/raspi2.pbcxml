@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<CatalogFile xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" RequiredVersion="7.00" xmlns="urn:Microsoft.PlatformBuilder/Catalog">
+  <FileInformation Id="FileInformation:CEonPi:raspi2">
+    <Title>raspi2</Title>
+    <Description>raspi2 BSP Catalog Items (Raspberry Pi 2 and 3)</Description>
+    <Vendor>CEonPi</Vendor>
+    <OSVersion>7.00</OSVersion>
+    <FileVersion>0.1</FileVersion>
+  </FileInformation>
+  <Bsp Id="Bsp:CEonPi:raspi2:ARMV7">
+    <Title>raspi2: ARMV7</Title>
+    <Description>Raspberry Pi 2 and 3 BSP (BCM2836 / BCM2837, Cortex-A7 / Cortex-A53 in 32-bit mode). Bring-up: OAL, serial KITL and debug log, boot console. Shares its drivers and applications with the raspi1 BSP (platform\raspi).</Description>
+    <PlatformDirectory>raspi2</PlatformDirectory>
+    <CpuId>Cpu:ARMV7</CpuId>
+    <BspItemId>Item:CEonPi:UartKitl:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:UartRts:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:VidDebug:raspi2</BspItemId>
+  </Bsp>
+  <Item Id="Item:CEonPi:UartKitl:raspi2">
+    <Title>UART0: KITL and serial debug log</Title>
+    <Description>UART0 (PL011; GPIO14 TX, GPIO15 RX, GPIO17 RTS; 115200 8N1) is the KITL transport in images with KITL and carries the kernel debug output in images without it. On the Pi 3 the OAL takes the PL011 back from the Bluetooth chip. Without this item UART0 and its pins are left alone and there is no serial KITL. Built into the OAL and KITL, so rebuild the BSP (not just make the image) after changing it. Sets BSP_UART_KITL=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_UART_KITL</Variable>
+    <Location>Device Drivers\Serial</Location>
+    <SourceCode>
+      <Title>UART0 SETUP SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:UartRts:raspi2">
+    <Title>GPIO17 mode: use as RTS for UART0</Title>
+    <Description>Makes GPIO17 the RTS line of UART0 (hardware flow control: the Pi drops RTS when its receive FIFO fills). Recommended for serial KITL; turn on hardware flow control in Platform Builder's serial KITL settings. Without this item GPIO17 is left as the firmware set it. Built into the OAL, so rebuild the BSP (not just make the image) after changing it. Sets BSP_UART_RTS=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_UART_RTS</Variable>
+    <Location>Device Drivers\GPIO</Location>
+    <SourceCode>
+      <Title>UART0 SETUP SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:VidDebug:raspi2">
+    <Title>On-screen debug output</Title>
+    <Description>Shows the kernel debug output on the display as a scrolling console under a small boot logo until the desktop starts. Already on in images with KITL; this item turns it on in images without KITL (IMGNOKITL=1, e.g. Release). Built into the OAL, so rebuild the BSP (not just make the image) after changing it. Sets BSP_USEVIDASDEBUGPORT=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_USEVIDASDEBUGPORT</Variable>
+    <Location>Debugging</Location>
+    <SourceCode>
+      <Title>OAL DEBUG OUTPUT SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
+    </SourceCode>
+  </Item>
+</CatalogFile>

@@ -1,0 +1,6 @@
+# This directory contains no source code
+# This file is only here to expose files in this directory to the IDE
+SKIPBUILD=1
+TARGETNAME=
+TARGETTYPE=
+SOURCES=
