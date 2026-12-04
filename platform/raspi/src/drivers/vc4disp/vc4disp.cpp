@@ -52,6 +52,7 @@
 #include <pkfuncs.h>
 #include <ddhal.h>
 #include <genblt.h>
+#include <image_cfg.h>
 #include "vc4disp.h"
 
 //------------------------------------------------------------------------------
@@ -144,7 +145,8 @@ BOOL DisplayInit(LPCTSTR pszInstance, DWORD monitors)
     // Burst 8 lost the HDMI signal (bus offset 0x40000000) or hung the
     // system (0xC0000000) on a Pi 1 B; single transfers (0) work
     settings.dwDmaBurst = ReadRegDword(hKey, VC4DISP_REG_DMABURST, 0) & 0xF;
-    settings.dwDmaBusOffset = ReadRegDword(hKey, VC4DISP_REG_DMABUSOFFSET, 0x40000000);
+    settings.dwDmaBusOffset = ReadRegDword(hKey, VC4DISP_REG_DMABUSOFFSET,
+                                             RASPI_DMA_BUS_OFFSET);
     settings.dwVideoMemoryMB = ReadRegDword(hKey, VC4DISP_REG_VIDEOMEMORYMB, 32);
     if (settings.dwVideoMemoryMB > 256) settings.dwVideoMemoryMB = 256;
     // Off by default until tested on hardware (gdibench AlphaC/AlphaP)

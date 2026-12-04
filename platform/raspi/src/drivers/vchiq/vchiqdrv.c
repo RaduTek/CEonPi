@@ -12,12 +12,13 @@
 // the gencmd and shared memory services (vcgencmd.c, vcsm.c) and, with
 // Probe=1, asks the firmware a few questions (version, memory split, codecs)
 // and imports/frees a test block. Milestone H3: the user-mode interface,
-// IOCTLs on VCQ1: (src\INC\vchiqapi.h, vchiquser.c), usable once the
+// IOCTLs on VCQ1: (src\sharedinc\vchiqapi.h, vchiquser.c), usable once the
 // services are up (VCQ_Open waits up to 10 s for that).
 //
 // Registry (Drivers\BuiltIn\VCHIQ):
 //   SysIntr            SYSINTR_VCHIQ (21): ARM doorbell 0, wired in the OAL
-//   BusOffset          0x40000000: ARM physical -> VideoCore bus address
+//   BusOffset          ARM physical -> VideoCore bus address (default
+//                      RASPI_DMA_BUS_OFFSET, Pi 1 0x40000000)
 //   Priority256        doorbell IST priority (default 105)
 //   ThreadPriority256  VCHIQ core threads (default 106)
 //   LogLevel           core log level: 3 error, 4 warning (default), 6 info,

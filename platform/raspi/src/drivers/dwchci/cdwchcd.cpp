@@ -16,9 +16,10 @@
 #include "cpipe.h"
 #include "dwctt.h"
 #include "dwclog.h"
+#include <image_cfg.h>
 
 #define DWC_REG_DMA_BUS_OFFSET  TEXT("DmaBusOffset")
-#define DWC_DEFAULT_BUS_OFFSET  0x40000000
+#define DWC_DEFAULT_BUS_OFFSET  RASPI_DMA_BUS_OFFSET
 #define DWC_PIPE_CACHE_SIZE     8
 #define DWC_PORT_RESET_MS       60      // root port reset, at least 50 ms
 #define DWC_ENABLE_TIMEOUT_MS   500     // wait for the port to enable after reset

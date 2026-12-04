@@ -318,7 +318,7 @@ Anamorphic video (DVD 4:3/16:9, H.264 with a SAR or MP4 `pasp`) is shown at its 
 windowed and fullscreen, from the first frame.
 
 - **The VideoCore decoder reports `par 1/1` for everything**, so the aspect comes from headers
-  (`vidinfo.cpp`, moved from vdectest into `vcmmal.lib`, header `src\INC\vidinfo.h`). vcvdec decides
+  (`vidinfo.cpp`, moved from vdectest into `vcmmal.lib`, header `src\sharedinc\vidinfo.h`). vcvdec decides
   it **at input connection**, in this order (later wins):
   1. the container's `VIDEOINFOHEADER2` picture aspect (DVD from the MPEG-2 demux: 4:3/16:9; CE's
      MP4 demux writes a bogus 1:1, ignored);

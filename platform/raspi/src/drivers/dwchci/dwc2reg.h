@@ -15,8 +15,10 @@
 #ifndef __DWC2REG_H__
 #define __DWC2REG_H__
 
+#include <image_cfg.h>      // PERIPHERAL_PA_BASE (per BSP)
+
 // Physical base and size of the register block
-#define DWC_PA_BASE             0x20980000
+#define DWC_PA_BASE             (PERIPHERAL_PA_BASE + 0x00980000)
 #define DWC_MAP_SIZE            0x1000
 
 #define DWC_BIT(n)              (1UL << (n))

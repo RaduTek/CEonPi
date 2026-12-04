@@ -1,7 +1,7 @@
 //
 // auds.cpp - client of the VideoCore audio service 'AUDS' (see auds.h)
 //
-// Protocol: src\INC\vcaudiodefs.h. Messages go through vchiq.dll's user
+// Protocol: src\sharedinc\vcaudiodefs.h. Messages go through vchiq.dll's user
 // interface (VCQ1:, IOCTL_VCHIQ_MSG_SEND / MSG_RECV), which also works from
 // a driver. A receive thread takes the firmware's messages: RESULT wakes the
 // one waiting request, COMPLETE credits the byte count (AudsQueued). The

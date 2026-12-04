@@ -51,7 +51,7 @@
 #define REG_TEST_TONE       L"TestTone"
 #define REG_PRIORITY        L"Priority256"   // also read by the MDD for its IST
 
-#define DEFAULT_BUS_OFFSET  0x40000000      // L2-coherent alias, as dwchci
+#define DEFAULT_BUS_OFFSET  RASPI_DMA_BUS_OFFSET    // image_cfg.h, as dwchci
 #define DEFAULT_PRIORITY    110             // above Ethernet (130), below USB
 
 // Requantisation from 16-bit samples to the PWM range (registry "Dither"):

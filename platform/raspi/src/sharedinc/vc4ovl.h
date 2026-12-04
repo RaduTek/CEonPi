@@ -62,7 +62,7 @@
 //
 // External buffers (2026-11-29): the video overlay can show memory the
 // driver did not allocate, e.g. the frame buffers a hardware video decoder
-// writes (vchiq.dll MEM_ALLOC, src\INC\vchiqapi.h). CREATE with
+// writes (vchiq.dll MEM_ALLOC, src\sharedinc\vchiqapi.h). CREATE with
 // VC4OVL_FLAG_EXTERNAL allocates nothing: dwFourCC (YV12 or I420 only say
 // planar 4:2:0 here), dwWidth/dwHeight = the image as laid out in memory
 // (e.g. 1920x1088 for a 1080p decoder frame; crop with SHOW's rcSrc) and

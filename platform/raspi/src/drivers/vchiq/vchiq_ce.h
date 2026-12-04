@@ -6,6 +6,7 @@
 #define VCHIQ_CE_H
 
 #include <windows.h>
+#include <image_cfg.h>          // RASPI_DMA_BUS_OFFSET (per BSP)
 
 #ifdef __cplusplus
 extern "C" {
@@ -20,10 +21,11 @@ extern "C" {
 #define VCHIQ_BELL2                 0x08
 #define VCHIQ_BELL0_RUNG            0x00000004
 
-// VideoCore bus address of ARM RAM for VCHIQ (FreeBSD bcm2835_vcbus.h
-// BCM2835_VCBUS_SDRAM_CACHED; Linux mainline Pi 1 dma-ranges); the same
+// VideoCore bus address of ARM RAM for VCHIQ: the BSP's DMA offset from
+// image_cfg.h (Pi 1: 0x40000000, FreeBSD bcm2835_vcbus.h
+// BCM2835_VCBUS_SDRAM_CACHED; Linux mainline Pi 1 dma-ranges), the same
 // offset our USB DMA uses.
-#define VCHIQ_DEFAULT_BUS_OFFSET    0x40000000
+#define VCHIQ_DEFAULT_BUS_OFFSET    RASPI_DMA_BUS_OFFSET
 
 // Firmware property tag: hand the slot memory to the VideoCore (Linux
 // RPI_FIRMWARE_VCHIQ_INIT). Value: bus address in, 0 out on success.

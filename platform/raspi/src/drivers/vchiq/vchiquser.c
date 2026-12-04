@@ -1,5 +1,5 @@
 //
-// vchiquser.c - user-mode interface of vchiq.dll (src\INC\vchiqapi.h), CEonPi
+// vchiquser.c - user-mode interface of vchiq.dll (src\sharedinc\vchiqapi.h), CEonPi
 //
 // Each CreateFile("VCQ1:") gets a VCQ_OPEN: up to VCQ_MAX_SERVICES services
 // and a list of memory blocks.

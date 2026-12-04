@@ -6,7 +6,7 @@
 // repeat flags, and the space before it. Frames that were not decoded also
 // show their mark (+) / space (-) durations in microseconds; "irtest /raw"
 // shows them for every frame. Read with IOCTL_CIR_GET_FRAME
-// (src\INC\cirapi.h) on a worker thread; the window is a read-only edit
+// (src\sharedinc\cirapi.h) on a worker thread; the window is a read-only edit
 // control that keeps the most recent frames.
 //
 // Optional image component: BSP_IRTEST=1 (catalog item "IR receiver test

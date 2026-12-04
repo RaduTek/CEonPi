@@ -42,9 +42,10 @@
 #include <ddrawi.h>
 #include <ddgpe.h>
 #include <ddhfuncs.h>
+#include <image_cfg.h>
 #include "vc4disp.h"
 
-#define PROF_SYSTIMER_PA        0x20003000
+#define PROF_SYSTIMER_PA        (PERIPHERAL_PA_BASE + 0x00003000)
 #define PROF_SYSTIMER_CLO       1           // DWORD index of CLO
 #define PROF_REPORT_LINES       10
 

@@ -60,7 +60,7 @@
 #include "vc4disp.h"
 
 // DMA controller (BCM2835 ARM Peripherals, chapter 4)
-#define DMA_PA_BASE             0x20007000
+#define DMA_PA_BASE             (PERIPHERAL_PA_BASE + 0x00007000)
 #define DMA_PA_SIZE             0x1000
 #define DMA_CHAN_STRIDE_DWORDS  (0x100 / sizeof(DWORD))
 #define DMA_ENABLE_DWORD        (0xFF0 / sizeof(DWORD))

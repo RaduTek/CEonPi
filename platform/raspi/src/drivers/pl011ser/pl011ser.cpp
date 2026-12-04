@@ -38,7 +38,7 @@
 #include <BCM2835.h>
 #include "pl011ser.h"
 
-#define PL011_PA                0x20201000      // UART0 (PERIPHERAL_PA_BASE + UART0_BASEOFF)
+#define PL011_PA                (PERIPHERAL_PA_BASE + UART0_BASEOFF)   // UART0
 #define PL011_SIZE              0x00000090
 #define PL011_DEFAULT_CLOCK     48000000        // firmware default
 #define PL011_CLOCK_ID_UART     2

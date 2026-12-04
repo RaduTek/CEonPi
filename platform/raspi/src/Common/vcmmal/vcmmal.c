@@ -1,7 +1,7 @@
 //
 // vcmmal.c - small user-mode MMAL client over vchiq.dll (CEonPi)
 //
-// See src\INC\vcmmal.h. Our own code; the message layouts and the request
+// See src\sharedinc\vcmmal.h. Our own code; the message layouts and the request
 // sequence follow Raspberry Pi userland interface/mmal/vc (mmal_vc_api.c,
 // mmal_vc_client.c, BSD): every request carries a context word that the
 // firmware returns in its reply, so replies are matched to waiting requests

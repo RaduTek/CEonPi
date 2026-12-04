@@ -140,7 +140,7 @@ video decode (VCHIQ/MMAL) that feeds the overlay: `docs/hwdecode.md`.
   **0x00000000** (no response bit) even when it works, so `MailboxTags`' per-tag response check must
   not be applied to Set plane; the value words come back unchanged.
   **V1 overlay engine verified (2026-11-25, Pi 1 Model B)** with `ovltest.exe` (`src\apps\ovltest`,
-  `BSP_OVLTEST`): private escape `VC4OVL_ESCAPE` (`src\INC\vc4ovl.h`: CREATE/DESTROY/SHOW/FLIP/QUERY,
+  `BSP_OVLTEST`): private escape `VC4OVL_ESCAPE` (`src\sharedinc\vc4ovl.h`: CREATE/DESTROY/SHOW/FLIP/QUERY,
   1-3 buffers mapped into the caller, sequence numbers, `VC4OVL_FLAG_WAIT`), engine in
   `vc4overlay.cpp`, and the cursor thread generalized into a **mailbox thread** (`vc4mbox.cpp`) that
   sends the newest cursor state and the newest plane state in one asynchronous message (the OAL tracks

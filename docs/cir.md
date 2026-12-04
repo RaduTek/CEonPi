@@ -29,7 +29,7 @@ map) verified. NEC remotes have no key map.
 - `irtest.exe` shows every frame: protocol, scancode, address, command, toggle / repeat, and the
   durations of undecoded frames (`+` marks, `-` spaces, in us). `irtest /raw` shows the durations
   of every frame.
-- Applications: `CIR1:` with `IOCTL_CIR_GET_FRAME` (`src\INC\cirapi.h`, which also documents
+- Applications: `CIR1:` with `IOCTL_CIR_GET_FRAME` (`src\sharedinc\cirapi.h`, which also documents
   the decoded fields).
 
 ## Protocols

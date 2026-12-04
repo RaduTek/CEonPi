@@ -1,6 +1,6 @@
 //
 // auds.h - client of the VideoCore audio service 'AUDS' over vchiq.dll's
-// VCQ1: interface (src\INC\vchiqapi.h), CEonPi
+// VCQ1: interface (src\sharedinc\vchiqapi.h), CEonPi
 //
 // One connection for the driver's life: opened on first use (AudsConnect),
 // reopened if the firmware closes it. Per stream: AudsConfig, AudsStart,

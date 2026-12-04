@@ -51,10 +51,10 @@
 
 typedef struct _PWMHW {
     // Mapped registers
-    volatile DWORD *pPwm;                   // 0x2020C000
-    volatile DWORD *pCm;                    // 0x20101000
-    volatile DWORD *pGpio;                  // 0x20200000
-    volatile DWORD *pDmaBlock;              // DMA controller block (0x20007000)
+    volatile DWORD *pPwm;                   // PWM_PA_BASE
+    volatile DWORD *pCm;                    // CM_PA_BASE
+    volatile DWORD *pGpio;                  // GPIO_PA_BASE
+    volatile DWORD *pDmaBlock;              // DMA_CONTROLLER_PA_BASE
     volatile DWORD *pDma;                   // this channel's register block
     volatile DWORD *pDmaEnable;             // global DMA enable register
 

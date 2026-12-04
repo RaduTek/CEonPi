@@ -6,7 +6,7 @@
 // keeps the edges in a ring (src\oal\oallib\cir.c, IOCTL_HAL_MY_CIR); this
 // driver's IST reads them and builds frames: the mark/space durations between
 // two spaces longer than FrameGapMs. Frames are logged (LogFrames) and queued
-// for applications (IOCTL_CIR_GET_FRAME, src\INC\cirapi.h; test app
+// for applications (IOCTL_CIR_GET_FRAME, src\sharedinc\cirapi.h; test app
 // src\apps\irtest). Each frame is decoded first (cirdecode.c: RC6 mode 0 /
 // mode 6A incl. MCE remotes, NEC); buttons of Windows Media Center remotes
 // become key presses (cirkeys.c, built-in key map).

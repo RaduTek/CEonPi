@@ -117,7 +117,7 @@ on this controller at all. `DisableDMA=1` keeps the stack on the working PIO pat
 ### Future: external DMA engine
 
 Real DMA would mean driving the **external BCM2835 DMA controller** (the DREQ-paced engine behind
-`src/INC/DMA.h`) and feeding the SD data path directly, bypassing the MDD's transfer machinery -
+`src/sharedinc/DMA.h`) and feeding the SD data path directly, bypassing the MDD's transfer machinery -
 the CE equivalent of FreeBSD's `SDHCI_PLATFORM_TRANSFER` hooks, which the CE MDD does not expose.
 That is a milestone in its own right. The `IOCTL_HAL_GET_CACHE_INFO` groundwork is already in place.
 
@@ -209,7 +209,7 @@ for documentation only. Check each licence before copying code into this BSP.
     BCM2835 DMA engine** (DREQ-paced, `BCM_DMA_DREQ_EMMC`), with PIO for sub-block transfers. The CE
     standard MDD only knows built-in SDMA/ADMA2, so it cannot drive DMA on this controller at all.
   - **Future DMA path (not done):** integrate the external BCM2835 DMA engine (the DREQ-paced
-    controller behind `src/INC/DMA.h`) and feed the SD data path directly, bypassing the MDD's
+    controller behind `src/sharedinc/DMA.h`) and feed the SD data path directly, bypassing the MDD's
     transfer machinery - the CE equivalent of FreeBSD's `SDHCI_PLATFORM_TRANSFER` hooks (which the
     MDD does not expose). This is a milestone in its own right.
   - **Kept from the M2 work:** the OAL now answers `IOCTL_HAL_GET_CACHE_INFO`

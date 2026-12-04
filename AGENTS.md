@@ -104,8 +104,14 @@ controller so keyboards, mice and USB Ethernet work.
   Core OS dependencies live in `cebasecesysgen.bat` (`if "%BSP_X%"=="1" set SYSGEN_Y=1`,
   the stock IMX313DS pattern; cesysgen.bat calls it first in each pass). Tested 2026-11-23: a
   `<SysgenVariable>` on a BSP item does NOT make PB show or select dependencies.
-- `src/INC/`: `BCM2835.h` (peripheral registers), `dwcRegs.h` (DesignWare OTG registers,
-  unverified against hardware), `image_cfg.h/.inc`, `bsp_cfg.h`.
+- Headers: per BSP in `src/INC/` (searched first): `image_cfg.h/.inc` (memory map,
+  `PERIPHERAL_PA_BASE`, `RASPI_DMA_BUS_OFFSET`, `RASPI_SMEM_IMPORT_ALIAS`, processor strings),
+  `OEMAddrTable.inc`, `bsp.h`, `kitl_cfg.h`, `BCM2835.inc`. Shared in `platform/raspi/src/sharedinc`
+  (junction `src\sharedinc`, added to `INCLUDES` in `sources.cmn`): `BCM2835.h` (peripheral
+  register offsets from `PERIPHERAL_PA_BASE`), `bsp_cfg.h` (SYSINTRs), `raspi_ioctl.h` (our IOCTLs
+  and structures; `image_cfg.h` includes it), the driver/app API headers, `dwcRegs.h` (unused,
+  unverified). Shared code never hard-codes a peripheral address or bus offset: it uses these
+  constants, so the same source builds for each BSP.
 - `src/oal/oallib/`: `startup.s` (GPIO and UART setup), `init.c` (OEMInit, powers USB on through
   the mailbox), interrupt and debug code. The OAL already maps a USB host SYSINTR to VideoCore
   IRQ 9.
@@ -299,7 +305,7 @@ controller so keyboards, mice and USB Ethernet work.
 - **Read `docs/vcaudio.md` first.** Source `src\drivers\vcaudio`, catalog item "Audio: VideoCore
   (HDMI + analog)" (`BSP_VCAUDIO`, needs `BSP_VCHIQ`), choose-one with the PWM driver `BSP_AUDIO`
   (both drive the jack's PWM). Wave PDD over `wavemdd.lib` feeding the firmware's 'AUDS' service
-  through `VCQ1:`; wire format `src\INC\vcaudiodefs.h` (BSD userland header).
+  through `VCQ1:`; wire format `src\sharedinc\vcaudiodefs.h` (BSD userland header).
 - Output: registry `Destination` 0 = our auto (default), 1 jack, 2 HDMI, re-read at every open;
   the control panel applet `src\apps\vcaudiocpl` (`vcaudiocpl.cpl`, shipped with the driver item)
   writes it. Auto asks the firmware's

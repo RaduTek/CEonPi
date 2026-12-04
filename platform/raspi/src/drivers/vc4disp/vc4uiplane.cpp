@@ -3,7 +3,7 @@
 //
 // A second HVS plane, owned by one application, for its own user interface
 // over the video overlay: an OSD, or a whole 10-foot UI (the Media Center
-// extender goal). Reached through the overlay escape (src\INC\vc4ovl.h):
+// extender goal). Reached through the overlay escape (src\sharedinc\vc4ovl.h):
 // CREATE with VC4OVL_FOURCC_ARGB, then DESTROY / SHOW / FLIP / QUERY with
 // VC4OVL_FLAG_UI.
 //

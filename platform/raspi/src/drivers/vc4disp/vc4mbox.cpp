@@ -49,7 +49,7 @@
 #define VC4_OVL_LOG_CALLS       600
 
 // BCM2835 system timer: counter low word at +4, 1 MHz
-#define SYSTIMER_PA_BASE        0x20003000
+#define SYSTIMER_PA_BASE        (PERIPHERAL_PA_BASE + 0x00003000)
 #define SYSTIMER_CLO_DWORD      1
 
 //------------------------------------------------------------------------------

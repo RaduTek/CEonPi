@@ -2,7 +2,7 @@
 // osdtest.cpp - fake on-screen display on the UI plane (src\apps\osdtest)
 //
 // Shows a media-player style OSD bar across the bottom of the screen on
-// vc4disp's UI plane (src\INC\vc4ovl.h: CREATE with VC4OVL_FOURCC_ARGB),
+// vc4disp's UI plane (src\sharedinc\vc4ovl.h: CREATE with VC4OVL_FOURCC_ARGB),
 // above the desktop and above any video overlay (TCPMP, ovltest), until its
 // small control window is closed (or Esc is pressed in it). Start it, then
 // start a video player, to see the OSD blended over the video by the HVS.

@@ -2,7 +2,7 @@
 // ovltest.cpp - video overlay test (src\apps\ovltest, ovltest.exe)
 //
 // Exercises vc4disp's hardware video overlay through its private escape
-// (src\INC\vc4ovl.h): a 640x360 YUV image on a VideoCore HVS plane, scaled
+// (src\sharedinc\vc4ovl.h): a 640x360 YUV image on a VideoCore HVS plane, scaled
 // and colour-converted by the hardware. It renders an animated pattern into
 // the overlay buffers and flips them, in six phases of PHASE_MS each:
 //

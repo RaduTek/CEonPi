@@ -37,3 +37,7 @@ INCLUDES=$(INCLUDES);$(_WINCEROOT)\public\common\ddk\inc
 
 # Add BSP include directory
 INCLUDES=$(INCLUDES);$(_PLATFORMROOT)\common\src\inc;$(_TARGETPLATROOT)\src\inc
+
+# Headers shared by every Raspberry Pi BSP (junction to platform\raspi\src\sharedinc).
+# After the BSP folder, so a BSP header of the same name wins.
+INCLUDES=$(INCLUDES);$(_TARGETPLATROOT)\src\sharedinc

@@ -198,7 +198,7 @@ In rough priority order:
 
 1. ~~USB Ethernet class driver~~ - done, see [ethernet.md](ethernet.md).
 2. **Driver clean-up (remainder of M5).** Logging is now zoned; still open: drop the unused
-   `src\INC\dwcRegs.h` (the original author's unverified bitfield header), and decide whether to
+   `src\sharedinc\dwcRegs.h` (the original author's unverified bitfield header), and decide whether to
    register the power-management `IClass`.
 3. **Isochronous pipes.** `CreateIsochPipe` currently refuses. Needed only for USB audio or UVC
    webcams; HID, storage and Ethernet do not use isoch. Would exercise the periodic scheduler
