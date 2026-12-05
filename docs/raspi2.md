@@ -11,7 +11,8 @@ the kernel, `OEMInit` (VFP, memory size), the boot splash, the filesystem, devic
 networking, GWES with `raspiBasic_ddi` and the Explorer desktop at 1920x1080, the SD card as the
 root file system with the registry hives persisting on it (written at Suspend, mounted again at
 the next boot), and USB (`dwchci`): keyboard, mouse, a USB flash drive and Ethernet on the
-on-board LAN9514 (`smsc95xx`). Anything else below is unverified unless it says so.
+on-board LAN9514 (`smsc95xx`), and the VideoCore drivers (below). Anything else below is unverified unless it
+says so.
 
 ## Using it
 
@@ -23,7 +24,8 @@ on-board LAN9514 (`smsc95xx`). Anything else below is unverified unless it says 
   "On-screen debug output" to show it on the screen as well).
 - Catalog items (`Catalog/raspi2.pbcxml`): "UART0: KITL and serial debug log" (`BSP_UART_KITL`),
   "GPIO17 mode: use as RTS for UART0" (`BSP_UART_RTS`), "On-screen debug output"
-  (`BSP_USEVIDASDEBUGPORT`), "Display: basic framebuffer (raspiBasic_ddi)" (`BSP_RASPIDISPLAY`),
+  (`BSP_USEVIDASDEBUGPORT`), "Display: basic framebuffer (raspiBasic_ddi)" (`BSP_RASPIDISPLAY`,
+  the fallback; see VideoCore below),
   "SD card host controller (Arasan eMMC)" (`BSP_SDHOST`, the card as `\Storage Card`, verified on a
   Pi 3; see `docs/sdhost.md`), "SD card as root file system" (`BSP_SDROOT`, verified on a Pi 3;
   see `docs/sdroot.md`), "USB host controller (DWC OTG)" (`BSP_USBHOST`, `DmaBusOffset`
@@ -31,10 +33,21 @@ on-board LAN9514 (`smsc95xx`). Anything else below is unverified unless it says 
   Pi 2 B / Pi 3 B; see `docs/ethernet.md`).
 - Applications (shared `src\apps`, junctions): "Shut Down dialog", "CPU Idle Monitor", "System
   information", "Media Player", "Volume tray icon", and under Applications\Testing "GDI
-  benchmark", "Video overlay test", "OSD test", "IR receiver test", "Serial port test", "Audio
-  test". The sample design selects the first four. Volume tray, audio, overlay, OSD, IR and
-  serial tests need drivers raspi2 does not have yet; `vdectest` and the DirectShow probe come
-  with the VideoCore items.
+  benchmark", "Video overlay test", "OSD test", "Hardware video decode test", the DirectShow
+  probes, "IR receiver test", "Serial port test", "Audio test". The sample design selects the
+  first five. The IR and serial tests need drivers raspi2 does not have yet.
+- VideoCore (shared drivers, same items as raspi1; verified on a Pi 3 with HDMI and the DSI
+  touchscreen display (800x480): desktop on vc4disp, VideoCore audio on HDMI and the analog jack,
+  1080p H.264 hardware decode played zero copy in the Media Player): "VideoCore
+  VCHIQ interface" (`BSP_VCHIQ`), "Display: VideoCore IV (vc4disp)" (`BSP_VC4DISP`, choose-one
+  with raspiBasic_ddi; the sample design now selects it), "32 bpp desktop" (`BSP_VID32`),
+  "Audio: VideoCore (HDMI + analog)" (`BSP_VCAUDIO`; raspi2 has no PWM audio item) and the
+  DirectShow filters (`src\dshow`). Differences from raspi1: VCHIQ `BusOffset`, vc4disp
+  `DmaBusOffset` and `SmemImportAlias` are 0xC0000000 (the Pi 2/3 ARM does not share the
+  VideoCore L2); vc4disp `DmaBlt` is 0 until DMA fills are tested; vchiq's cache line size is
+  64 (`RASPI_CACHE_LINE_SIZE` in `image_cfg.h`; 32 on the Pi 1). VCHIQ connects at once (VCHIQ
+  version 8). With only the DSI display the TV service reports no HDMI, so audio "auto" picks
+  the analog jack.
 - Shutdown: the "Shut Down" desktop shortcut (`poweroff.exe`) or Start > Suspend halt the board
   after the registry is flushed (`FSREG: Flushing registry`, then `Calling OEMPowerOff...`).
   Pulling the power loses registry changes made since the last flush.

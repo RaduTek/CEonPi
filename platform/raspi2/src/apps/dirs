@@ -1,7 +1,7 @@
 # Optional BSP applications, shared with raspi1 (junctions to
 # platform\raspi\src\apps, see junctions.txt). They are always built (cheap);
 # whether each one goes into the image is decided in files\platform.bib by
-# its BSP_ variable. vdectest and vcaudiocpl come with the VideoCore items.
+# its BSP_ variable.
 
 DIRS= \
     idlemon \
@@ -17,4 +17,6 @@ DIRS= \
     irtest \
     sertest \
     ceplayer \
+    vdectest \
+    vcaudiocpl \
 

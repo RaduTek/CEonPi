@@ -16,6 +16,17 @@
     <BspItemId>Item:CEonPi:UartRts:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VidDebug:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:RaspiDisplay:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Vchiq:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Vc4Disp:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:VcAudio:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DsProbe:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DsProbeExe:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowVcVdec:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowVcVrend:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowAacDec:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DshowLpcm:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdHost:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UsbHost:raspi2</BspItemId>
@@ -145,7 +156,7 @@
   </Item>
   <Item Id="Item:CEonPi:RaspInfo:raspi2">
     <Title>System information (raspinfo.exe, raspinfocpl.cpl)</Title>
-    <Description>Tabbed dialog about the board: model, SoC, CPU and frequency, serial number, LAN MAC, firmware version, memory split between GPU and CE, available memory and uptime; also a Control Panel icon "Raspberry Pi Info". The firmware version string needs the VCHIQ driver. VCHIQ is not in the raspi2 BSP yet. Sets BSP_RASPINFO=1.</Description>
+    <Description>Tabbed dialog about the board: model, SoC, CPU and frequency, serial number, LAN MAC, firmware version, memory split between GPU and CE, available memory and uptime; also a Control Panel icon "Raspberry Pi Info". The firmware version string needs the VCHIQ driver. Sets BSP_RASPINFO=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_RASPINFO</Variable>
     <Location>Applications</Location>
@@ -167,7 +178,7 @@
   </Item>
   <Item Id="Item:CEonPi:VolTray:raspi2">
     <Title>Volume tray icon (voltray.exe)</Title>
-    <Description>Speaker icon in the taskbar notification area: click it for a volume slider and a Mute check box (right click: Exit). Started from the Startup folder; no desktop shortcut. Sysgen adds the Waveform Audio, Common Control and Standard Shell components; needs an audio driver. No audio driver is in the raspi2 BSP yet. Sets BSP_VOLTRAY=1.</Description>
+    <Description>Speaker icon in the taskbar notification area: click it for a volume slider and a Mute check box (right click: Exit). Started from the Startup folder; no desktop shortcut. Sysgen adds the Waveform Audio, Common Control and Standard Shell components; needs an audio driver. Sets BSP_VOLTRAY=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_VOLTRAY</Variable>
     <Location>Applications</Location>
@@ -189,7 +200,7 @@
   </Item>
   <Item Id="Item:CEonPi:OvlTest:raspi2">
     <Title>Video overlay test (ovltest.exe)</Title>
-    <Description>Full-screen app that animates a YUV image on the vc4disp hardware video overlay (scaled and colour-converted by the VideoCore) in seven phases: YV12 and I420, double and triple buffering, a moving window, clipping, and the ARGB UI plane over the video. Results are shown on screen and in the debug output (lines starting with "ovltest:"). Needs the vc4disp display driver. vc4disp is not in the raspi2 BSP yet. Sets BSP_OVLTEST=1.</Description>
+    <Description>Full-screen app that animates a YUV image on the vc4disp hardware video overlay (scaled and colour-converted by the VideoCore) in seven phases: YV12 and I420, double and triple buffering, a moving window, clipping, and the ARGB UI plane over the video. Results are shown on screen and in the debug output (lines starting with "ovltest:"). Needs the vc4disp display driver. Sets BSP_OVLTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_OVLTEST</Variable>
     <Location>Applications\Testing</Location>
@@ -200,7 +211,7 @@
   </Item>
   <Item Id="Item:CEonPi:OsdTest:raspi2">
     <Title>OSD test (osdtest.exe)</Title>
-    <Description>App that shows a fake media-player OSD (translucent bar, progress bar, fades) on the vc4disp UI plane, above the desktop and any video overlay, until its small control window is closed. Start a video player (TCPMP) with it to see the OSD blended over the video. Needs the vc4disp display driver. vc4disp is not in the raspi2 BSP yet. Sets BSP_OSDTEST=1.</Description>
+    <Description>App that shows a fake media-player OSD (translucent bar, progress bar, fades) on the vc4disp UI plane, above the desktop and any video overlay, until its small control window is closed. Start a video player (TCPMP) with it to see the OSD blended over the video. Needs the vc4disp display driver. Sets BSP_OSDTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_OSDTEST</Variable>
     <Location>Applications\Testing</Location>
@@ -233,13 +244,132 @@
   </Item>
   <Item Id="Item:CEonPi:AudioTest:raspi2">
     <Title>Audio test (audiotest.exe)</Title>
-    <Description>waveOut test app: plays left/right test tones in several formats and reports timing and position; "audiotest file.wav" plays a file with PlaySound. Sysgen adds the Waveform Audio component (SYSGEN_AUDIO); needs an audio driver. No audio driver is in the raspi2 BSP yet. Sets BSP_AUDIOTEST=1.</Description>
+    <Description>waveOut test app: plays left/right test tones in several formats and reports timing and position; "audiotest file.wav" plays a file with PlaySound. Sysgen adds the Waveform Audio component (SYSGEN_AUDIO); needs an audio driver. Sets BSP_AUDIOTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_AUDIOTEST</Variable>
     <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>AUDIO TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\AUDIOTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Vchiq:raspi2">
+    <Title>VideoCore VCHIQ interface</Title>
+    <Description>VCHIQ driver (vchiq.dll): the message queue interface to the VideoCore firmware, the transport for hardware video decode (MMAL). Sets BSP_VCHIQ=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VCHIQ</Variable>
+    <Location>Device Drivers\VideoCore</Location>
+    <SourceCode>
+      <Title>VCHIQ DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\VCHIQ</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Vc4Disp:raspi2">
+    <Title>Display: VideoCore IV (vc4disp)</Title>
+    <Description>Display driver (vc4disp.dll) for the VideoCore IV, the successor of the basic framebuffer driver: the framebuffer the firmware set up at boot (native resolution, 16 bpp, 32 bpp with the 32 bpp desktop item) drawn through the cache, hardware cursor, DMA fills, the video overlay and UI plane for applications and a DirectDraw overlay with colour key (docs\display.md). Choose one display driver; with none the image is headless (untested). Sysgen adds DirectDraw. Sets BSP_VC4DISP=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VC4DISP</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
+    <Location>Device Drivers\Display</Location>
+    <SourceCode>
+      <Title>VIDEOCORE IV DISPLAY DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\VC4DISP</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Vid32:raspi2">
+    <Title>32 bpp desktop (ARGB framebuffer)</Title>
+    <Description>Boots with a 32 bpp ARGB framebuffer instead of 16 bpp RGB565 (OAL, boot console and splash; vc4disp follows the OAL's mode). Groundwork for showing the desktop over the hardware video overlay. Needs src\oal and src\Common rebuilt after changing it. Experimental. Sets BSP_VID32=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VID32</Variable>
+    <Location>Device Drivers\Display Options</Location>
+  </Item>
+  <Item Id="Item:CEonPi:VcAudio:raspi2">
+    <Title>Audio: VideoCore (HDMI + analog)</Title>
+    <Description>VideoCore audio driver (vcaudio.dll): sends PCM to the VideoCore firmware's audio service over VCHIQ. By default it plays on HDMI when the display runs in HDMI mode and on the 3.5 mm jack otherwise (DVI display, none attached); registry Destination, or the "VideoCore Audio" control panel applet (vcaudiocpl.cpl, included), can fix one output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sysgen adds the Waveform Audio component (SYSGEN_AUDIO). Sets BSP_VCAUDIO=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VCAUDIO</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
+    <Location>Device Drivers\Audio</Location>
+    <SourceCode>
+      <Title>VIDEOCORE AUDIO DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\VCAUDIO</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:VdecTest:raspi2">
+    <Title>Hardware video decode test (vdectest.exe)</Title>
+    <Description>Test app for the VideoCore hardware video decoder (MMAL over VCHIQ): probes the decoder and logs its ports and accepted formats to the debug output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sets BSP_VDECTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VDECTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>HARDWARE VIDEO DECODE TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\VDECTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DsProbe:raspi2">
+    <Title>DirectShow probe filter (test only)</Title>
+    <Description>dsprobeflt.dll is a logging sink filter with a very high merit that takes every video and audio stream, so NOTHING PLAYS while this item is in the image. For finding out what the demultiplexers deliver and what players ask of a renderer. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSPROBE</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DsProbeExe:raspi2">
+    <Title>DirectShow graph probe tool (dsprobe.exe only)</Title>
+    <Description>dsprobe.exe without the probe filter: "dsprobe FILE [-t SECONDS]" builds the graph the normal filters make for a media file, logs every filter and pin with its connected media type (and the types offered by pins nothing connected to), runs it and logs its events. Playback is unaffected. Not needed together with "DirectShow probe (test only)", which includes the tool. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE_EXE=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSPROBE_EXE</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\DSPROBE</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowVcVdec:raspi2">
+    <Title>VideoCore video decoder (DirectShow)</Title>
+    <Description>DirectShow decoder filter (vcvdec.dll) that decodes H.264, MPEG-4 Part 2 (incl. Xvid/DivX), H.263, MPEG-1/2 and VC-1 (WVC1) on the VideoCore and outputs zero-copy frames for vcvrend.dll (or YV12/I420 for any video renderer). MPEG-2 and VC-1 need a firmware licence; without one the filter refuses them. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sysgen adds DirectShow and the MPEG-4 demultiplexer. Sets BSP_DSHOW_VCVDEC=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_VCVDEC</Variable>
+    <Location>Multimedia</Location>
+    <SourceCode>
+      <Title>VIDEOCORE VIDEO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\VCVDEC</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowVcVrend:raspi2">
+    <Title>VideoCore overlay video renderer (DirectShow)</Title>
+    <Description>DirectShow video renderer filter (vcvrend.dll) that displays VideoCore decoded frames zero-copy on vc4disp's hardware HVS overlay with destination colour-key cutout, avoiding CPU copies for 720p/1080p playback. Works with "VideoCore video decoder (DirectShow)" and "Display: VideoCore IV (vc4disp)"; declines cleanly if vc4disp is not active so vcvdec falls back to the stock renderer. Sysgen adds DirectShow. Sets BSP_DSHOW_VCVREND=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_VCVREND</Variable>
+    <Location>Multimedia</Location>
+    <SourceCode>
+      <Title>VIDEOCORE OVERLAY VIDEO RENDERER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\VCVREND</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowAacDec:raspi2">
+    <Title>AAC audio decoder (DirectShow, fdk-aac)</Title>
+    <Description>DirectShow decoder filter (aacdec.dll) for AAC audio (LC, HE-AAC; ADTS as the MPEG-4 demultiplexer delivers it, or raw AAC) to 16-bit stereo PCM, built on the Fraunhofer FDK AAC library (src\dshow\fdkaac, its licence in NOTICE there; no patent licence is granted with it). Needed to play MP4 files with AAC sound: CE 7's MPEG-4 demultiplexer stops the whole file when its audio stream has no decoder. Sysgen adds DirectShow, Waveform Audio and the MPEG-4 demultiplexer. Sets BSP_DSHOW_AACDEC=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_AACDEC</Variable>
+    <Location>Multimedia</Location>
+    <SourceCode>
+      <Title>AAC AUDIO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\AACDEC</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DshowLpcm:raspi2">
+    <Title>DVD LPCM audio decoder (DirectShow)</Title>
+    <Description>DirectShow decoder filter (lpcmdec.dll) for DVD-Video LPCM sound (16, 20 or 24 bits, big-endian) as CE 7's MPEG-2 demultiplexer delivers it from .vob and MPEG-2 program stream files, to 16-bit PCM (mono or stereo; the first two channels of multichannel streams). Without it the audio renderer connects to the LPCM stream directly and plays noise. Sysgen adds DirectShow, Waveform Audio and the MPEG-2 demultiplexer. Sets BSP_DSHOW_LPCM=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSHOW_LPCM</Variable>
+    <Location>Multimedia</Location>
+    <SourceCode>
+      <Title>DVD LPCM AUDIO DECODER FILTER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\LPCMDEC</Path>
     </SourceCode>
   </Item>
 </CatalogFile>

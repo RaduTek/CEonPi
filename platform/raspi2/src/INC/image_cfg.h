@@ -104,12 +104,16 @@ extern "C" {
 // VideoCore bus address of ARM RAM: bus = physical + offset. The BCM2836/7
 // ARM cores do not go through the VideoCore L2 cache, so DMA engines and the
 // VideoCore use the uncached alias 0xC0000000 (Linux bcm2836/7 dma-ranges).
-// Not verified on our boards yet. Used as the dwchci, pwmaudio, vc4disp and
+// Verified with dwchci on a Pi 3. Used as the dwchci, pwmaudio, vc4disp and
 // vchiq defaults (registry DmaBusOffset / BusOffset override them) and for
 // vchiq imports (registry SmemImportAlias; see vcsvc.h). Property messages
 // use 0xC0000000 on every board.
 #define  RASPI_DMA_BUS_OFFSET           0xC0000000
 #define  RASPI_SMEM_IMPORT_ALIAS        0xC0000000
+
+// ARM data cache line size in bytes (Cortex-A7 / A53: 64). vchiq uses it for
+// its bulk receive alignment check and fragment size; without it 32 (Pi 1).
+#define  RASPI_CACHE_LINE_SIZE          64
 
 #include <raspi_ioctl.h>
 

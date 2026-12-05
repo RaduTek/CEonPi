@@ -5,3 +5,6 @@ DIRS= \
     sdhcbcm \
     dwchci \
     smsc95xx \
+    vchiq \
+    vc4disp \
+    vcaudio \

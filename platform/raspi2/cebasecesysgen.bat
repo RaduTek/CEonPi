@@ -16,6 +16,36 @@ if "%BSP_USBHOST%"=="1" set SYSGEN_USB_HID_CLIENTS=1
 if "%BSP_ETHERNET%"=="1" set SYSGEN_USB=1
 if "%BSP_ETHERNET%"=="1" set SYSGEN_ETHERNET=1
 
+@REM "Audio: VideoCore (HDMI + analog)": Waveform Audio
+if "%BSP_VCAUDIO%"=="1" set SYSGEN_AUDIO=1
+
+@REM "Display: VideoCore IV (vc4disp)": DirectDraw (the driver is a DDGPE)
+if "%BSP_VC4DISP%"=="1" set SYSGEN_DDRAW=1
+
+@REM "DirectShow probe (test only)" and "DirectShow graph probe tool
+@REM (dsprobe.exe only)": DirectShow with the MPEG-4 and MPEG-2 demultiplexers
+if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+if "%BSP_DSPROBE%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+if "%BSP_DSPROBE_EXE%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
+@REM "VideoCore video decoder (DirectShow)": DirectShow, MPEG-4 demultiplexer
+if "%BSP_DSHOW_VCVDEC%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSHOW_VCVDEC%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+@REM "VideoCore overlay video renderer (DirectShow)": DirectShow
+if "%BSP_DSHOW_VCVREND%"=="1" set SYSGEN_DSHOW=1
+@REM "AAC audio decoder (DirectShow, fdk-aac)": DirectShow, Waveform Audio,
+@REM MPEG-4 demultiplexer
+if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_AUDIO=1
+if "%BSP_DSHOW_AACDEC%"=="1" set SYSGEN_DSHOW_MP4DEMUX=1
+@REM "DVD LPCM audio decoder (DirectShow)": DirectShow, Waveform Audio, MPEG-2
+@REM demultiplexer
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_AUDIO=1
+if "%BSP_DSHOW_LPCM%"=="1" set SYSGEN_DSHOW_MPEG2DEMUX=1
+
 @REM "Audio test (audiotest.exe)": Waveform Audio
 if "%BSP_AUDIOTEST%"=="1" set SYSGEN_AUDIO=1
 

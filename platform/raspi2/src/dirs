@@ -4,3 +4,4 @@ DIRS= common \
 	kitl    \
 	drivers \
 	apps    \
+	dshow   \

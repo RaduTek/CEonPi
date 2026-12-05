@@ -45,7 +45,14 @@
 
 // FreeBSD vchiq_2835_arm.c
 #define TOTAL_SLOTS             (VCHIQ_SLOT_ZERO_SLOTS + 2 * 32)
+// ARM data cache line: 32 bytes on the ARM1176 (Pi 1), 64 on the Cortex-A7
+// and A53 (Pi 2/3; Linux bcm2836-vchiq uses 64). The BSP's image_cfg.h
+// gives it as RASPI_CACHE_LINE_SIZE when it is not 32.
+#ifdef RASPI_CACHE_LINE_SIZE
+#define CACHE_LINE_SIZE         RASPI_CACHE_LINE_SIZE
+#else
 #define CACHE_LINE_SIZE         32
+#endif
 #define FRAGMENT_SIZE           (2 * CACHE_LINE_SIZE)
 #define MAX_FRAGMENTS           (VCHIQ_NUM_CURRENT_BULKS * 2)
 

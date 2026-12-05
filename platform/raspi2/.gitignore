@@ -19,6 +19,13 @@
 /src/apps/raspinfok
 /src/apps/sertest
 /src/apps/voltray
+/src/Common/vcmmal
+/src/dshow
+/src/drivers/vchiq
+/src/drivers/vc4disp
+/src/drivers/vcaudio
+/src/apps/vdectest
+/src/apps/vcaudiocpl
 /src/oal/oallib
 /src/kitl
 /src/MyKitlCore

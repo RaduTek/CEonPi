@@ -179,7 +179,7 @@ controller so keyboards, mice and USB Ethernet work.
   top-left, with the full-width console scrolling below it. The BMPs are uncompressed (`U`) FILES
   entries in `platform.bib`.
 
-## Pi 2/3 BSP (`raspi2`) - bring-up: desktop, SD root, USB verified on a Pi 3
+## Pi 2/3 BSP (`raspi2`) - working on a Pi 3: SD root, USB, Ethernet, apps, VideoCore
 - **Read `docs/raspi2.md`.** BCM2836/2837, ARMV7 (Cortex-A7 / A53 in AArch32), test boards two
   Pi 3 Model B. Same memory map as raspi1 (512 MB RAM window, peripherals by
   `NKCreateStaticMapping`), peripherals at `0x3F000000`, card file `kernel7.img`.
@@ -192,9 +192,12 @@ controller so keyboards, mice and USB Ethernet work.
   phase 1); `platform.reg` sets the phase-1 `Flags` only under `FILESYS_FSREGHIVE`.
 - USB: `BSP_USBHOST` (dwchci, `DmaBusOffset` 0xC0000000) and `BSP_ETHERNET` (smsc95xx, LAN9514)
   shared from raspi1; keyboard, mouse, flash drive and Ethernet verified on a Pi 3.
-- Apps: the `src\apps` items (junctions, `src\apps\dirs` per BSP) except `vdectest` and
-  `vcaudiocpl` (they come with the VideoCore items). Test apps sit under Applications\Testing in
-  both catalogs.
+- Apps: the `src\apps` items (junctions, `src\apps\dirs` per BSP). Test apps sit under
+  Applications\Testing in both catalogs.
+- VideoCore (vchiq, vc4disp, vcaudio, `src\dshow`) shared; raspi2 registry uses the 0xC0000000
+  bus alias for VCHIQ `BusOffset`, `SmemImportAlias` and vc4disp `DmaBusOffset`, vc4disp
+  `DmaBlt`=0 (untested), vchiq cache line 64 (`RASPI_CACHE_LINE_SIZE`). Verified on a Pi 3:
+  vc4disp on HDMI and DSI, vcaudio HDMI + jack, H.264 hardware decode in the Media Player.
 - **Trap (verified 2026-12-05): page tables must be cacheable on the A53.** With the kernel
   defaults (`dwTTBRCacheBits`/`dwPageTableCacheBits` 0: walks non-cacheable) the walker missed the
   kernel's PTE writes: every new process's main thread looped in `VMProcessPageFault` /

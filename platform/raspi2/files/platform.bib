@@ -12,11 +12,18 @@ MODULES
 
 ;------------- Display Driver ----------------------------------------------
 ; @CESYSGEN IF CE_MODULES_DISPLAY
-; Catalog item "Display: basic framebuffer (raspiBasic_ddi)" (BSP_RASPIDISPLAY).
+; Choose-one catalog items: "Display: VideoCore IV (vc4disp)" (BSP_VC4DISP)
+; or "Display: basic framebuffer (raspiBasic_ddi)" (BSP_RASPIDISPLAY); vc4disp
+; wins if both are set.
 IF BSP_NODISPLAY !
+IF BSP_VC4DISP
+    vc4disp.dll               $(_FLATRELEASEDIR)\vc4disp.dll            NK         SHMK
+ENDIF BSP_VC4DISP
+IF BSP_VC4DISP !
 IF BSP_RASPIDISPLAY
     raspibasic_ddi.dll        $(_FLATRELEASEDIR)\raspibasic_ddi.dll     NK         SHMK
 ENDIF BSP_RASPIDISPLAY
+ENDIF BSP_VC4DISP !
 ENDIF BSP_NODISPLAY !
 ; @CESYSGEN ENDIF CE_MODULES_DISPLAY
 
@@ -40,6 +47,80 @@ ENDIF BSP_ETHERNET
 ENDIF BSP_USBHOST
 ENDIF BSP_NOUSB !
 ; @CESYSGEN ENDIF CE_MODULES_USBD
+
+;------------ VideoCore (shared with raspi1) ---------------------------------
+; VCHIQ (src\drivers\vchiq): message queue interface to the VideoCore
+; firmware, the transport for MMAL video decode and audio. BSP_VCHIQ.
+IF BSP_VCHIQ
+    vchiq.dll          $(_FLATRELEASEDIR)\vchiq.dll                    NK     SHK
+ENDIF BSP_VCHIQ
+
+; VideoCore audio (src\drivers\vcaudio), HDMI + analog, over VCHIQ, and its
+; control panel applet (src\apps\vcaudiocpl). BSP_VCAUDIO, needs BSP_VCHIQ.
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VCAUDIO
+    vcaudio.dll        $(_FLATRELEASEDIR)\vcaudio.dll                  NK     SHK
+    vcaudiocpl.cpl     $(_FLATRELEASEDIR)\vcaudiocpl.cpl               NK     SH
+ENDIF BSP_VCAUDIO
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
+; Hardware video decode test (src\apps\vdectest). BSP_VDECTEST, needs
+; BSP_VCHIQ.
+IF BSP_VDECTEST
+    vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
+ENDIF BSP_VDECTEST
+
+; DirectShow probe (src\dshow\dsprobe, src\dshow\dsprobeflt): test only, P0 of
+; the DirectShow plan. dsprobe.exe logs the graph DirectShow builds for a
+; file; dsprobeflt.dll is a logging sink filter registered with a very high
+; merit in platform.reg, so it takes every video/audio stream (nothing plays).
+; Optional: set BSP_DSPROBE=1 (catalog item "DirectShow probe (test only)").
+IF BSP_DSPROBE
+    dsprobe.exe        $(_FLATRELEASEDIR)\dsprobe.exe                  NK
+    dsprobeflt.dll     $(_FLATRELEASEDIR)\dsprobeflt.dll               NK
+ENDIF BSP_DSPROBE
+
+; dsprobe.exe alone (BSP_DSPROBE_EXE=1, catalog item "DirectShow graph probe
+; tool (dsprobe.exe only)"): logs the graph the normal filters build, without
+; the probe filter taking the streams. Skipped when BSP_DSPROBE already adds it.
+IF BSP_DSPROBE !
+IF BSP_DSPROBE_EXE
+    dsprobe.exe        $(_FLATRELEASEDIR)\dsprobe.exe                  NK
+ENDIF BSP_DSPROBE_EXE
+ENDIF BSP_DSPROBE !
+
+; VideoCore video decoder filter (src\dshow\vcvdec): DirectShow decoder for
+; H.264, MPEG-4 Part 2, H.263, MPEG-1/2 and VC-1 on the VideoCore. Optional:
+; set BSP_DSHOW_VCVDEC=1 (catalog item "VideoCore video decoder (DirectShow)");
+; needs BSP_VCHIQ=1; registered in platform.reg.
+IF BSP_DSHOW_VCVDEC
+    vcvdec.dll         $(_FLATRELEASEDIR)\vcvdec.dll                   NK
+ENDIF BSP_DSHOW_VCVDEC
+
+; VideoCore zero-copy overlay video renderer (src\dshow\vcvrend): displays
+; MEDIASUBTYPE_VC4_FRAME buffers from vcvdec.dll directly on vc4disp's HVS
+; overlay with colour-key cutout. Optional: set BSP_DSHOW_VCVREND=1 (catalog
+; item "VideoCore overlay video renderer (DirectShow)"); registered in
+; platform.reg.
+IF BSP_DSHOW_VCVREND
+    vcvrend.dll        $(_FLATRELEASEDIR)\vcvrend.dll                  NK
+ENDIF BSP_DSHOW_VCVREND
+
+; AAC audio decoder filter (src\dshow\aacdec, Fraunhofer FDK AAC library in
+; src\dshow\fdkaac). Optional: set BSP_DSHOW_AACDEC=1 (catalog item "AAC audio
+; decoder (DirectShow, fdk-aac)"); registered in platform.reg.
+IF BSP_DSHOW_AACDEC
+    aacdec.dll         $(_FLATRELEASEDIR)\aacdec.dll                   NK
+ENDIF BSP_DSHOW_AACDEC
+
+; DVD LPCM audio decoder filter (src\dshow\lpcmdec): DVD-Video LPCM from the
+; MPEG-2 demultiplexer (.vob) to PCM. Optional: set BSP_DSHOW_LPCM=1 (catalog
+; item "DVD LPCM audio decoder (DirectShow)"); registered in platform.reg.
+IF BSP_DSHOW_LPCM
+    lpcmdec.dll        $(_FLATRELEASEDIR)\lpcmdec.dll                  NK
+ENDIF BSP_DSHOW_LPCM
 
 ;------------ Applications (src\apps, shared with raspi1) -------------------
 ; Each one is in the image only with its catalog item's BSP_ variable; the

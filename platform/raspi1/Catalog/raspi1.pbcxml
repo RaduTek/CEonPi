@@ -394,7 +394,7 @@
   </Item>
   <Item Id="Item:CEonPi:Vc4Disp:raspi1">
     <Title>Display: VideoCore IV (vc4disp)</Title>
-    <Description>Display driver (vc4disp.dll) for the BCM2835 VideoCore IV, the successor of the basic framebuffer driver. Currently the same as the basic driver: the desktop uses the framebuffer the firmware set up at boot (native resolution, 16 bpp). Choose one display driver; with none the image is headless (untested). Sets BSP_VC4DISP=1.</Description>
+    <Description>Display driver (vc4disp.dll) for the VideoCore IV, the successor of the basic framebuffer driver: the framebuffer the firmware set up at boot (native resolution, 16 bpp, 32 bpp with the 32 bpp desktop item) drawn through the cache, hardware cursor, DMA fills, the video overlay and UI plane for applications and a DirectDraw overlay with colour key (docs\display.md). Choose one display driver; with none the image is headless (untested). Sysgen adds DirectDraw. Sets BSP_VC4DISP=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_VC4DISP</Variable>
     <ChooseOneGroup>true</ChooseOneGroup>
