@@ -44,7 +44,11 @@ says so.
   "Audio: VideoCore (HDMI + analog)" (`BSP_VCAUDIO`; raspi2 has no PWM audio item) and the
   DirectShow filters (`src\dshow`). Differences from raspi1: VCHIQ `BusOffset`, vc4disp
   `DmaBusOffset` and `SmemImportAlias` are 0xC0000000 (the Pi 2/3 ARM does not share the
-  VideoCore L2); vc4disp `DmaBlt` is 0 until DMA fills are tested; vchiq's cache line size is
+  VideoCore L2); vc4disp `DmaBlt` is 0: DMA fills work on the Pi 3 but the CPU fills faster
+  (gdibench Fill 101842 kpix/s CPU, 58559 DMA; everything else equal). The 1 GB boards keep the
+  framebuffer above 512 MB (e.g. physical 0x3E7FE000), outside the static views: the OAL maps it
+  with `NKCreateStaticMapping` (0xC...), vc4disp gets the physical address from
+  `IOCTL_HAL_MY_GET_HARDWARE_POINTERS` and draws uncached (no cached twin). vchiq's cache line size is
   64 (`RASPI_CACHE_LINE_SIZE` in `image_cfg.h`; 32 on the Pi 1). VCHIQ connects at once (VCHIQ
   version 8). With only the DSI display the TV service reports no HDMI, so audio "auto" picks
   the analog jack.

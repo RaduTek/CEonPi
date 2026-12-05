@@ -48,7 +48,8 @@ IF BSP_VC4DISP
 ; burst 8 lost the HDMI signal or hung the system, burst 2 hung the system
 ; once the audio DMA was running too.
 ; DmaBusOffset: physical -> VideoCore bus address (0xC0000000 on the Pi 2/3).
-; raspi2: DmaBlt is 0 until DMA fills are tested on the Pi 2/3.
+; raspi2: DmaBlt 0. DMA fills work on the Pi 3 but the CPU is faster
+; (gdibench Fill 101842 kpix/s CPU, 58559 DMA).
     "DmaBlt"=dword:0
     "DmaMinPixels"=dword:4000
     "DmaBurst"=dword:0

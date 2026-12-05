@@ -42,9 +42,6 @@
 // RawFrameBufferInfo.wFormat
 #define VC4_RAWFB_FORMAT_565        1
 
-// Static kernel view: physical address of a static virtual address
-#define STATIC_VA_TO_PA(va)         ((DWORD)(va) & 0x1FFFFFFF)
-
 //------------------------------------------------------------------------------
 //
 //  Method:  DrvEscape
@@ -105,7 +102,11 @@ BOOL Vc4GPE::GetRawFrameBuffer(VC4_RAWFRAMEBUFFERINFO *pInfo)
     if (stride <= 0) return FALSE;
 
     // Physical pages of the framebuffer (page aligned by the firmware)
-    pa = STATIC_VA_TO_PA(m_pPrimarySurface->Buffer());
+    pa = m_dwFbPhys;
+    if (pa == 0) {
+        RETAILMSG(1, (L"vc4disp: raw framebuffer: physical address unknown\r\n"));
+        return FALSE;
+    }
     if (pa & (PAGE_SIZE - 1)) {
         RETAILMSG(1, (L"vc4disp: raw framebuffer: fb 0x%08x not page aligned\r\n", pa));
         return FALSE;

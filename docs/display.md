@@ -87,6 +87,14 @@ video decode (VCHIQ/MMAL) that feeds the overlay: `docs/hwdecode.md`.
   unsafe on this silicon in our setup (cause unproven: misaligned wide bursts, or two channels
   contending); burst 0 with audio running is fine. **Decision: D4 = DMA fills only, burst 0**
   (code defaults `DmaBlt` 1, `DmaCopy` 0, `DmaBurst` 0).
+- **Trap: the framebuffer's physical address is not always `va & 0x1FFFFFFF`.** On 1 GB boards
+  (Pi 2/3) it lies above 512 MB and the OAL hands out an `NKCreateStaticMapping` VA (0xC...).
+  Masking that VA sent DMA fills into CE's RAM (screen left unpainted, explorer crashed). `SetMode`
+  now computes `m_dwFbPhys` once (`FrameBufferPhys`: static view, else the OAL's
+  `IOCTL_HAL_MY_GET_HARDWARE_POINTERS` `dwPhysFrameBuffer`, range-checked); DMA, the DirectDraw
+  view and RawFrameBuffer use it and switch off when it is 0. Verified on a Pi 3 (2026-12-06):
+  `vc4disp: fb va 0xc1400000 is physical 0x3e7fe000`, fills by DMA correct. On the Pi 3 the CPU
+  fills faster (gdibench Fill 101842 kpix/s CPU, 58559 DMA), so raspi2 ships `DmaBlt` 0.
 - **RawFrameBuffer (in progress, 2026-11-23):** `vc4escape.cpp` answers `GETRAWFRAMEBUFFER`
   (`0x00020001`, Windows Mobile escape; not in the CE 7 headers) by mapping the framebuffer into the
   calling process (`VirtualAllocEx` + `VirtualCopyEx` `PAGE_PHYSICAL` uncached, then

@@ -352,6 +352,7 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_pDmaFill = NULL;
     m_dwDmaFillBus = 0;
     m_dwFbBus = 0;
+    m_dwFbPhys = 0;
     m_hDmaEvent = NULL;
     m_fDmaIntr = FALSE;
     m_nDmaLogged = 0;
@@ -509,6 +510,51 @@ SCODE Vc4GPE::GetModeInfo(GPEMode* pMode, int modeNumber)
 
 //------------------------------------------------------------------------------
 //
+//  Method:  FrameBufferPhys
+//
+//  ARM physical address of the framebuffer at kernel VA ulFrame (cb bytes),
+//  or 0 if unknown. In the static views (0x80000000 cached / 0xA0000000
+//  uncached, physical 0-512 MB) it follows from the VA. A framebuffer above
+//  512 MB (1 GB Pi 2/3) gets a dynamic static mapping (0xC...) from the OAL,
+//  so the address comes from IOCTL_HAL_MY_GET_HARDWARE_POINTERS; an OAL
+//  built before that IOCTL filled dwPhysFrameBuffer returns stack garbage,
+//  hence the range check.
+//
+DWORD Vc4GPE::FrameBufferPhys(ULONG ulFrame, DWORD cb)
+{
+    MYHARDWAREPTRSTRUCT hw;
+    DWORD dwSize = 0, pa;
+
+    if ((ulFrame & 0xC0000000) == VC4DISP_STATIC_CACHED) {
+        return ulFrame & 0x1FFFFFFF;
+    }
+
+    memset(&hw, 0, sizeof(hw));
+    if (!KernelIoControl(IOCTL_HAL_MY_GET_HARDWARE_POINTERS, NULL, 0,
+            &hw, sizeof(hw), &dwSize) || dwSize != sizeof(hw)
+    ) {
+        RETAILMSG(1, (L"vc4disp: framebuffer physical address query failed: "
+            L"no DMA, DirectDraw or raw framebuffer\r\n"));
+        return 0;
+    }
+    pa = hw.dwPhysFrameBuffer;
+
+    // The OAL maps dynamically only what does not fit below 512 MB
+    if (pa == 0 || (pa & (PAGE_SIZE - 1)) || pa >= 0x40000000 ||
+        pa + cb <= 0x20000000 || (DWORD)hw.pFrameBuffer != ulFrame
+    ) {
+        RETAILMSG(1, (L"vc4disp: framebuffer physical address 0x%08x (va 0x%08x) "
+            L"implausible, OAL too old? No DMA, DirectDraw or raw framebuffer\r\n",
+            pa, (DWORD)hw.pFrameBuffer));
+        return 0;
+    }
+
+    RETAILMSG(1, (L"vc4disp: fb va 0x%08x is physical 0x%08x\r\n", ulFrame, pa));
+    return pa;
+}
+
+//------------------------------------------------------------------------------
+//
 //  Method:  SetMode
 //
 SCODE Vc4GPE::SetMode(int modeNumber, HPALETTE *pPalette)
@@ -560,6 +606,9 @@ SCODE Vc4GPE::SetMode(int modeNumber, HPALETTE *pPalette)
         sc = E_FAIL;
         goto cleanUp;
     }
+
+    // Physical address for DMA, DirectDraw and RawFrameBuffer mappings
+    m_dwFbPhys = FrameBufferPhys(ulFrame, pInfo->frameStride * pInfo->height);
 
     // Draw through the cached view of the same memory when asked to. Only
     // the static uncached range has a known cached twin.
@@ -634,9 +683,10 @@ SCODE Vc4GPE::SetMode(int modeNumber, HPALETTE *pPalette)
         ));
     }
 
-    // DirectDraw's own view of the framebuffer (vc4hal.cpp); the static
-    // views map physical 0x00000000-0x1FFFFFFF at 0x80000000 / 0xA0000000
-    DdFbViewInit(ulFrame & 0x1FFFFFFF, pInfo->frameStride * m_gpeMode.height);
+    // DirectDraw's own view of the framebuffer (vc4hal.cpp)
+    if (m_dwFbPhys != 0) {
+        DdFbViewInit(m_dwFbPhys, pInfo->frameStride * m_gpeMode.height);
+    }
 
     // DMA blits need the framebuffer address, so they start here
     if (m_fDmaEnabled && !m_fDmaReady) DmaInit();

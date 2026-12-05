@@ -55,6 +55,11 @@ VIDBLTPROCSTRUCT BltPtrs;
 // Structure containing info about the video system
 SURFINFO g_vbInfo;
 
+// ARM physical address of the framebuffer (GetVideoSettings): drivers that
+// need it (DMA, process mappings) cannot derive it from pBuffer when the
+// buffer sits above 512 MB and pBuffer is a dynamic static mapping.
+static DWORD s_dwFbPhys = 0;
+
 //BYTE bBuff1[sizeof (MAILBOXFRAMEBUFFSTRUCT)+15];
 
 //----------------------------------------------------------------------------------
@@ -201,7 +206,7 @@ int InitVideoSystem(int nWidth, int nHeight, int nBitsPerPixel, HSURF *phVidFram
 			g_vbInfo.nHeight = pFBS->dwHeight;
 			g_vbInfo.nBitsPerPixel = pFBS->dwDepth;
 			g_vbInfo.dwStride = pFBS->dwPitch;
-			//g_vbInfo.dwPhysFrameBuffer = dwPhysBuff;
+			s_dwFbPhys = dwPhysBuff;
 			g_vbInfo.pBuffer = (PBYTE)pUVA;
 			g_vbInfo.dwVidBuffSize = pFBS->dwFrameBuffSize;
 
@@ -214,7 +219,7 @@ int InitVideoSystem(int nWidth, int nHeight, int nBitsPerPixel, HSURF *phVidFram
 			g_vbInfo.nBitsPerPixel = pFBS->dwDepth;
 			g_vbInfo.dwStride = pFBS->dwPitch;
 			g_vbInfo.pBuffer = pFBS->pFrameBuff;
-			//g_vbInfo.dwPhysFrameBuffer = pFBS->pFrameBuff;
+			s_dwFbPhys = (DWORD)pFBS->pFrameBuff & 0x3fffffff;
 			g_vbInfo.dwVidBuffSize = pFBS->dwFrameBuffSize;
 		}
 
@@ -468,6 +473,7 @@ BOOL GetVideoSettings (PMYDISPLAYSETTTNGS pSettings)
 		pSettings->nBitsPerPixel = g_vbInfo.nBitsPerPixel;
 		pSettings->dwStride = g_vbInfo.dwStride;
 		pSettings->pFrameBuffer = g_vbInfo.pBuffer;
+		pSettings->dwPhysFrameBuffer = s_dwFbPhys;
 		pSettings->dwFBSize = g_vbInfo.dwVidBuffSize;
 		if (g_vbInfo.nBitsPerPixel == 32)
 		{

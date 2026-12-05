@@ -206,6 +206,9 @@ public:
     // memory block), Lock pointer translation into it, and the cache rule
     // once a client may write it
     VOID DdFbViewInit(DWORD dwFbPhys, DWORD cb);
+
+    // vc4disp.cpp: physical address of the framebuffer, 0 = unknown
+    DWORD FrameBufferPhys(ULONG ulFrame, DWORD cb);
     VOID GetVirtualVideoMemory(ULONG *pVirtualBase, ULONG *pSize);
     VOID *DdLockPointer(DDGPESurf *pSurf, VOID *p);
     VOID DirectDrawOpened();
@@ -439,6 +442,7 @@ private:
     volatile DWORD *m_pDmaFill;     // fill pattern (VC4_DMA_FILL_BYTES), uncached
     DWORD  m_dwDmaFillBus;
     DWORD  m_dwFbBus;               // framebuffer bus address
+    DWORD  m_dwFbPhys;              // framebuffer ARM physical address, 0 = unknown
     HANDLE m_hDmaEvent;
     BOOL   m_fDmaIntr;
     DWORD  m_nDmaLogged;            // DMA operations logged so far

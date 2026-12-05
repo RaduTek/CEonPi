@@ -101,9 +101,6 @@
 // The first operations are logged (each KITL line costs about 30 ms)
 #define VC4_DMA_LOG_OPS         8
 
-// Static kernel view: physical address of a static virtual address
-#define STATIC_VA_TO_PA(va)     ((DWORD)(va) & 0x1FFFFFFF)
-
 //------------------------------------------------------------------------------
 //
 //  Method:  DmaInit
@@ -121,6 +118,12 @@ VOID Vc4GPE::DmaInit()
 
     if (m_pPrimarySurface == NULL || m_gpeMode.Bpp != 16) {
         RETAILMSG(1, (L"vc4disp: DMA blits need a 16 bpp screen, off\r\n"));
+        m_fDmaEnabled = FALSE;
+        return;
+    }
+    if (m_dwFbPhys == 0) {
+        RETAILMSG(1, (L"vc4disp: framebuffer physical address unknown, "
+            L"DMA blits off\r\n"));
         m_fDmaEnabled = FALSE;
         return;
     }
@@ -180,9 +183,9 @@ VOID Vc4GPE::DmaInit()
     }
     m_fDmaIntr = TRUE;
 
-    // Framebuffer bus address (the surface may use the cached or uncached
-    // static view; both map to the same physical address)
-    m_dwFbBus = STATIC_VA_TO_PA(m_pPrimarySurface->Buffer()) + m_dwDmaBusOffset;
+    // Framebuffer bus address (SetMode found the physical address: from the
+    // static view below 512 MB, from the OAL above)
+    m_dwFbBus = m_dwFbPhys + m_dwDmaBusOffset;
 
     // Enable and reset our channel
     m_pDmaRegs[DMA_ENABLE_DWORD] |= (1 << DISP_DMA_CHANNEL);

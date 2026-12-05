@@ -196,7 +196,9 @@ controller so keyboards, mice and USB Ethernet work.
   Applications\Testing in both catalogs.
 - VideoCore (vchiq, vc4disp, vcaudio, `src\dshow`) shared; raspi2 registry uses the 0xC0000000
   bus alias for VCHIQ `BusOffset`, `SmemImportAlias` and vc4disp `DmaBusOffset`, vc4disp
-  `DmaBlt`=0 (untested), vchiq cache line 64 (`RASPI_CACHE_LINE_SIZE`). Verified on a Pi 3:
+  `DmaBlt` 0 (DMA fills verified, but the A53 fills 1.7x faster; the framebuffer is above
+  512 MB, so its physical address comes from the OAL, never from masking the VA:
+  `docs/display.md`), vchiq cache line 64 (`RASPI_CACHE_LINE_SIZE`). Verified on a Pi 3:
   vc4disp on HDMI and DSI, vcaudio HDMI + jack, H.264 hardware decode in the Media Player.
 - **Trap (verified 2026-12-05): page tables must be cacheable on the A53.** With the kernel
   defaults (`dwTTBRCacheBits`/`dwPageTableCacheBits` 0: walks non-cacheable) the walker missed the
