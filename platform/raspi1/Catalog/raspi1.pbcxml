@@ -76,7 +76,7 @@
     <Description>Console test app for a serial port: "sertest [COMn:] [baud] [-r]" sends a banner and echoes every byte it receives (with -r, RTS handshake); "sertest [COMn:] [baud] -l" runs a loopback test (TX wired to RX) and reports errors and throughput. Needs the "UART0: serial port COM1" item for COM1. Sets BSP_SERTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_SERTEST</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>SERIAL PORT TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\SERTEST</Path>
@@ -109,7 +109,7 @@
     <Description>Test app that shows every frame the consumer IR receiver driver captures (mark/space durations in microseconds). Needs the "Consumer IR receiver (GPIO)" item (BSP_CIR). Sets BSP_IRTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_IRTEST</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>IR RECEIVER TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\IRTEST</Path>
@@ -153,7 +153,7 @@
     <Description>Full-screen app that times the display driver: solid fills, inverts, scrolling, text, uploads and screen readbacks, about 2 seconds each. Results are shown on screen and in the debug output (lines starting with "gdibench:"). Sets BSP_GDIBENCH=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_GDIBENCH</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>GDI BENCHMARK SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\GDIBENCH</Path>
@@ -164,7 +164,7 @@
     <Description>Full-screen app that animates a YUV image on the vc4disp hardware video overlay (scaled and colour-converted by the VideoCore) in seven phases: YV12 and I420, double and triple buffering, a moving window, clipping, and the ARGB UI plane over the video. Results are shown on screen and in the debug output (lines starting with "ovltest:"). Needs the vc4disp display driver. Sets BSP_OVLTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_OVLTEST</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>VIDEO OVERLAY TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\OVLTEST</Path>
@@ -175,7 +175,7 @@
     <Description>App that shows a fake media-player OSD (translucent bar, progress bar, fades) on the vc4disp UI plane, above the desktop and any video overlay, until its small control window is closed. Start a video player (TCPMP) with it to see the OSD blended over the video. Needs the vc4disp display driver. Sets BSP_OSDTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_OSDTEST</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>OSD TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\OSDTEST</Path>
@@ -186,7 +186,7 @@
     <Description>Test app for the VideoCore hardware video decoder (MMAL over VCHIQ): probes the decoder and logs its ports and accepted formats to the debug output. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ). Sets BSP_VDECTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_VDECTEST</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>HARDWARE VIDEO DECODE TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\VDECTEST</Path>
@@ -208,7 +208,7 @@
     <Description>dsprobeflt.dll is a logging sink filter with a very high merit that takes every video and audio stream, so NOTHING PLAYS while this item is in the image. For finding out what the demultiplexers deliver and what players ask of a renderer. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_DSPROBE</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\DSHOW</Path>
@@ -219,7 +219,7 @@
     <Description>dsprobe.exe without the probe filter: "dsprobe FILE [-t SECONDS]" builds the graph the normal filters make for a media file, logs every filter and pin with its connected media type (and the types offered by pins nothing connected to), runs it and logs its events. Playback is unaffected. Not needed together with "DirectShow probe (test only)", which includes the tool. Sysgen adds DirectShow and the MPEG-4 and MPEG-2 demultiplexers. Sets BSP_DSPROBE_EXE=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_DSPROBE_EXE</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>DIRECTSHOW PROBE SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\DSHOW\DSPROBE</Path>
@@ -331,7 +331,7 @@
     <Description>waveOut test app: plays left/right test tones in several formats and reports timing and position; "audiotest file.wav" plays a file with PlaySound. Sysgen adds the Waveform Audio component (SYSGEN_AUDIO); needs an audio driver. Sets BSP_AUDIOTEST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_AUDIOTEST</Variable>
-    <Location>Applications</Location>
+    <Location>Applications\Testing</Location>
     <SourceCode>
       <Title>AUDIO TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\AUDIOTEST</Path>

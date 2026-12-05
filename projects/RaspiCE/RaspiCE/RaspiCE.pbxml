@@ -155,6 +155,10 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -175,6 +179,10 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -197,6 +205,10 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">

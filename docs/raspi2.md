@@ -10,9 +10,8 @@ driver. Verified on a Pi 3 Model B (Checked, serial log, no KITL): `startup.s` (
 the kernel, `OEMInit` (VFP, memory size), the boot splash, the filesystem, device manager, NDIS and
 networking, GWES with `raspiBasic_ddi` and the Explorer desktop at 1920x1080, the SD card as the
 root file system with the registry hives persisting on it (written at Suspend, mounted again at
-the next boot), and USB (`dwchci`): keyboard, mouse, a USB flash drive and the on-board LAN9514
-(`smsc95xx` attaches and registers; no cable tested yet). Anything else below is unverified unless
-it says so.
+the next boot), and USB (`dwchci`): keyboard, mouse, a USB flash drive and Ethernet on the
+on-board LAN9514 (`smsc95xx`). Anything else below is unverified unless it says so.
 
 ## Using it
 
@@ -30,13 +29,24 @@ it says so.
   see `docs/sdroot.md`), "USB host controller (DWC OTG)" (`BSP_USBHOST`, `DmaBusOffset`
   0xC0000000; see `docs/usb.md`), "USB Ethernet (SMSC LAN95xx)" (`BSP_ETHERNET`, LAN9514 of the
   Pi 2 B / Pi 3 B; see `docs/ethernet.md`).
-- Shutdown: there is no `poweroff.exe` item yet; Start > Suspend halts the board after the
-  registry is flushed (`FSREG: Flushing registry`, then `Calling OEMPowerOff...`). Pulling the
-  power loses registry changes made since the last flush.
+- Applications (shared `src\apps`, junctions): "Shut Down dialog", "CPU Idle Monitor", "System
+  information", "Media Player", "Volume tray icon", and under Applications\Testing "GDI
+  benchmark", "Video overlay test", "OSD test", "IR receiver test", "Serial port test", "Audio
+  test". The sample design selects the first four. Volume tray, audio, overlay, OSD, IR and
+  serial tests need drivers raspi2 does not have yet; `vdectest` and the DirectShow probe come
+  with the VideoCore items.
+- Shutdown: the "Shut Down" desktop shortcut (`poweroff.exe`) or Start > Suspend halt the board
+  after the registry is flushed (`FSREG: Flushing registry`, then `Calling OEMPowerOff...`).
+  Pulling the power loses registry changes made since the last flush.
 - USB power: `OEMInit` powers the USB controller through the property tag "set power state"
   (0x00028001, device 3): `[OAL] PowerUp USB (property): device 3 state 1`. The Pi 3 firmware
   does not answer the legacy power mailbox channel (read rc -1); the OAL falls back to it only if
   the tag fails.
+- ARM clock: the firmware starts the ARM at its minimum and keeps it there until the OS asks for
+  more (raspinfo showed 600 of 1200 MHz on a Pi 3). `OEMInit` (`SetArmClockMax` in `init.c`,
+  shared) reads the maximum (tag 0x00030004) and sets it (0x00038002, "skip turbo" 0) and logs
+  `[OAL] ARM clock: <before> MHz -> <now> MHz (max ...)`. Verified on a Pi 3: 1200 MHz. The
+  firmware still throttles on temperature and under-voltage.
 - File system: the sample design uses the Microsoft "ROM-only File System" and "Hive-based
   Registry" items with `BSP_SDROOT`, as raspi1 does: the card is the root and keeps the registry
   hives. ROM-only without `BSP_SDROOT` (no bootable volume) stops the boot silently after the

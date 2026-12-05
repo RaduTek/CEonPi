@@ -1,0 +1,20 @@
+# Optional BSP applications, shared with raspi1 (junctions to
+# platform\raspi\src\apps, see junctions.txt). They are always built (cheap);
+# whether each one goes into the image is decided in files\platform.bib by
+# its BSP_ variable. vdectest and vcaudiocpl come with the VideoCore items.
+
+DIRS= \
+    idlemon \
+    poweroff \
+    audiotest \
+    voltray \
+    raspinfok \
+    raspinfo \
+    raspinfocpl \
+    gdibench \
+    ovltest \
+    osdtest \
+    irtest \
+    sertest \
+    ceplayer \
+

@@ -41,6 +41,56 @@ ENDIF BSP_USBHOST
 ENDIF BSP_NOUSB !
 ; @CESYSGEN ENDIF CE_MODULES_USBD
 
+;------------ Applications (src\apps, shared with raspi1) -------------------
+; Each one is in the image only with its catalog item's BSP_ variable; the
+; test apps are under Applications\Testing in the catalog.
+IF BSP_IDLEMON
+    idlemon.exe        $(_FLATRELEASEDIR)\idlemon.exe                  NK
+ENDIF BSP_IDLEMON
+; Shut Down dialog; platform.dat puts a shortcut on the desktop.
+IF BSP_POWEROFF
+    poweroff.exe       $(_FLATRELEASEDIR)\poweroff.exe                 NK
+ENDIF BSP_POWEROFF
+; System information and its Control Panel icon.
+IF BSP_RASPINFO
+    raspinfo.exe       $(_FLATRELEASEDIR)\raspinfo.exe                 NK
+    raspinfok.dll      $(_FLATRELEASEDIR)\raspinfok.dll                NK  SHK
+    raspinfocpl.cpl    $(_FLATRELEASEDIR)\raspinfocpl.cpl              NK  SH
+ENDIF BSP_RASPINFO
+IF BSP_GDIBENCH
+    gdibench.exe       $(_FLATRELEASEDIR)\gdibench.exe                 NK
+ENDIF BSP_GDIBENCH
+IF BSP_OVLTEST
+    ovltest.exe        $(_FLATRELEASEDIR)\ovltest.exe                  NK
+ENDIF BSP_OVLTEST
+IF BSP_OSDTEST
+    osdtest.exe        $(_FLATRELEASEDIR)\osdtest.exe                  NK
+ENDIF BSP_OSDTEST
+IF BSP_IRTEST
+    irtest.exe         $(_FLATRELEASEDIR)\irtest.exe                   NK
+ENDIF BSP_IRTEST
+IF BSP_SERTEST
+    sertest.exe        $(_FLATRELEASEDIR)\sertest.exe                  NK
+ENDIF BSP_SERTEST
+; Media Player; platform.dat adds shortcuts, platform.reg file associations.
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+    ceplayer.exe       $(_FLATRELEASEDIR)\ceplayer.exe                 NK
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+; Audio test and volume tray icon (platform.dat starts voltray from
+; \Windows\StartUp); both need an audio driver.
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_AUDIOTEST
+    audiotest.exe      $(_FLATRELEASEDIR)\audiotest.exe                NK
+ENDIF BSP_AUDIOTEST
+IF BSP_VOLTRAY
+    voltray.exe        $(_FLATRELEASEDIR)\voltray.exe                  NK
+ENDIF BSP_VOLTRAY
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
 
 FILES
 ; Boot console font and splash bitmaps, read by the OAL (src\Common\
@@ -50,3 +100,19 @@ FILES
     splashsm.bmp $(_FLATRELEASEDIR)\windowsce_rect.bmp		  NK	U
     ldbar.bmp   $(_FLATRELEASEDIR)\loading_bar.bmp		  NK	U
     ldfill.bmp  $(_FLATRELEASEDIR)\loading_bar_fill.bmp		  NK	U
+; Shortcuts (files\*.lnk, used by platform.dat)
+IF BSP_POWEROFF
+    poweroff.lnk $(_FLATRELEASEDIR)\poweroff.lnk		  NK	SH
+ENDIF BSP_POWEROFF
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+    ceplayer.lnk $(_FLATRELEASEDIR)\ceplayer.lnk		  NK	SH
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VOLTRAY
+    voltray.lnk $(_FLATRELEASEDIR)\voltray.lnk		  NK	SH
+ENDIF BSP_VOLTRAY
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI

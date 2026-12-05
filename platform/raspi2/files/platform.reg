@@ -73,6 +73,141 @@ IF BSP_SDROOT
 ENDIF BSP_SDROOT
 ENDIF BSP_SDHOST
 
+;------------ Applications ---------------------------------------------------
+; Media Player (src\apps\ceplayer, BSP_CEPLAYER=1): file type handlers and
+; associations. ceplayer.cpp LoadMediaTypes() enumerates HKCR\.* keys whose
+; default value is "audiofile", "videofile" or "playlist" to populate its
+; Open dialog, and Explorer launches shell\open\command on double-click.
+; Icons in ceplayer.rc: IDI_APPICON=108, IDI_AUDIOICON=210, IDI_VIDEOICON=211.
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+[HKEY_CLASSES_ROOT\audiofile]
+   @="Audio File"
+   "EditFlags"=dword:00010000
+[HKEY_CLASSES_ROOT\audiofile\DefaultIcon]
+   @="\\Windows\\ceplayer.exe,-210"
+[HKEY_CLASSES_ROOT\audiofile\shell\open\command]
+   @="\\Windows\\ceplayer.exe %1"
+
+[HKEY_CLASSES_ROOT\videofile]
+   @="Video File"
+   "EditFlags"=dword:00010000
+[HKEY_CLASSES_ROOT\videofile\DefaultIcon]
+   @="\\Windows\\ceplayer.exe,-211"
+[HKEY_CLASSES_ROOT\videofile\shell\open\command]
+   @="\\Windows\\ceplayer.exe %1"
+
+[HKEY_CLASSES_ROOT\playlist]
+   @="Media Playlist"
+   "EditFlags"=dword:00010000
+[HKEY_CLASSES_ROOT\playlist\DefaultIcon]
+   @="\\Windows\\ceplayer.exe,-108"
+[HKEY_CLASSES_ROOT\playlist\shell\open\command]
+   @="\\Windows\\ceplayer.exe %1"
+
+; Audio extensions
+[HKEY_CLASSES_ROOT\.wav]
+   @="audiofile"
+   "Content Type"="audio/wav"
+[HKEY_CLASSES_ROOT\.mp3]
+   @="audiofile"
+   "Content Type"="audio/mpeg"
+[HKEY_CLASSES_ROOT\.mpa]
+   @="audiofile"
+   "Content Type"="audio/mpeg"
+[HKEY_CLASSES_ROOT\.mp2]
+   @="audiofile"
+   "Content Type"="audio/mpeg"
+[HKEY_CLASSES_ROOT\.m4a]
+   @="audiofile"
+   "Content Type"="audio/mp4"
+[HKEY_CLASSES_ROOT\.aac]
+   @="audiofile"
+   "Content Type"="audio/aac"
+[HKEY_CLASSES_ROOT\.wma]
+   @="audiofile"
+   "Content Type"="audio/x-ms-wma"
+
+; Video extensions
+[HKEY_CLASSES_ROOT\.mp4]
+   @="videofile"
+   "Content Type"="video/mp4"
+[HKEY_CLASSES_ROOT\.m4v]
+   @="videofile"
+   "Content Type"="video/mp4"
+[HKEY_CLASSES_ROOT\.mp4v]
+   @="videofile"
+   "Content Type"="video/mp4"
+[HKEY_CLASSES_ROOT\.3gp]
+   @="videofile"
+   "Content Type"="video/3gpp"
+[HKEY_CLASSES_ROOT\.mov]
+   @="videofile"
+   "Content Type"="video/quicktime"
+[HKEY_CLASSES_ROOT\.avi]
+   @="videofile"
+   "Content Type"="video/avi"
+[HKEY_CLASSES_ROOT\.divx]
+   @="videofile"
+   "Content Type"="video/avi"
+[HKEY_CLASSES_ROOT\.mpg]
+   @="videofile"
+   "Content Type"="video/mpeg"
+[HKEY_CLASSES_ROOT\.mpeg]
+   @="videofile"
+   "Content Type"="video/mpeg"
+[HKEY_CLASSES_ROOT\.mpe]
+   @="videofile"
+   "Content Type"="video/mpeg"
+[HKEY_CLASSES_ROOT\.m1v]
+   @="videofile"
+   "Content Type"="video/mpeg"
+[HKEY_CLASSES_ROOT\.m2v]
+   @="videofile"
+   "Content Type"="video/mpeg"
+[HKEY_CLASSES_ROOT\.vob]
+   @="videofile"
+   "Content Type"="video/mpeg"
+[HKEY_CLASSES_ROOT\.ts]
+   @="videofile"
+   "Content Type"="video/mp2t"
+[HKEY_CLASSES_ROOT\.wmv]
+   @="videofile"
+   "Content Type"="video/x-ms-wmv"
+[HKEY_CLASSES_ROOT\.wm]
+   @="videofile"
+   "Content Type"="video/x-ms-wm"
+[HKEY_CLASSES_ROOT\.asf]
+   @="videofile"
+   "Content Type"="video/x-ms-asf"
+
+; Playlist extensions
+[HKEY_CLASSES_ROOT\.asx]
+   @="playlist"
+   "Content Type"="video/x-ms-asf"
+[HKEY_CLASSES_ROOT\.wax]
+   @="playlist"
+   "Content Type"="audio/x-ms-wax"
+[HKEY_CLASSES_ROOT\.wvx]
+   @="playlist"
+   "Content Type"="video/x-ms-wvx"
+[HKEY_CLASSES_ROOT\.wmx]
+   @="playlist"
+   "Content Type"="video/x-ms-wmx"
+[HKEY_CLASSES_ROOT\.m3u]
+   @="playlist"
+   "Content Type"="audio/x-mpegurl"
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+
+; Key click and screen tap sounds off. cplmain's Volume & Sounds applet and
+; GWE read these values (LOWORD: 0 = off, 1 = soft, 2 = loud; the stock
+; wceshellfe.reg sets both to 0x10002). voltray keeps writing only "Volume"
+; in the same key.
+[HKEY_CURRENT_USER\ControlPanel\Volume]
+   "Key"=dword:0
+   "Screen"=dword:0
+
 ;------------ USB host (dwchci) ----------------------------------------------
 ; DesignWare OTG host controller driver (src\drivers\dwchci, shared with
 ; raspi1; see docs\usb.md). Catalog item "USB host controller (DWC OTG)"

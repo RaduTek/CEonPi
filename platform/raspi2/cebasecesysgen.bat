@@ -16,6 +16,31 @@ if "%BSP_USBHOST%"=="1" set SYSGEN_USB_HID_CLIENTS=1
 if "%BSP_ETHERNET%"=="1" set SYSGEN_USB=1
 if "%BSP_ETHERNET%"=="1" set SYSGEN_ETHERNET=1
 
+@REM "Audio test (audiotest.exe)": Waveform Audio
+if "%BSP_AUDIOTEST%"=="1" set SYSGEN_AUDIO=1
+
+@REM "Volume tray icon (voltray.exe)": Waveform Audio, Common Control (trackbar),
+@REM Standard Shell (taskbar notification area)
+if "%BSP_VOLTRAY%"=="1" set SYSGEN_AUDIO=1
+if "%BSP_VOLTRAY%"=="1" set SYSGEN_COMMCTRL=1
+if "%BSP_VOLTRAY%"=="1" set SYSGEN_STANDARDSHELL=1
+
+@REM "Serial port test (sertest.exe)": Console Window (console app; also adds
+@REM the command processor)
+if "%BSP_SERTEST%"=="1" set SYSGEN_CONSOLE=1
+
+@REM "System information (raspinfo.exe, raspinfocpl.cpl)": Common Controls (tab
+@REM control), Control Panel
+if "%BSP_RASPINFO%"=="1" set SYSGEN_COMMCTRL=1
+if "%BSP_RASPINFO%"=="1" set SYSGEN_CTLPNL=1
+
+@REM "Media Player (ceplayer.exe)": DirectShow, WMP OCX, Common Controls,
+@REM Common Dialogs
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_DSHOW=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_DSHOW_WMP=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_COMMCTRL=1
+if "%BSP_CEPLAYER%"=="1" set SYSGEN_COMMDLG=1
+
 @REM "SD card host controller (Arasan eMMC)": SD Bus Driver, SD Memory, SD
 @REM Standard Host Controller (the SD headers and libs sdhcbcm builds on), FAT File System,
 @REM Partition Driver

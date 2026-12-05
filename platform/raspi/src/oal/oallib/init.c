@@ -135,6 +135,17 @@ extern BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords);
 #define RASPI_POWER_DEVICE_USB          3
 #define RASPI_POWER_STATE_ON_WAIT       3
 
+// ARM clock (property tags; values = clock id, rate in Hz). The firmware
+// starts the ARM at its minimum clock and leaves it there until the OS asks
+// for more (Pi 3: 600 of 1200 MHz; Pi 1 Model B: min = max = 700 MHz).
+// Set clock rate takes a third word, "skip setting turbo": 0 lets the
+// firmware switch turbo (and its voltage) on when the rate is above the
+// default, as the firmware documentation describes.
+#define RASPI_PROPTAG_GET_CLOCK         0x00030002
+#define RASPI_PROPTAG_GET_MAX_CLOCK     0x00030004
+#define RASPI_PROPTAG_SET_CLOCK         0x00038002
+#define RASPI_CLOCK_ARM                 3
+
 // Used if the firmware query fails: the old fixed value (128 MB).
 #define RASPI_MEM_FALLBACK_END          (0x80000000 + (128 * 1024 * 1024))
 
@@ -260,6 +271,52 @@ void DumpGPIOSettings ()
 	OALLogSerial(L"GPIOPclk[1]          %08x\r\n", pGPIO[2]);
 
 	return;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  SetArmClockMax
+//
+//  Asks the firmware for the ARM's maximum clock and sets it, then logs the
+//  rate the firmware reports back. The firmware still throttles on its own
+//  (temperature, under-voltage). Nothing else in the OAL depends on the ARM
+//  clock: timing uses the 1 MHz system timer.
+//
+static void SetArmClockMax(void)
+{
+	DWORD adwMax[2];
+	DWORD adwSet[3];
+	DWORD adwNow[2];
+	DWORD dwBefore = 0;
+
+	adwNow[0] = RASPI_CLOCK_ARM;
+	adwNow[1] = 0;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_GET_CLOCK, adwNow, 2))
+		dwBefore = adwNow[1];
+
+	adwMax[0] = RASPI_CLOCK_ARM;
+	adwMax[1] = 0;
+	if (!OALMailboxPropertyTag(RASPI_PROPTAG_GET_MAX_CLOCK, adwMax, 2) || (adwMax[1] == 0))
+	{
+		OALLogSerial(TEXT("[OAL] ARM clock: max clock query failed, staying at %d MHz\r\n"),
+			dwBefore / 1000000);
+		return;
+	}
+
+	if (adwMax[1] != dwBefore)
+	{
+		adwSet[0] = RASPI_CLOCK_ARM;
+		adwSet[1] = adwMax[1];
+		adwSet[2] = 0;
+		if (!OALMailboxPropertyTag(RASPI_PROPTAG_SET_CLOCK, adwSet, 3))
+			OALLogSerial(TEXT("[OAL] ARM clock: set clock rate failed\r\n"));
+	}
+
+	adwNow[0] = RASPI_CLOCK_ARM;
+	adwNow[1] = 0;
+	OALMailboxPropertyTag(RASPI_PROPTAG_GET_CLOCK, adwNow, 2);
+	OALLogSerial(TEXT("[OAL] ARM clock: %d MHz -> %d MHz (max %d MHz)\r\n"),
+		dwBefore / 1000000, adwNow[1] / 1000000, adwMax[1] / 1000000);
 }
 
 // ---------------------------------------------------------------------------
@@ -406,6 +463,9 @@ void OEMInit(void)
 		else
 			OALLogSerial(TEXT("[OAL] ***ERROR*** PowerUp USB returned %d\r\n"), rc);
 	}
+
+	// Run the ARM at its maximum clock (the firmware starts it at the minimum).
+	SetArmClockMax();
 
 	// Uncomment below to see the current GPIO settings at kernel start.
 	//DumpGPIOSettings ();

@@ -121,7 +121,8 @@ controller so keyboards, mice and USB Ethernet work.
   unverified). Shared code never hard-codes a peripheral address or bus offset: it uses these
   constants, so the same source builds for each BSP.
 - `src/oal/oallib/` (shared): `init.c` (OEMInit, powers USB on: property tag 0x00028001, the
-  legacy power channel only as fallback; the Pi 3 firmware does not answer that channel), interrupt,
+  legacy power channel only as fallback; the Pi 3 firmware does not answer that channel; sets the
+  ARM to its maximum clock, `SetArmClockMax`: the firmware starts it at the minimum), interrupt,
   timer, debug, UART and IOCTL code. `src/oal/startup/startup.s` (per BSP): `StartUp` and
   `RaspiCpuWaitForInterrupt`. The OAL already maps a USB host SYSINTR to VideoCore IRQ 9.
 - `src/kitl/` and `src/MyKitlCore/`: KITL over the PL011 UART (`kitlSerDrv.c`).
@@ -190,7 +191,10 @@ controller so keyboards, mice and USB Ethernet work.
   System + Hive-based Registry for both BSPs. **`BSP_SDROOT` needs the hive registry** (boot
   phase 1); `platform.reg` sets the phase-1 `Flags` only under `FILESYS_FSREGHIVE`.
 - USB: `BSP_USBHOST` (dwchci, `DmaBusOffset` 0xC0000000) and `BSP_ETHERNET` (smsc95xx, LAN9514)
-  shared from raspi1; keyboard, mouse, flash drive and the LAN9514 attach verified on a Pi 3.
+  shared from raspi1; keyboard, mouse, flash drive and Ethernet verified on a Pi 3.
+- Apps: the `src\apps` items (junctions, `src\apps\dirs` per BSP) except `vdectest` and
+  `vcaudiocpl` (they come with the VideoCore items). Test apps sit under Applications\Testing in
+  both catalogs.
 - **Trap (verified 2026-12-05): page tables must be cacheable on the A53.** With the kernel
   defaults (`dwTTBRCacheBits`/`dwPageTableCacheBits` 0: walks non-cacheable) the walker missed the
   kernel's PTE writes: every new process's main thread looped in `VMProcessPageFault` /

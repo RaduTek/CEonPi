@@ -20,6 +20,17 @@
     <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UsbHost:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Ethernet:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:IdleMon:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:PowerOff:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:RaspInfo:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:CePlayer:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:VolTray:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:GdiBench:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:OvlTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:OsdTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:IrTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:SerTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:AudioTest:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:UartKitl:raspi2">
     <Title>UART0: KITL and serial debug log</Title>
@@ -108,6 +119,127 @@
     <SourceCode>
       <Title>USB ETHERNET DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\SMSC95XX</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:IdleMon:raspi2">
+    <Title>CPU Idle Monitor (demo)</Title>
+    <Description>Small window showing CPU load, idle percentage and GetIdleTime(). Sets BSP_IDLEMON=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_IDLEMON</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>CPU IDLE MONITOR SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\IDLEMON</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:PowerOff:raspi2">
+    <Title>Shut Down dialog (poweroff.exe)</Title>
+    <Description>Dialog with Restart, Power off and Cancel buttons, with a desktop shortcut. Sets BSP_POWEROFF=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_POWEROFF</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>SHUT DOWN DIALOG SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\POWEROFF</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:RaspInfo:raspi2">
+    <Title>System information (raspinfo.exe, raspinfocpl.cpl)</Title>
+    <Description>Tabbed dialog about the board: model, SoC, CPU and frequency, serial number, LAN MAC, firmware version, memory split between GPU and CE, available memory and uptime; also a Control Panel icon "Raspberry Pi Info". The firmware version string needs the VCHIQ driver. VCHIQ is not in the raspi2 BSP yet. Sets BSP_RASPINFO=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_RASPINFO</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>SYSTEM INFORMATION SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\RASPINFO</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:CePlayer:raspi2">
+    <Title>Media Player (ceplayer.exe)</Title>
+    <Description>Classic DirectShow/WMP media player (ported from the Windows CE 6 CEPlayer sample) with desktop and Programs shortcuts and file associations for audio, video and playlist formats. Sysgen adds DirectShow, Windows Media Player OCX, Common Controls and Common Dialogs. Sets BSP_CEPLAYER=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_CEPLAYER</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>MEDIA PLAYER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\CEPLAYER</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:VolTray:raspi2">
+    <Title>Volume tray icon (voltray.exe)</Title>
+    <Description>Speaker icon in the taskbar notification area: click it for a volume slider and a Mute check box (right click: Exit). Started from the Startup folder; no desktop shortcut. Sysgen adds the Waveform Audio, Common Control and Standard Shell components; needs an audio driver. No audio driver is in the raspi2 BSP yet. Sets BSP_VOLTRAY=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_VOLTRAY</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>VOLUME TRAY ICON SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\VOLTRAY</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:GdiBench:raspi2">
+    <Title>GDI benchmark (gdibench.exe)</Title>
+    <Description>Full-screen app that times the display driver: solid fills, inverts, scrolling, text, uploads and screen readbacks, about 2 seconds each. Results are shown on screen and in the debug output (lines starting with "gdibench:"). Sets BSP_GDIBENCH=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_GDIBENCH</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>GDI BENCHMARK SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\GDIBENCH</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:OvlTest:raspi2">
+    <Title>Video overlay test (ovltest.exe)</Title>
+    <Description>Full-screen app that animates a YUV image on the vc4disp hardware video overlay (scaled and colour-converted by the VideoCore) in seven phases: YV12 and I420, double and triple buffering, a moving window, clipping, and the ARGB UI plane over the video. Results are shown on screen and in the debug output (lines starting with "ovltest:"). Needs the vc4disp display driver. vc4disp is not in the raspi2 BSP yet. Sets BSP_OVLTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_OVLTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>VIDEO OVERLAY TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\OVLTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:OsdTest:raspi2">
+    <Title>OSD test (osdtest.exe)</Title>
+    <Description>App that shows a fake media-player OSD (translucent bar, progress bar, fades) on the vc4disp UI plane, above the desktop and any video overlay, until its small control window is closed. Start a video player (TCPMP) with it to see the OSD blended over the video. Needs the vc4disp display driver. vc4disp is not in the raspi2 BSP yet. Sets BSP_OSDTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_OSDTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>OSD TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\OSDTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:IrTest:raspi2">
+    <Title>IR receiver test (irtest.exe)</Title>
+    <Description>Test app that shows every frame the consumer IR receiver driver captures (mark/space durations in microseconds). Needs the "Consumer IR receiver (GPIO)" item (BSP_CIR). The IR receiver driver is not in the raspi2 BSP yet. Sets BSP_IRTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_IRTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>IR RECEIVER TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\IRTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:SerTest:raspi2">
+    <Title>Serial port test (sertest.exe)</Title>
+    <Description>Console test app for a serial port: "sertest [COMn:] [baud] [-r]" sends a banner and echoes every byte it receives (with -r, RTS handshake); "sertest [COMn:] [baud] -l" runs a loopback test (TX wired to RX) and reports errors and throughput. Needs the "UART0: serial port COM1" item for COM1. The COM1 driver is not in the raspi2 BSP yet. Sets BSP_SERTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_SERTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>SERIAL PORT TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\SERTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:AudioTest:raspi2">
+    <Title>Audio test (audiotest.exe)</Title>
+    <Description>waveOut test app: plays left/right test tones in several formats and reports timing and position; "audiotest file.wav" plays a file with PlaySound. Sysgen adds the Waveform Audio component (SYSGEN_AUDIO); needs an audio driver. No audio driver is in the raspi2 BSP yet. Sets BSP_AUDIOTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_AUDIOTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>AUDIO TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\AUDIOTEST</Path>
     </SourceCode>
   </Item>
 </CatalogFile>
