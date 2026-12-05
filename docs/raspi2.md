@@ -8,8 +8,9 @@ BSP through junctions to `platform/raspi` (see AGENTS.md, "Shared code").
 **State:** bring-up. The BSP builds the OAL, serial KITL, the boot console and the basic display
 driver. Verified on a Pi 3 Model B (Checked, serial log, no KITL): `startup.s` (entered in HYP),
 the kernel, `OEMInit` (VFP, memory size), the boot splash, the filesystem, device manager, NDIS and
-networking, GWES with `raspiBasic_ddi` and the Explorer desktop at 1920x1080. Anything else
-below is unverified unless it says so.
+networking, GWES with `raspiBasic_ddi` and the Explorer desktop at 1920x1080, and the SD card as
+`\Storage Card` (`sdhcbcm`: files listed and read). Anything else below is unverified unless it
+says so.
 
 ## Using it
 
@@ -21,8 +22,10 @@ below is unverified unless it says so.
   "On-screen debug output" to show it on the screen as well).
 - Catalog items (`Catalog/raspi2.pbcxml`): "UART0: KITL and serial debug log" (`BSP_UART_KITL`),
   "GPIO17 mode: use as RTS for UART0" (`BSP_UART_RTS`), "On-screen debug output"
-  (`BSP_USEVIDASDEBUGPORT`), "Display: basic framebuffer (raspiBasic_ddi)" (`BSP_RASPIDISPLAY`).
-- File system: there is no SD card driver yet, so the image needs the RAM and ROM file system
+  (`BSP_USEVIDASDEBUGPORT`), "Display: basic framebuffer (raspiBasic_ddi)" (`BSP_RASPIDISPLAY`),
+  "SD card host controller (Arasan eMMC)" (`BSP_SDHOST`, the card as `\Storage Card`, verified on a
+  Pi 3; see `docs/sdhost.md`).
+- File system: until the SD card works as the root file system, the image needs the RAM and ROM file system
   and the RAM-based registry (no persistent registry). With the Microsoft "ROM-only File System"
   item (raspi1 with `BSP_SDROOT`) filesys waits for ever for a bootable volume: the boot stops
   silently after the filesystem starts (verified on a Pi 3).
@@ -77,11 +80,28 @@ below is unverified unless it says so.
   `0x3E7FE000`), outside the 512 MB `OEMAddressTable` view. `InitVideoSystem` (`video.cpp`) takes
   bus address `& 0x3FFFFFFF` as the physical address and maps a framebuffer above 512 MB with
   `NKCreateStaticMapping` (uncached). Verified: the boot splash shows.
+- Page tables (verified on a Pi 3): the OAL hands the kernel inner and outer write-back
+  write-allocate page tables and table walks (`image_cfg.h` `RASPI_TTBR_CACHE_BITS` 0x48,
+  `RASPI_PAGE_TABLE_CACHE_BITS` 0x144, applied by `SetOALGlobalVariables` in `init.c`) and a PTE
+  update barrier (`OEMPTEUpdateBarrier` in `src/oal/cache/flush.c`: clean the entries to the Point
+  of Coherency, ISB). `OEMInit` logs the result (`[OAL] MMU: ...`, `[OAL] Page tables: ...`). See
+  the trap below.
 - Pi 3 facts seen at boot: `CpuId 0x410fd034` (Cortex-A53 r0p4), `FPSID 0x41034034`, firmware
   ARM memory 948 MB (CE uses 512 MB), UART clock 48 MHz.
 
 ## Traps
 
+- **Non-cacheable table walks make every process start crawl.** With the kernel defaults
+  (`dwTTBRCacheBits` and `dwPageTableCacheBits` 0, as on raspi1; TTBR0 then reads `...002`, walks
+  inner and outer non-cacheable) the A53's walker did not see the kernel's page table writes. The
+  main thread of each new process faulted again and again on pages the kernel had already
+  committed (`VMProcessPageFault`, `KC_VMDemandCommit`, `ZeroPage` in the profile) until the line
+  happened to be evicted: seconds per process, the boot stayed on the splash screen with
+  `GetIdleTime` at 0 and no thread charged with the time (toolhelp does not list a process still
+  being created). It got bad enough to stop the boot once the SD stack was in the image. The TI
+  EVM 3530 values (0x8 / 0x140: inner non-cached) did not help; fully cacheable plus the barrier
+  did. Not yet tested which of the two is needed. Found with the OAL tick profiler (AGENTS.md,
+  "Debugging notes").
 - Keep physical `0x0000`-`0x0FFF` reserved (`config.bib` `IRQSTACK 80000000 00001000
   RESERVED`): the ARM stub that parks cores 1-3 lives there.
 - `startup.s` runs with the MMU off at physical `0x8000` while linked at virtual `0x80008000`:

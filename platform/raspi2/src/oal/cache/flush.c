@@ -13,11 +13,20 @@
 
 #include <windows.h>
 #include <ceddk.h>
+#include <oemglobal.h>
 #include <oal_log.h>
 #include <oal_cache.h>
 
 UINT32 OALCacheReadCLIDR(VOID);
 UINT32 OALCacheReadCCSIDR(UINT32 csselr);
+UINT32 OALReadSCTLR(VOID);
+UINT32 OALReadACTLR(VOID);
+UINT32 OALReadTTBR0(VOID);
+UINT32 OALReadTTBR1(VOID);
+UINT32 OALReadTTBCR(VOID);
+UINT32 OALReadPRRR(VOID);
+UINT32 OALReadNMRR(VOID);
+VOID OALInstructionBarrier(VOID);
 
 // Range length from which the whole data cache is done by set/way.
 static UINT32 s_dwDCacheWhole;
@@ -102,6 +111,39 @@ OALCacheGlobalsInit(
     if (s_dwDCacheWhole == 0) {
         s_dwDCacheWhole = 32 * 1024;
     }
+
+    // The MMU as the kernel set it up (OEMInit runs with the MMU on), and the
+    // page table cacheability handed to the kernel (SetOALGlobalVariables).
+    OALLogSerial(L"[OAL] Cache: L1D %u L1I %u L2 %u bytes, line %u\r\n",
+        g_oalCacheInfo.L1DSize, g_oalCacheInfo.L1ISize, g_oalCacheInfo.L2DSize,
+        g_oalCacheInfo.L1DLineSize);
+    OALLogSerial(L"[OAL] MMU: SCTLR %x ACTLR %x TTBCR %x TTBR0 %x TTBR1 %x PRRR %x NMRR %x\r\n",
+        OALReadSCTLR(), OALReadACTLR(), OALReadTTBCR(), OALReadTTBR0(),
+        OALReadTTBR1(), OALReadPRRR(), OALReadNMRR());
+    OALLogSerial(L"[OAL] Page tables: TTBRCacheBits %x PageTableCacheBits %x ARMCacheMode %x PTEUpdateBarrier %x\r\n",
+        g_pOemGlobal->dwTTBRCacheBits, g_pOemGlobal->dwPageTableCacheBits,
+        g_pOemGlobal->dwARMCacheMode, g_pOemGlobal->pfnPTEUpdateBarrier);
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  OEMPTEUpdateBarrier
+//
+//  OEMGlobal pfnPTEUpdateBarrier (installed by init.c): the kernel calls it
+//  after writing cbSize bytes of page table entries at pte. Cleans those
+//  lines to the Point of Coherency (ends with DSB), so the table walker sees
+//  them whatever the walk cacheability, then an ISB.
+//
+void
+OEMPTEUpdateBarrier(
+    LPVOID pte,
+    DWORD cbSize
+    )
+{
+    if (pte != NULL && cbSize != 0) {
+        OALCleanDCacheLines(pte, cbSize);
+    }
+    OALInstructionBarrier();
 }
 
 //------------------------------------------------------------------------------

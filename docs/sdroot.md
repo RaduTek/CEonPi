@@ -124,6 +124,11 @@ The card must be mounted before the shell starts, so the SD drivers load in **bo
 - `SDHCBcm` and `SDBusDriver` get `"Flags"=dword:1000` (`DEVFLAGS_BOOTPHASE_1`, the same pattern as
   `ccfgsvc`): loaded in phase 1 only. Without it the device manager loads a second instance in phase
   2, because its duplicate check (`DeviceContent::IsThisDeviceUnique`) only compares device names.
+- **`BSP_SDROOT` needs the Hive-based Registry** (verified 2026-12-05). Boot phase 1 exists only
+  with hives; with the RAM-based Registry the device manager silently skips the `Flags`=0x1000
+  drivers (no `SDHC:` line, no error), there is no root volume and GWES finds no fonts in
+  `\Windows`, so no desktop. The sample design uses the RAM-based Registry at present (needed by
+  raspi2 before it had an SD driver), so its configurations do not select this item.
 - `Profiles\SDMemory` / `Profiles\SDHCMemory`: `MountAsRoot=1`, `AutoFormat=0`, `AutoPart=0`.
 - SD memory class keys: `"Removable"=dword:0` (read by `sdmemmain.cpp`, default 1). A removable
   volume reports `CE_VOLUME_ATTRIBUTE_REMOVABLE`; the shell (`shcore` `PathIsRemovableDevice`)

@@ -45,6 +45,10 @@
 
 // custom BSP functions
 void RemapOALGlobalFunctions(void);
+#ifdef RASPI_PTE_UPDATE_BARRIER
+// Per-BSP cache library (raspi2: src\oal\cache\flush.c)
+void OEMPTEUpdateBarrier(LPVOID pte, DWORD cbSize);
+#endif
 void SetOALGlobalVariables(void);
 void InitRTC(void);
 
@@ -562,6 +566,16 @@ void RemapOALGlobalFunctions(void)
   //// Specifies cache bits for page tables in Translation Table Base
   //// Register (TTBR) if page table is cacheable (inner/outer)
   //g_pOemGlobal->dwTTBRCacheBits = 0;
+
+  // Per BSP (image_cfg.h): raspi2 (ARMv7) uses the CE 7 ARMv7 reference
+  // values; raspi1 leaves the kernel defaults.
+#ifdef RASPI_TTBR_CACHE_BITS
+  g_pOemGlobal->dwTTBRCacheBits = RASPI_TTBR_CACHE_BITS;
+  g_pOemGlobal->dwPageTableCacheBits = RASPI_PAGE_TABLE_CACHE_BITS;
+#endif
+#ifdef RASPI_PTE_UPDATE_BARRIER
+  g_pOemGlobal->pfnPTEUpdateBarrier = OEMPTEUpdateBarrier;
+#endif
 #endif
 
   return;

@@ -150,6 +150,28 @@ typedef struct {
 
 #define RASPI_CIR_EDGES_HDR                 (3 * sizeof(DWORD))
 
+// IOCTL_HAL_MY_GET_PC_SAMPLES (diagnostic, kernel mode callers only): the OAL's
+// 1 ms tick ISR records the interrupted PC and the current thread ID in a
+// ring of RASPI_PC_SAMPLE_RING entries. Output: RASPI_PC_SAMPLES with the
+// newest samples that fit in the buffer, oldest first; dwCount = samples taken
+// since boot (free running). No input. Handler: OALIoCtlHalGetPcSamples in
+// pcsample.c.
+#define IOCTL_HAL_MY_GET_PC_SAMPLES         CTL_CODE(FILE_DEVICE_HAL, 2048+18, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define RASPI_PC_SAMPLE_RING                1024
+
+typedef struct {
+	DWORD dwPc;             // return address of the interrupted code
+	DWORD dwThreadId;       // current thread when the tick came
+} RASPI_PC_SAMPLE;
+
+typedef struct {
+	DWORD dwCount;          // samples taken since boot
+	DWORD nSamples;         // samples in aSamples
+	RASPI_PC_SAMPLE aSamples[1];
+} RASPI_PC_SAMPLES;
+
+#define RASPI_PC_SAMPLES_HDR                (2 * sizeof(DWORD))
+
 // Structure used by the interrupt code to manage the serial FIFO buffers
 typedef struct {
 	PBYTE pRecvBuff;

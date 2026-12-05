@@ -114,6 +114,26 @@ extern "C" {
 #include <raspi_ioctl.h>
 
 
+// Page table cacheability (OEMGlobal dwTTBRCacheBits / dwPageTableCacheBits),
+// set by SetOALGlobalVariables (init.c). Inner and outer write-back
+// write-allocate for both, so the Cortex-A7/A53 table walker snoops the data
+// cache and sees the kernel's page table writes (as Linux runs these cores):
+//   TTBR: IRGN = 01 (bit 6 = 1, bit 0 = 0), RGN = 01 (bits 4:3) -> 0x48
+//   page table pages, "1BB/AA" format (TEX = 1BB outer, C B = AA inner):
+//   TEX = 101, C = 0, B = 1 -> 0x144
+// With walks non-cacheable (the kernel default, 0) the starting process's
+// main thread looped in VMProcessPageFault / KC_VMDemandCommit for seconds
+// per process (Pi 3). The CE 7 TI EVM 3530 BSP uses 0x8 / 0x140 (inner
+// non-cached); that did not help here. raspi1 does not define them and
+// keeps the kernel defaults.
+#define RASPI_TTBR_CACHE_BITS               0x00000048
+#define RASPI_PAGE_TABLE_CACHE_BITS         0x00000144
+
+// The kernel calls OEMGlobal pfnPTEUpdateBarrier after it writes page table
+// entries; raspi2's cache library (OEMPTEUpdateBarrier, flush.c) cleans
+// them to the Point of Coherency. init.c installs it when this is defined.
+#define RASPI_PTE_UPDATE_BARRIER
+
 // Scheduler timer constants
 #define RESCHED_PERIOD          1               // Reschedule ms
 #define OEM_COUNT_1MS           1000

@@ -1,6 +1,6 @@
 ;
 ; BCM2835 SD host controller driver. The SHC_* stream entry points come from
-; the MDD (SDHCBase.lib); CreateSDHCBcmObject is the controller factory of
+; the MDD (sdhcmain.cpp, a copy of the SDHCBase sources); CreateSDHCBcmObject is the controller factory of
 ; this PDD, named by the registry "ObjectCreationProc" value.
 ;
 LIBRARY         SDHCBCM

@@ -33,6 +33,36 @@ ENDIF BSP_RASPIDISPLAY
 ENDIF BSP_NODISPLAY !
 ; @CESYSGEN ENDIF CE_MODULES_DISPLAY
 
+;------------ SD card --------------------------------------------------------
+; SD host controller driver (src\drivers\sdhcbcm): the Arasan eMMC PDD over
+; the CE standard SD host MDD, PIO only (see docs\sdhost.md). Catalog item
+; "SD card host controller (Arasan eMMC)" (BSP_SDHOST). The card mounts as
+; \Storage Card. The driver routes GPIO48-53 to the Arasan (ALT3) and takes
+; the base clock from the firmware (no BaseClockFrequency here).
+IF BSP_SDHOST
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\SDHCBcm]
+   "Prefix"="SHC"
+   "Dll"="sdhcbcm.dll"
+   "Order"=dword:21
+   "ObjectCreationProc"="CreateSDHCBcmObject"
+   ; Arasan eMMC register window: PERIPHERAL_PA_BASE + 0x300000, 256 bytes.
+   "MemBase"=dword:3F300000
+   "MemLen"=dword:00000100
+   "InterfaceType"=dword:0
+   "BusNumber"=dword:0
+   ; Static SysIntr for GPU IRQ 62, wired in the OAL as SYSINTR_SDHC (= 18).
+   "SysIntr"=dword:12
+   ; The data timeout counter runs off SDCLK: 25 MHz (see docs\sdhost.md).
+   "TimeoutClockFrequency"=dword:017D7840
+   ; PIO only: the Arasan's own SDMA/ADMA2 cannot work on this silicon.
+   "DisableDMA"=dword:1
+   "DisableHighSpeed"=dword:0
+   ; Microseconds to wait after each controller register write (the Arasan
+   ; can lose a write that follows another within two SD clocks; see
+   ; docs\sdhost.md). 0 = no wait, as on raspi1.
+   "WriteDelayUs"=dword:0
+ENDIF BSP_SDHOST
+
 ;------------ Shell and power -----------------------------------------------
 ; Disable shell rect animation
 [HKEY_LOCAL_MACHINE\SYSTEM\GWE]

@@ -16,6 +16,7 @@
     <BspItemId>Item:CEonPi:UartRts:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VidDebug:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:RaspiDisplay:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:SdHost:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:UartKitl:raspi2">
     <Title>UART0: KITL and serial debug log</Title>
@@ -60,6 +61,17 @@
     <SourceCode>
       <Title>BASIC DISPLAY DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\RASPIBASIC_DDI</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:SdHost:raspi2">
+    <Title>SD card host controller (Arasan eMMC)</Title>
+    <Description>SD host controller driver (sdhcbcm.dll): Arasan eMMC PDD over the CE standard SD host MDD, PIO only. Routes the SD card pins (GPIO48-53) to the Arasan and mounts the FAT/exFAT partition of the boot SD card as \Storage Card. Sysgen adds the SD Bus Driver, SD Memory, SD Standard Host Controller, FAT File System and Partition Driver components. Sets BSP_SDHOST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_SDHOST</Variable>
+    <Location>Device Drivers\SD</Location>
+    <SourceCode>
+      <Title>SD HOST CONTROLLER DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\SDHCBCM</Path>
     </SourceCode>
   </Item>
 </CatalogFile>

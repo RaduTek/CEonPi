@@ -177,7 +177,7 @@ controller so keyboards, mice and USB Ethernet work.
   top-left, with the full-width console scrolling below it. The BMPs are uncompressed (`U`) FILES
   entries in `platform.bib`.
 
-## Pi 2/3 BSP (`raspi2`) - bring-up, nothing verified on hardware yet
+## Pi 2/3 BSP (`raspi2`) - bring-up: desktop and SD card verified on a Pi 3
 - **Read `docs/raspi2.md`.** BCM2836/2837, ARMV7 (Cortex-A7 / A53 in AArch32), test boards two
   Pi 3 Model B. Same memory map as raspi1 (512 MB RAM window, peripherals by
   `NKCreateStaticMapping`), peripherals at `0x3F000000`, card file `kernel7.img`.
@@ -185,6 +185,13 @@ controller so keyboards, mice and USB Ethernet work.
   in serial-log images without KITL, prints `raspi2: StartUp in HYP` before the kernel runs.
 - Cache library: our own ARMv7 `src\oal\cache` (CE's `oal_cache_arm.lib` decodes the ARMv6 cache
   type register; platform common never builds the TI OMAP ARMv7 one, `soc` is commented out).
+- **Trap (verified 2026-12-05): page tables must be cacheable on the A53.** With the kernel
+  defaults (`dwTTBRCacheBits`/`dwPageTableCacheBits` 0: walks non-cacheable) the walker missed the
+  kernel's PTE writes: every new process's main thread looped in `VMProcessPageFault` /
+  `KC_VMDemandCommit` for seconds (boot stuck on the splash, `GetIdleTime` 0). raspi2
+  `image_cfg.h` sets `RASPI_TTBR_CACHE_BITS` 0x48 / `RASPI_PAGE_TABLE_CACHE_BITS` 0x144 (inner and
+  outer WB-WA) and `RASPI_PTE_UPDATE_BARRIER` (`OEMPTEUpdateBarrier`, cache `flush.c`); `init.c`
+  applies them. TI's ARMv7 values (0x8/0x140) did not help. Which of the two is needed is untested.
 - Trap (from documentation): cores 1-3 wait in the firmware's ARM stub at physical 0-0xFF, so
   `config.bib` must keep reserving `0x80000000`-`0x80001000` (`IRQSTACK ... RESERVED`).
 
@@ -207,8 +214,11 @@ controller so keyboards, mice and USB Ethernet work.
   (`IOCTL_HAL_MY_GET_EMMC_CLOCK`). `TimeoutClockFrequency` must be 25 MHz (the data timeout runs
   off SDCLK; 200 MHz overflowed the TC field to the minimum window). **SDHCI DMA cannot work** (the
   EMMC FIFO needs DREQ-paced external DMA): keep `DisableDMA=1`.
-- **Build trap:** makeimg takes `platform.reg` from the flat release dir; after editing it, Copy
-  Files to Release Directory before makeimg.
+- **Build trap:** makeimg takes `platform.reg` from the flat release dir. Copy Files to Release
+  Directory (`buildrel.proj`) copies `files\` from the BSP **and then** from the OS design's
+  `cesysgen\platform\<bsp>\files`, so a stale sysgen copy overwrites the fresh one. After editing
+  `platform.reg`/`.bib`, refresh the sysgen copy (a BSP build with sysgen, e.g. Build Solution) or
+  copy the file into the release dir by hand, then makeimg; check the release-dir copy.
 
 ## Display driver (`vc4disp`) - working
 - **Read `docs/display.md`** (D0-D4, cursor, RawFrameBuffer, video overlay, planes, 32 bpp) and
@@ -377,6 +387,12 @@ projects all drive the USB controller. For the SD host, FreeBSD `bcm2835_sdhci.c
 **Check each licence before copying code into this BSP.**
 
 ## Debugging notes
+- **OAL tick profiler** (`src\oal\oallib\pcsample.c`): the 1 ms tick ISR stores the interrupted PC
+  and current thread ID in a 1024-entry ring; `IOCTL_HAL_MY_GET_PC_SAMPLES` (`raspi_ioctl.h`, kernel
+  mode) copies it out. Sees threads toolhelp does not (a process still being created). Resolve
+  kernel/OAL PCs with the section addresses in the release dir's `build.log` (`kernel.dll .text`,
+  `nk.exe .text`) and `kern.map`/`nk.map`. No reader is checked in; write one into a driver or app
+  when needed.
 - Kernel debug output goes through KITL (`KITLOutputDebugString`, `RETAILMSG` and `DEBUGMSG`) to
   Visual Studio's Output window. Ask the user to save it to a file in the shared folder so
   you can read it.

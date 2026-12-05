@@ -2,3 +2,4 @@
 # added as they are brought up on the Pi 2 / 3.
 DIRS= \
     raspibasic_ddi \
+    sdhcbcm \

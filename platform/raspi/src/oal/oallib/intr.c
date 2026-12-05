@@ -25,6 +25,9 @@ DWORD OALRtcCheckAlarm(void);
 // cir.c: timestamps a consumer IR receiver edge; SYSINTR_CIR or SYSINTR_NOP
 DWORD OALCirIsr(void);
 
+// pcsample.c: records the interrupted PC and thread (diagnostic profiler)
+void OALPcSample(ULONG ra);
+
 // Kernel-defined SYSINTRs below SYSINTR_FIRMWARE have no hardware IRQ on this
 // board (nkintr.h: SYSINTR_PROFILE 9, SYSINTR_TIMING 10, SYSINTR_IST_BGT 11,
 // SYSINTR_RTC_ALARM 13, ...). The kernel enables some of them, e.g.
@@ -546,6 +549,9 @@ VidCON_WriteDebugByteExtern('~');
 
 			//update kernel tick
 			CurMSec = CurMSec + 1;
+
+			// Tick PC sampler (pcsample.c, IOCTL_HAL_MY_GET_PC_SAMPLES)
+			OALPcSample(ra);
 
 			// Boot splash loading bar (bootsplash.cpp). Returns at once
 			// unless the animation runs (until the display driver starts).

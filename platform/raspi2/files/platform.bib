@@ -20,6 +20,12 @@ ENDIF BSP_RASPIDISPLAY
 ENDIF BSP_NODISPLAY !
 ; @CESYSGEN ENDIF CE_MODULES_DISPLAY
 
+; SD host controller driver (src\drivers\sdhcbcm, shared with raspi1). Catalog
+; item "SD card host controller (Arasan eMMC)" (BSP_SDHOST).
+IF BSP_SDHOST
+    sdhcbcm.dll        $(_FLATRELEASEDIR)\sdhcbcm.dll                  NK     SHK
+ENDIF BSP_SDHOST
+
 
 FILES
 ; Boot console font and splash bitmaps, read by the OAL (src\Common\

@@ -10,8 +10,12 @@
 //   * the controller object factory the MDD looks up through the registry
 //     "ObjectCreationProc" value.
 //
-// Everything else (register window, SysIntr, base clock) comes from the device
-// registry key - see files\platform.reg.
+// It also routes the SD card pins to the Arasan (GPIO48-53, ALT3) when the
+// firmware left them elsewhere (Pi 3: on the SDHOST controller) and takes the
+// base clock from the firmware when the registry does not give one.
+//
+// Everything else (register window, SysIntr, timeout clock) comes from the
+// device registry key - see files\platform.reg.
 //
 #ifndef _SDHCBCM_H_
 #define _SDHCBCM_H_
@@ -22,6 +26,10 @@
 // cards stay at 25 MHz. See GetCapabilities.
 #define SDHCBCM_DISABLE_HIGH_SPEED_KEY  _T("DisableHighSpeed")
 
+// Device registry value (DWORD, default 0): microseconds to wait after each
+// controller register write (SdhcBcmWriteDelay, sdhcbcm.cpp).
+#define SDHCBCM_WRITE_DELAY_KEY         _T("WriteDelayUs")
+
 // ---------------------------------------------------------------------------
 // Slot subclass. The only override needed for bring-up is GetCapabilities():
 // the Arasan CAPABILITIES register reads 0, so the MDD would otherwise think
@@ -31,6 +39,11 @@ class CSDHCSlotBcm2835 : public CSDHCSlotBase {
 public:
     CSDHCSlotBcm2835() : CSDHCSlotBase() {}
     virtual ~CSDHCSlotBcm2835() {}
+
+    // Routes the SD card pins to the Arasan, then the MDD's Init.
+    virtual BOOL Init(DWORD dwSlot, volatile BYTE *pbRegisters,
+        PSDCARD_HC_CONTEXT pHCDContext, DWORD dwSysIntr, HANDLE hBusAccess,
+        INTERFACE_TYPE interfaceType, DWORD dwBusNumber, CReg *pregDevice);
 
 protected:
     // Return a synthesized capabilities value. The base clock and timeout
@@ -43,6 +56,10 @@ protected:
     // misbehaves with it (FreeBSD bcm2835_sdhci.c SDHCI_QUIRK_DONT_SET_HISPD_BIT).
     // High speed cards still run at 50 MHz, only the bit stays clear.
     virtual VOID SetInterface(PSD_CARD_INTERFACE_EX pInterface);
+
+    // Base clock: registry BaseClockFrequency if set, else the EMMC clock the
+    // firmware reports (IOCTL_HAL_MY_GET_EMMC_CLOCK), else the MDD default.
+    virtual DWORD DetermineMaxClockRate();
 };
 
 

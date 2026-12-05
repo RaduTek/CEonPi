@@ -77,6 +77,10 @@ BOOL OALIoCtlHalGetDeviceInfo(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 BOOL OALIoCtlHalCir(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 					VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
 
+// Tick PC sampler, diagnostic (pcsample.c).
+BOOL OALIoCtlHalGetPcSamples(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
+							 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
+
 // Tells filesys never to delete the registry hives at boot (defined below).
 BOOL OALIoCtlHalGetHiveCleanFlag(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 								 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
@@ -138,6 +142,7 @@ const OAL_IOCTL_HANDLER g_MyoalIoCtlTable[] =
 { IOCTL_HAL_MY_MAILBOX_PROPERTY,              0,  OALIoCtlHalMailboxProperty     },
 { IOCTL_HAL_MY_MAILBOX_ASYNC,                 0,  OALIoCtlHalMailboxAsync        },
 { IOCTL_HAL_MY_CIR,                           0,  OALIoCtlHalCir                 },
+{ IOCTL_HAL_MY_GET_PC_SAMPLES,                0,  OALIoCtlHalGetPcSamples        },
 { IOCTL_HAL_DDI,                              0,  OALIoctlHalDdi   },
 
 // Required Termination
@@ -192,6 +197,7 @@ BOOL OEMIoControl(DWORD dwIoControlCode, LPVOID lpInBuf, DWORD nInBufSize, PVOID
 	if ((dwIoControlCode != IOCTL_HAL_MY_MAILBOX_PROPERTY) &&
 		(dwIoControlCode != IOCTL_HAL_MY_MAILBOX_ASYNC) &&
 		(dwIoControlCode != IOCTL_HAL_MY_CIR) &&
+		(dwIoControlCode != IOCTL_HAL_MY_GET_PC_SAMPLES) &&
 		(dwIoControlCode != IOCTL_HAL_GET_FAST_COUNTER))
 		NKDbgPrintfW(L"OEMIoControl: Code 0x%x Fn:%d\r\n", dwIoControlCode, (dwIoControlCode >> 2) & 0x0fff);
 #endif

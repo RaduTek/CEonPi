@@ -220,6 +220,44 @@ INSTR_ISB_SY    EQU     0xF57FF06F
         RETURN
 
 ;-------------------------------------------------------------------------------
+; VOID OALInstructionBarrier(void) - ISB (OEMPTEUpdateBarrier, flush.c)
+;
+        LEAF_ENTRY OALInstructionBarrier
+        DCD     INSTR_ISB_SY
+        RETURN
+
+;-------------------------------------------------------------------------------
+; MMU configuration readers for the OEMInit log (OALCacheGlobalsInit, flush.c)
+;
+        LEAF_ENTRY OALReadSCTLR
+        mrc     p15, 0, r0, c1, c0, 0           ; SCTLR
+        RETURN
+
+        LEAF_ENTRY OALReadACTLR
+        mrc     p15, 0, r0, c1, c0, 1           ; ACTLR
+        RETURN
+
+        LEAF_ENTRY OALReadTTBR0
+        mrc     p15, 0, r0, c2, c0, 0           ; TTBR0
+        RETURN
+
+        LEAF_ENTRY OALReadTTBR1
+        mrc     p15, 0, r0, c2, c0, 1           ; TTBR1
+        RETURN
+
+        LEAF_ENTRY OALReadTTBCR
+        mrc     p15, 0, r0, c2, c0, 2           ; TTBCR
+        RETURN
+
+        LEAF_ENTRY OALReadPRRR
+        mrc     p15, 0, r0, c10, c2, 0          ; PRRR
+        RETURN
+
+        LEAF_ENTRY OALReadNMRR
+        mrc     p15, 0, r0, c10, c2, 1          ; NMRR
+        RETURN
+
+;-------------------------------------------------------------------------------
 ; DWORD OEMARMCacheMode(void) - C and B bits for cached page table entries:
 ; write-back, as on raspi1 and the CE 7 ARMv7 reference BSP. Must return an
 ; immediate (called before the data sections are set up).
