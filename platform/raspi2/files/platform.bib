@@ -26,6 +26,21 @@ IF BSP_SDHOST
     sdhcbcm.dll        $(_FLATRELEASEDIR)\sdhcbcm.dll                  NK     SHK
 ENDIF BSP_SDHOST
 
+; USB host controller driver (src\drivers\dwchci, shared with raspi1):
+; catalog item "USB host controller (DWC OTG)" (BSP_USBHOST). USB Ethernet
+; (src\drivers\smsc95xx): "USB Ethernet (SMSC LAN95xx)" (BSP_ETHERNET).
+; BSP_NOUSB=1 (standard variable) drops the whole USB stack.
+; @CESYSGEN IF CE_MODULES_USBD
+IF BSP_NOUSB !
+IF BSP_USBHOST
+    dwchci.dll         $(_FLATRELEASEDIR)\dwchci.dll                   NK     SHK
+IF BSP_ETHERNET
+    smsc95xx.dll       $(_FLATRELEASEDIR)\smsc95xx.dll                 NK     SHK
+ENDIF BSP_ETHERNET
+ENDIF BSP_USBHOST
+ENDIF BSP_NOUSB !
+; @CESYSGEN ENDIF CE_MODULES_USBD
+
 
 FILES
 ; Boot console font and splash bitmaps, read by the OAL (src\Common\

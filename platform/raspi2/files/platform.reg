@@ -39,7 +39,14 @@ ENDIF BSP_NODISPLAY !
 ; "SD card host controller (Arasan eMMC)" (BSP_SDHOST). The card mounts as
 ; \Storage Card. The driver routes GPIO48-53 to the Arasan (ALT3) and takes
 ; the base clock from the firmware (no BaseClockFrequency here).
+; With BSP_SDROOT=1 the key goes into the boot hive, together with the SD bus
+; driver (below); only then, or the host loads in phase 1 before its bus
+; driver (DEBUGCHK sdbus.hpp line 200). Never start a comment line with the
+; boot-section marker text: the registry compiler takes it as a marker.
 IF BSP_SDHOST
+IF BSP_SDROOT
+; HIVE BOOT SECTION
+ENDIF BSP_SDROOT
 [HKEY_LOCAL_MACHINE\Drivers\BuiltIn\SDHCBcm]
    "Prefix"="SHC"
    "Dll"="sdhcbcm.dll"
@@ -61,7 +68,163 @@ IF BSP_SDHOST
    ; can lose a write that follows another within two SD clocks; see
    ; docs\sdhost.md). 0 = no wait, as on raspi1.
    "WriteDelayUs"=dword:0
+IF BSP_SDROOT
+; END HIVE BOOT SECTION
+ENDIF BSP_SDROOT
 ENDIF BSP_SDHOST
+
+;------------ USB host (dwchci) ----------------------------------------------
+; DesignWare OTG host controller driver (src\drivers\dwchci, shared with
+; raspi1; see docs\usb.md). Catalog item "USB host controller (DWC OTG)"
+; (BSP_USBHOST). DmaBusOffset: the BCM2836/2837 DMA masters reach ARM RAM
+; through the 0xC0000000 bus alias (RASPI_DMA_BUS_OFFSET, the driver default).
+; @CESYSGEN IF CE_MODULES_USBD
+IF BSP_NOUSB !
+IF BSP_USBHOST
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\DWCUsbHost]
+   "Prefix"="HCD"
+   "Dll"="dwchci.dll"
+   "Order"=dword:30
+   "DmaBusOffset"=dword:C0000000
+ENDIF BSP_USBHOST
+ENDIF BSP_NOUSB !
+; @CESYSGEN ENDIF CE_MODULES_USBD
+
+;------------ USB Ethernet (smsc95xx) ----------------------------------------
+; SMSC LAN9514 (src\drivers\smsc95xx, shared with raspi1; see docs\ethernet.md),
+; the on-board Ethernet of the Pi 2 B and Pi 3 B: USBD loads it for VID 0x0424
+; (1060) / PID 0xEC00 (60416). Catalog item "USB Ethernet (SMSC LAN95xx)"
+; (BSP_ETHERNET), needs BSP_USBHOST. The same DLL is the NDIS miniport
+; (NdisRegisterAdapter "SMSC95XX", "SMSC95XX1"); deliberately no
+; Comm\SMSC95XX\Linkage\Route, the adapter must not come up before the USB
+; device exists. Same keys as raspi1.
+; @CESYSGEN IF CE_MODULES_USBD
+IF BSP_NOUSB !
+IF BSP_USBHOST
+IF BSP_ETHERNET
+[HKEY_LOCAL_MACHINE\Drivers\USB\LoadClients\1060_60416\Default\Default\SMSC95XX]
+   "DLL"="smsc95xx.dll"
+[HKEY_LOCAL_MACHINE\Drivers\USB\ClientDrivers\SMSC95XX]
+   "DLL"="smsc95xx.dll"
+
+[HKEY_LOCAL_MACHINE\Comm\SMSC95XX]
+   "DisplayName"="SMSC LAN95xx USB Ethernet"
+   "Group"="NDIS"
+   "ImagePath"="smsc95xx.dll"
+
+[HKEY_LOCAL_MACHINE\Comm\SMSC95XX1]
+   "DisplayName"="SMSC LAN95xx USB Ethernet"
+   "Group"="NDIS"
+   "ImagePath"="smsc95xx.dll"
+
+; Optional "NetworkAddress"="0252506900AB" here overrides the firmware MAC.
+[HKEY_LOCAL_MACHINE\Comm\SMSC95XX1\Parms]
+   "BusNumber"=dword:0
+   "BusType"=dword:0
+
+[HKEY_LOCAL_MACHINE\Comm\SMSC95XX1\Parms\TcpIp]
+   "EnableDHCP"=dword:1
+   "IpAddress"="0.0.0.0"
+   "Subnetmask"="0.0.0.0"
+   "DefaultGateway"="0.0.0.0"
+   "UseZeroBroadcast"=dword:0
+ENDIF BSP_ETHERNET
+ENDIF BSP_USBHOST
+ENDIF BSP_NOUSB !
+; @CESYSGEN ENDIF CE_MODULES_USBD
+
+;------------ SD card as root file system (BSP_SDROOT) -----------------------
+; Catalog item "SD card as root file system" sets BSP_SDROOT=1. Needs the SD
+; driver (BSP_SDHOST=1). Same settings as platform\raspi1\files\platform.reg
+; (comments there); see docs\sdroot.md.
+;
+; The card's FAT boot partition is mounted as "\" instead of "\Storage Card",
+; and its Windows folder is merged over the ROM image. With the ROM-only file
+; system it is also the bootable volume and keeps the registry hives in
+; \Windows\Registry. The SD drivers load in boot phase 1 (BootVars Flags 3,
+; keys copied into the boot hive, DEVFLAGS_BOOTPHASE_1 on host and bus).
+IF BSP_SDROOT
+IF BSP_SDHOST
+; HIVE BOOT SECTION
+[HKEY_LOCAL_MACHINE\init\BootVars]
+   ; 1 = storage manager, 2 = device manager in boot phase 1
+   "Flags"=dword:3
+
+; @CESYSGEN IF FILESYS_FSYSRAM
+[HKEY_LOCAL_MACHINE\System\StorageManager\AutoLoad\ObjectStore]
+   "MountAsRoot"=dword:0
+; @CESYSGEN ENDIF FILESYS_FSYSRAM
+
+[HKEY_LOCAL_MACHINE\System\StorageManager\Profiles\SDMemory]
+   "Name"="SD Memory Card"
+   "MountAsRoot"=dword:1
+   "AutoFormat"=dword:0
+   "AutoPart"=dword:0
+
+[HKEY_LOCAL_MACHINE\System\StorageManager\Profiles\SDHCMemory]
+   "Name"="SD Memory Card"
+   "MountAsRoot"=dword:1
+   "AutoFormat"=dword:0
+   "AutoPart"=dword:0
+
+; ROM-only file system: the card is the bootable volume (persistent hives).
+; @CESYSGEN IF !FILESYS_FSYSRAM
+[HKEY_LOCAL_MACHINE\System\StorageManager\Profiles\SDMemory]
+   "MountAsBootable"=dword:1
+
+[HKEY_LOCAL_MACHINE\System\StorageManager\Profiles\SDHCMemory]
+   "MountAsBootable"=dword:1
+; @CESYSGEN ENDIF !FILESYS_FSYSRAM
+
+; Boot phase 1 only exists with the Hive-based Registry: with the RAM-based
+; Registry the device manager skips DEVFLAGS_BOOTPHASE_1 drivers without a
+; word (no SD card, no root volume, no desktop), so set the flag only then.
+; @CESYSGEN IF FILESYS_FSREGHIVE
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\SDHCBcm]
+   "Flags"=dword:1000
+; @CESYSGEN ENDIF FILESYS_FSREGHIVE
+
+[HKEY_LOCAL_MACHINE\Drivers\Builtin\SDBusDriver]
+   "Order"=dword:15
+   "Dll"="SDBus.dll"
+   "Prefix"="SDC"
+   "ThreadPriority"=dword:64
+   "RequestListDepth"=dword:30
+   "IClass"=multi_sz:"{20FA98A8-B298-4b32-8D72-C716AEE2FA84}=%b","{6F40791D-300E-44E4-BC38-E0E63CA8375C}=%b"
+; @CESYSGEN IF FILESYS_FSREGHIVE
+   "Flags"=dword:1000
+; @CESYSGEN ENDIF FILESYS_FSREGHIVE
+
+[HKEY_LOCAL_MACHINE\Drivers\SDCARD\ClientDrivers\Class\SDMemory_Class]
+   "Dll"="SDMemory.dll"
+   "Prefix"="DSK"
+   "BlockTransferSize"=dword:40
+   "Profile"="SDMemory"
+   "Removable"=dword:0
+   "IClass"=multi_sz:"{A4E7EDDA-E575-4252-9D6B-4195D48BB865}","{8DD679CE-8AB4-43c8-A14A-EA4963FAA715}"
+
+[HKEY_LOCAL_MACHINE\Drivers\SDCARD\ClientDrivers\Class\SDMemory_Class\High_Capacity]
+   "Dll"="SDMemory.dll"
+   "Prefix"="DSK"
+   "BlockTransferSize"=dword:40
+   "Profile"="SDHCMemory"
+   "Removable"=dword:0
+   "IClass"=multi_sz:"{A4E7EDDA-E575-4252-9D6B-4195D48BB865}","{8DD679CE-8AB4-43c8-A14A-EA4963FAA715}"
+
+[HKEY_LOCAL_MACHINE\System\StorageManager\CleanBoot\FileExclusionList]
+   "\\bootcode.bin"=dword:0
+   "\\start.elf"=dword:0
+   "\\fixup.dat"=dword:0
+   "\\start_cd.elf"=dword:0
+   "\\fixup_cd.dat"=dword:0
+   "\\config.txt"=dword:0
+   "\\kernel.img"=dword:0
+   "\\kernel7.img"=dword:0
+   "\\overlays"=dword:0
+   "\\Windows"=dword:0
+; END HIVE BOOT SECTION
+ENDIF BSP_SDHOST
+ENDIF BSP_SDROOT
 
 ;------------ Shell and power -----------------------------------------------
 ; Disable shell rect animation

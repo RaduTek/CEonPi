@@ -128,6 +128,13 @@ extern BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords);
 //
 #define RASPI_PROPTAG_GET_ARM_MEMORY    0x00010005
 
+// Property tag "set power state": values = device id, state. State bit 0 = on,
+// bit 1 = wait until the device is stable; in the response bit 0 = on now,
+// bit 1 = no such device. Device 3 = the USB host controller.
+#define RASPI_PROPTAG_SET_POWER_STATE   0x00028001
+#define RASPI_POWER_DEVICE_USB          3
+#define RASPI_POWER_STATE_ON_WAIT       3
+
 // Used if the firmware query fails: the old fixed value (128 MB).
 #define RASPI_MEM_FALLBACK_END          (0x80000000 + (128 * 1024 * 1024))
 
@@ -272,6 +279,7 @@ void OEMInit(void)
     //BOOL *bCleanBootFlag;
 	int rc;
 	DWORD dw;
+	DWORD adwPower[2];
 
 	OEMWriteDebugString (TEXT("\r\nOEMInit++\r\n"));
 
@@ -375,17 +383,29 @@ void OEMInit(void)
 	//OEMWriteDebugString (TEXT("HALT in OEMInit\r\n"));
 	//while(1);
 
-	// Power on USB
-	rc = MailboxSendMail (0, MAILBOX_CHAN_POWER, 0x08);
-	dw = 0;
-	if (rc == 0)
+	// Power on USB through the property interface. The Pi 3 firmware does not
+	// answer the legacy power channel (MailboxGetMail rc -1), so that is only
+	// the fallback when the tag fails.
+	adwPower[0] = RASPI_POWER_DEVICE_USB;
+	adwPower[1] = RASPI_POWER_STATE_ON_WAIT;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_SET_POWER_STATE, adwPower, 2))
 	{
-		// Get back status
-		rc = MailboxGetMail (0, MAILBOX_CHAN_POWER, &dw);
-		OALLogSerial(TEXT("[OAL] PowerUp USB status %x rc %d\r\n"), dw, rc);
+		OALLogSerial(TEXT("[OAL] PowerUp USB (property): device %d state %x\r\n"),
+			adwPower[0], adwPower[1]);
 	}
 	else
-		OALLogSerial(TEXT("OAL] ***ERROR*** PowerUp USB returned %d\r\n"), rc);
+	{
+		rc = MailboxSendMail (0, MAILBOX_CHAN_POWER, 0x08);
+		dw = 0;
+		if (rc == 0)
+		{
+			// Get back status
+			rc = MailboxGetMail (0, MAILBOX_CHAN_POWER, &dw);
+			OALLogSerial(TEXT("[OAL] PowerUp USB (power channel) status %x rc %d\r\n"), dw, rc);
+		}
+		else
+			OALLogSerial(TEXT("[OAL] ***ERROR*** PowerUp USB returned %d\r\n"), rc);
+	}
 
 	// Uncomment below to see the current GPIO settings at kernel start.
 	//DumpGPIOSettings ();

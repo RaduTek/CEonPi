@@ -3,3 +3,5 @@
 DIRS= \
     raspibasic_ddi \
     sdhcbcm \
+    dwchci \
+    smsc95xx \

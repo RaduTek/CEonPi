@@ -100,6 +100,9 @@ drops the RAM file system (`fsysram`), which reserves about 15% of RAM (`FSRAMPE
 - `kernel.img` does not shrink (the RAM FS is not in the image); the gain is RAM and a boot that is
   guaranteed to wait for the card.
 - Do not select ROM-only without `BSP_SDROOT=1`: there is then no bootable volume for the hives.
+- The hives belong to one BSP. A card that holds both `kernel.img` (raspi1) and `kernel7.img`
+  (raspi2) would give both the same `\Windows\Registry`: use one card per BSP, or delete
+  `\Windows\Registry` when moving a card to the other board (not tried).
 - Build: tick ROM-only File System, **Sysgen** (the `@CESYSGEN` conditions in `platform.reg` and
   `config.bib` are filtered by the BSP build), then Make Run-Time Image. The OAL changed, so check
   `nk.map` for `OALIoCtlHalGetHiveCleanFlag`.
@@ -124,11 +127,14 @@ The card must be mounted before the shell starts, so the SD drivers load in **bo
 - `SDHCBcm` and `SDBusDriver` get `"Flags"=dword:1000` (`DEVFLAGS_BOOTPHASE_1`, the same pattern as
   `ccfgsvc`): loaded in phase 1 only. Without it the device manager loads a second instance in phase
   2, because its duplicate check (`DeviceContent::IsThisDeviceUnique`) only compares device names.
-- **`BSP_SDROOT` needs the Hive-based Registry** (verified 2026-12-05). Boot phase 1 exists only
-  with hives; with the RAM-based Registry the device manager silently skips the `Flags`=0x1000
-  drivers (no `SDHC:` line, no error), there is no root volume and GWES finds no fonts in
-  `\Windows`, so no desktop. The sample design uses the RAM-based Registry at present (needed by
-  raspi2 before it had an SD driver), so its configurations do not select this item.
+- **Use `BSP_SDROOT` with the Hive-based Registry.** Boot phase 1 exists only with hives. With
+  the RAM-based Registry the device manager silently skipped the `Flags`=0x1000 drivers (verified
+  2026-12-05: no `SDHC:` line, no error, no root volume, GWES found no fonts in `\Windows`, no
+  desktop). `platform.reg` now sets those `Flags` only under `@CESYSGEN IF FILESYS_FSREGHIVE`,
+  so with the RAM-based Registry the drivers load in the normal device manager pass; whether the
+  card is then mounted before GWES needs it is untested. (A `#error` in the `@CESYSGEN ELSE`
+  branch, as `common.reg` does, would break makeimg whenever the unfiltered BSP `platform.reg`
+  reaches the release dir.)
 - `Profiles\SDMemory` / `Profiles\SDHCMemory`: `MountAsRoot=1`, `AutoFormat=0`, `AutoPart=0`.
 - SD memory class keys: `"Removable"=dword:0` (read by `sdmemmain.cpp`, default 1). A removable
   volume reports `CE_VOLUME_ATTRIBUTE_REMOVABLE`; the shell (`shcore` `PathIsRemovableDevice`)

@@ -317,8 +317,13 @@ IF BSP_SDHOST
    "MountAsBootable"=dword:1
 ; @CESYSGEN ENDIF !FILESYS_FSYSRAM
 
+; Boot phase 1 only exists with the Hive-based Registry: with the RAM-based
+; Registry the device manager skips DEVFLAGS_BOOTPHASE_1 drivers without a
+; word (no SD card, no root volume, no desktop), so set the flag only then.
+; @CESYSGEN IF FILESYS_FSREGHIVE
 [HKEY_LOCAL_MACHINE\Drivers\BuiltIn\SDHCBcm]
    "Flags"=dword:1000
+; @CESYSGEN ENDIF FILESYS_FSREGHIVE
 
 [HKEY_LOCAL_MACHINE\Drivers\Builtin\SDBusDriver]
    "Order"=dword:15
@@ -327,7 +332,9 @@ IF BSP_SDHOST
    "ThreadPriority"=dword:64
    "RequestListDepth"=dword:30
    "IClass"=multi_sz:"{20FA98A8-B298-4b32-8D72-C716AEE2FA84}=%b","{6F40791D-300E-44E4-BC38-E0E63CA8375C}=%b"
+; @CESYSGEN IF FILESYS_FSREGHIVE
    "Flags"=dword:1000
+; @CESYSGEN ENDIF FILESYS_FSREGHIVE
 
 [HKEY_LOCAL_MACHINE\Drivers\SDCARD\ClientDrivers\Class\SDMemory_Class]
    "Dll"="SDMemory.dll"

@@ -120,7 +120,8 @@ controller so keyboards, mice and USB Ethernet work.
   and structures; `image_cfg.h` includes it), the driver/app API headers, `dwcRegs.h` (unused,
   unverified). Shared code never hard-codes a peripheral address or bus offset: it uses these
   constants, so the same source builds for each BSP.
-- `src/oal/oallib/` (shared): `init.c` (OEMInit, powers USB on through the mailbox), interrupt,
+- `src/oal/oallib/` (shared): `init.c` (OEMInit, powers USB on: property tag 0x00028001, the
+  legacy power channel only as fallback; the Pi 3 firmware does not answer that channel), interrupt,
   timer, debug, UART and IOCTL code. `src/oal/startup/startup.s` (per BSP): `StartUp` and
   `RaspiCpuWaitForInterrupt`. The OAL already maps a USB host SYSINTR to VideoCore IRQ 9.
 - `src/kitl/` and `src/MyKitlCore/`: KITL over the PL011 UART (`kitlSerDrv.c`).
@@ -177,7 +178,7 @@ controller so keyboards, mice and USB Ethernet work.
   top-left, with the full-width console scrolling below it. The BMPs are uncompressed (`U`) FILES
   entries in `platform.bib`.
 
-## Pi 2/3 BSP (`raspi2`) - bring-up: desktop and SD card verified on a Pi 3
+## Pi 2/3 BSP (`raspi2`) - bring-up: desktop, SD root, USB verified on a Pi 3
 - **Read `docs/raspi2.md`.** BCM2836/2837, ARMV7 (Cortex-A7 / A53 in AArch32), test boards two
   Pi 3 Model B. Same memory map as raspi1 (512 MB RAM window, peripherals by
   `NKCreateStaticMapping`), peripherals at `0x3F000000`, card file `kernel7.img`.
@@ -185,6 +186,11 @@ controller so keyboards, mice and USB Ethernet work.
   in serial-log images without KITL, prints `raspi2: StartUp in HYP` before the kernel runs.
 - Cache library: our own ARMv7 `src\oal\cache` (CE's `oal_cache_arm.lib` decodes the ARMv6 cache
   type register; platform common never builds the TI OMAP ARMv7 one, `soc` is commented out).
+- SD: `BSP_SDHOST` and `BSP_SDROOT` items as on raspi1; the sample design uses ROM-only File
+  System + Hive-based Registry for both BSPs. **`BSP_SDROOT` needs the hive registry** (boot
+  phase 1); `platform.reg` sets the phase-1 `Flags` only under `FILESYS_FSREGHIVE`.
+- USB: `BSP_USBHOST` (dwchci, `DmaBusOffset` 0xC0000000) and `BSP_ETHERNET` (smsc95xx, LAN9514)
+  shared from raspi1; keyboard, mouse, flash drive and the LAN9514 attach verified on a Pi 3.
 - **Trap (verified 2026-12-05): page tables must be cacheable on the A53.** With the kernel
   defaults (`dwTTBRCacheBits`/`dwPageTableCacheBits` 0: walks non-cacheable) the walker missed the
   kernel's PTE writes: every new process's main thread looped in `VMProcessPageFault` /
@@ -402,3 +408,9 @@ projects all drive the USB controller. For the SD host, FreeBSD `bcm2835_sdhci.c
   `0 Errors`: an active **KITL connection holds a lock on the release-dir DLL**. Stop the
   KITL/debugger connection, then rebuild. Confirm by comparing the cesysgen target DLL timestamp
   (newer) with the one in `...\RelDir\raspi1_ARMV6_Debug\` (stale).
+- `U1073: don't know how to make '...\cesysgen\oak\lib\<cpu>\<cfg>\oemmain.lib'` in `oalexe`:
+  a BSP-only build (`blddemo -qbsp`: Build Current BSP and Subprojects, Sysgen BSP) ran after a
+  catalog item or SYSGEN change. blddemo sees "Sysgen or _TGT setting's changed", cleans the
+  whole `cesysgen` folder, but `-qbsp` only re-sysgens the platform, so the public sysgen output
+  (`oemmain.lib`, ...) is gone. After changing items run a full Sysgen (or Build Solution); BSP-only
+  builds are fine again once that has run.

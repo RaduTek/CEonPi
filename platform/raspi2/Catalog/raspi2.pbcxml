@@ -17,6 +17,9 @@
     <BspItemId>Item:CEonPi:VidDebug:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:RaspiDisplay:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdHost:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:UsbHost:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Ethernet:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:UartKitl:raspi2">
     <Title>UART0: KITL and serial debug log</Title>
@@ -72,6 +75,39 @@
     <SourceCode>
       <Title>SD HOST CONTROLLER DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\SDHCBCM</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:SdRoot:raspi2">
+    <Title>SD card as root file system</Title>
+    <Description>Mounts the SD card (the FAT boot partition) as the root file system instead of \Storage Card. Its Windows folder is merged into \Windows over the ROM image, and files on the card persist across reboots. With the ROM-only File System and the Hive-based Registry the card also holds the registry hives, so registry changes persist. The SD drivers load in boot phase 1 (needs the Hive-based Registry). Requires &quot;SD card host controller (Arasan eMMC)&quot;. Sysgen adds the SD Bus Driver, SD Memory, SD Standard Host Controller, FAT File System and Partition Driver components. Sets BSP_SDROOT=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_SDROOT</Variable>
+    <Location>Storage</Location>
+    <SourceCode>
+      <Title>SD ROOT REGISTRY SETTINGS</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\FILES</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:UsbHost:raspi2">
+    <Title>USB host controller (DWC OTG)</Title>
+    <Description>USB host controller driver (dwchci.dll) for the Synopsys DesignWare OTG core: low, full and high speed devices, hubs (split transactions), control, bulk and interrupt transfers. Needed for keyboards, mice, mass storage and USB Ethernet. Sysgen adds the USB Host Support and USB HID Keyboard and Mouse components; add other class drivers (e.g. USB Storage Class Driver) yourself. Sets BSP_USBHOST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_USBHOST</Variable>
+    <Location>Device Drivers\USB</Location>
+    <SourceCode>
+      <Title>USB HOST CONTROLLER DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\DWCHCI</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Ethernet:raspi2">
+    <Title>USB Ethernet (SMSC LAN95xx)</Title>
+    <Description>USB Ethernet driver (smsc95xx.dll, USB client and NDIS miniport) for the SMSC LAN9514 built into the Pi 2 Model B and Pi 3 Model B (0424:ec00), with the MAC address from the firmware and DHCP. The Pi 3 Model B+ (LAN7515) is not supported. Requires &quot;USB host controller (DWC OTG)&quot;. Sysgen adds the USB Host Support and Wired Local Area Network (NDIS, TCP/IP) components. Sets BSP_ETHERNET=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_ETHERNET</Variable>
+    <Location>Device Drivers\Ethernet</Location>
+    <SourceCode>
+      <Title>USB ETHERNET DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\SMSC95XX</Path>
     </SourceCode>
   </Item>
 </CatalogFile>

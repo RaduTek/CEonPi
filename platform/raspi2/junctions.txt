@@ -5,6 +5,8 @@ src\sharedinc
 src\Common\VidConDebugOut
 src\drivers\raspiBasic_ddi
 src\drivers\sdhcbcm
+src\drivers\dwchci
+src\drivers\smsc95xx
 src\oal\oallib
 src\kitl
 src\MyKitlCore

@@ -8,9 +8,11 @@ BSP through junctions to `platform/raspi` (see AGENTS.md, "Shared code").
 **State:** bring-up. The BSP builds the OAL, serial KITL, the boot console and the basic display
 driver. Verified on a Pi 3 Model B (Checked, serial log, no KITL): `startup.s` (entered in HYP),
 the kernel, `OEMInit` (VFP, memory size), the boot splash, the filesystem, device manager, NDIS and
-networking, GWES with `raspiBasic_ddi` and the Explorer desktop at 1920x1080, and the SD card as
-`\Storage Card` (`sdhcbcm`: files listed and read). Anything else below is unverified unless it
-says so.
+networking, GWES with `raspiBasic_ddi` and the Explorer desktop at 1920x1080, the SD card as the
+root file system with the registry hives persisting on it (written at Suspend, mounted again at
+the next boot), and USB (`dwchci`): keyboard, mouse, a USB flash drive and the on-board LAN9514
+(`smsc95xx` attaches and registers; no cable tested yet). Anything else below is unverified unless
+it says so.
 
 ## Using it
 
@@ -24,11 +26,22 @@ says so.
   "GPIO17 mode: use as RTS for UART0" (`BSP_UART_RTS`), "On-screen debug output"
   (`BSP_USEVIDASDEBUGPORT`), "Display: basic framebuffer (raspiBasic_ddi)" (`BSP_RASPIDISPLAY`),
   "SD card host controller (Arasan eMMC)" (`BSP_SDHOST`, the card as `\Storage Card`, verified on a
-  Pi 3; see `docs/sdhost.md`).
-- File system: until the SD card works as the root file system, the image needs the RAM and ROM file system
-  and the RAM-based registry (no persistent registry). With the Microsoft "ROM-only File System"
-  item (raspi1 with `BSP_SDROOT`) filesys waits for ever for a bootable volume: the boot stops
-  silently after the filesystem starts (verified on a Pi 3).
+  Pi 3; see `docs/sdhost.md`), "SD card as root file system" (`BSP_SDROOT`, verified on a Pi 3;
+  see `docs/sdroot.md`), "USB host controller (DWC OTG)" (`BSP_USBHOST`, `DmaBusOffset`
+  0xC0000000; see `docs/usb.md`), "USB Ethernet (SMSC LAN95xx)" (`BSP_ETHERNET`, LAN9514 of the
+  Pi 2 B / Pi 3 B; see `docs/ethernet.md`).
+- Shutdown: there is no `poweroff.exe` item yet; Start > Suspend halts the board after the
+  registry is flushed (`FSREG: Flushing registry`, then `Calling OEMPowerOff...`). Pulling the
+  power loses registry changes made since the last flush.
+- USB power: `OEMInit` powers the USB controller through the property tag "set power state"
+  (0x00028001, device 3): `[OAL] PowerUp USB (property): device 3 state 1`. The Pi 3 firmware
+  does not answer the legacy power mailbox channel (read rc -1); the OAL falls back to it only if
+  the tag fails.
+- File system: the sample design uses the Microsoft "ROM-only File System" and "Hive-based
+  Registry" items with `BSP_SDROOT`, as raspi1 does: the card is the root and keeps the registry
+  hives. ROM-only without `BSP_SDROOT` (no bootable volume) stops the boot silently after the
+  filesystem starts (verified on a Pi 3); for an image without the SD items use the RAM and ROM
+  file system and the RAM-based registry instead.
 - SD card: copy `<release dir>\sdcard` to a FAT32 card. It holds `kernel7.img`, which the Pi 2
   and Pi 3 firmware loads by default (a Pi 1 loads `kernel.img`, so one card can hold both
   BSPs' kernels). Serial: GPIO14 TX, GPIO15 RX, 115200 8N1, as on the Pi 1.
