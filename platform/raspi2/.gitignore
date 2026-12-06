@@ -18,6 +18,8 @@
 /src/apps/raspinfocpl
 /src/apps/raspinfok
 /src/apps/sertest
+/src/apps/memtest
+/src/apps/cputest
 /src/apps/voltray
 /src/Common/vcmmal
 /src/dshow

@@ -16,5 +16,7 @@ DIRS= \
     vdectest \
     irtest \
     sertest \
+    memtest \
+    cputest \
     ceplayer \
 

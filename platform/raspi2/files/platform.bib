@@ -170,6 +170,19 @@ ENDIF BSP_IRTEST
 IF BSP_SERTEST
     sertest.exe        $(_FLATRELEASEDIR)\sertest.exe                  NK
 ENDIF BSP_SERTEST
+
+; Memory test (src\apps\memtest): commits most of the free RAM and checks it
+; with address patterns. Catalog item "Memory test (memtest.exe)" (BSP_MEMTEST).
+IF BSP_MEMTEST
+    memtest.exe        $(_FLATRELEASEDIR)\memtest.exe                  NK
+ENDIF BSP_MEMTEST
+
+; Multi-core test (src\apps\cputest): processors, throughput, counters and a
+; cache-coherency ping-pong. Catalog item "Multi-core test (cputest.exe)"
+; (BSP_CPUTEST).
+IF BSP_CPUTEST
+    cputest.exe        $(_FLATRELEASEDIR)\cputest.exe                  NK
+ENDIF BSP_CPUTEST
 ; Media Player; platform.dat adds shortcuts, platform.reg file associations.
 ; @CESYSGEN IF DIRECTX_MODULES_MSDXM
 IF BSP_CEPLAYER

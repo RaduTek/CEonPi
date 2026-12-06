@@ -41,6 +41,8 @@
     <BspItemId>Item:CEonPi:OsdTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:IrTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SerTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:MemTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:CpuTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:AudioTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UartCom1:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Cir:raspi2</BspItemId>
@@ -266,6 +268,28 @@
     <SourceCode>
       <Title>SERIAL PORT TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\SERTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:MemTest:raspi2">
+    <Title>Memory test (memtest.exe)</Title>
+    <Description>Console test app for RAM: "memtest [MB] [-p passes] [-c chunkMB] [-h seconds]" commits MB megabytes (default: the available memory but 16 MB), writes every word with a pattern made from its address and the pass, then reads it all back and reports errors and MB/s. On 1 GB boards this covers the RAM above 512 MB. -h keeps the memory for a while so a second memtest can run (one process cannot reserve much more than 1 GB). Sets BSP_MEMTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_MEMTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>MEMORY TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\MEMTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:CpuTest:raspi2">
+    <Title>Multi-core test (cputest.exe)</Title>
+    <Description>Console test app for multiple processors: "cputest [-t threads] [-s seconds] [-a] [-n rounds]" lists the processors (state, idle time), measures throughput with one and with several busy threads (speed-up, load per processor, -a pins threads), checks interlocked and critical-section counters, and runs a ping-pong between processors 1 and 2 that checks a shared buffer every round (cache coherency, memory ordering). Works on one processor too. Sets BSP_CPUTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_CPUTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>MULTI-CORE TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\CPUTEST</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:AudioTest:raspi2">

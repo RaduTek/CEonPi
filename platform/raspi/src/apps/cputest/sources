@@ -1,0 +1,18 @@
+# Multi-core test app (src\apps\cputest, cputest.exe).
+#
+# Console app: processor count and state, throughput with one and with
+# several threads, atomic / locked counters, and a cache-coherency ping-pong
+# between processors. Included in the image only when BSP_CPUTEST=1 (catalog
+# item "Multi-core test (cputest.exe)"), which also adds the console window
+# (cebasecesysgen.bat).
+
+TARGETNAME=cputest
+TARGETTYPE=PROGRAM
+EXEENTRY=mainWCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    cputest.cpp
