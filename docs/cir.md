@@ -3,7 +3,8 @@
 Status: works on a Pi 1 Model B and a Pi Zero. Capture and the RC6 / NEC decoders verified on a
 Pi 1 Model B with a GPIO18 receiver, an
 RC6 MCE remote and two NEC remotes. Key injection for Windows Media Center remotes (built-in key
-map) verified. NEC remotes have no key map.
+map) verified. NEC remotes have no key map. The raspi2 BSP (Pi 2/3) has the same items and
+registry; the receiver works on a Pi 3 too.
 
 ## Use
 
@@ -29,7 +30,7 @@ map) verified. NEC remotes have no key map.
 - `irtest.exe` shows every frame: protocol, scancode, address, command, toggle / repeat, and the
   durations of undecoded frames (`+` marks, `-` spaces, in us). `irtest /raw` shows the durations
   of every frame.
-- Applications: `CIR1:` with `IOCTL_CIR_GET_FRAME` (`src\INC\cirapi.h`, which also documents
+- Applications: `CIR1:` with `IOCTL_CIR_GET_FRAME` (`src\sharedinc\cirapi.h`, which also documents
   the decoded fields).
 
 ## Protocols

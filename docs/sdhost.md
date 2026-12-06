@@ -33,9 +33,12 @@ FAT/exFAT partition mounts, and files read and write through Explorer. **All tra
 
 - **Controller:** Arasan eMMC / SDHCI at `0x20300000`, SDHCI spec version 3.00
   (`HOST_VERSION = 0x9902`). GPU IRQ 62, wired in the OAL as `SYSINTR_SDHC` (= 18).
-- **Pin routing:** the SD card is on GPIO 48-53 in **ALT3**, which the firmware selects by default,
-  so no pin re-route or `config.txt` change is needed. (The other SD controller, the Broadcom
-  SDHOST at `0x20202000`, is *not* used - it has no datasheet and no CE MDD.)
+- **Pin routing:** the SD card is on GPIO 48-53; **ALT3** connects them to the Arasan, ALT0 to the
+  other SD controller, the Broadcom SDHOST (*not* used: no datasheet, no CE MDD). The Pi 1 firmware
+  leaves them in ALT3 (verified). Linux on the Pi 3 runs the card on the SDHOST and the Arasan on
+  GPIO 34-39 (ALT3, Wi-Fi), so the PDD's `Init` (`RouteSdPins`) checks: if GPIO 48-53 are not all
+  ALT3 it sets pull-ups on CMD/DAT0-3 and ALT3, and GPIO 34-39 in ALT3 become inputs. The log line
+  `SDHC: GPIO48-53 function ...` shows what it found. No `config.txt` change.
 - **`CAPABILITIES` register reads 0** on the BCM2835 Arasan (the SDHCI "missing caps" quirk), so the
   PDD must synthesize it.
 
@@ -60,21 +63,43 @@ is the stock MDD.
 |---|---|---|
 | `MemBase` / `MemLen` | `0x20300000` / `0x100` | Arasan register window (Internal bus) |
 | `SysIntr` | `0x12` (18) | Static `SYSINTR_SDHC`, wired in the OAL for GPU IRQ 62 |
-| `BaseClockFrequency` | `200000000` | VideoCore EMMC clock (see below) |
+| `BaseClockFrequency` | `200000000` | raspi1 only; without it the PDD asks the firmware |
 | `TimeoutClockFrequency` | `25000000` | SDCLK, drives the data-timeout counter (see below) |
 | `DisableDMA` | `1` | PIO only; DMA does not work on this controller |
+| `WriteDelayUs` | raspi2 `0`, raspi1 unset (0) | Wait after each register write (see below) |
 
 ### OAL support added for the SD host
 
 - **`IOCTL_HAL_MY_GET_EMMC_CLOCK`** (`src/oal/oallib/ioctl.c`) - returns the VideoCore EMMC base
-  clock (200 MHz) read via the mailbox "get clock rate" property tag. The Arasan `CAPABILITIES`
-  register carries no base-clock field, so the PDD feeds this to the MDD as `BaseClockFrequency`.
+  clock (200 MHz on a Pi 1) read via the mailbox "get clock rate" property tag. The Arasan
+  `CAPABILITIES` register carries no base-clock field. `DetermineMaxClockRate` in the PDD uses a
+  registry `BaseClockFrequency` if present (raspi1), else this IOCTL (raspi2), and logs
+  `SDHC: base clock <Hz> (<source>)`.
 - **`IOCTL_HAL_GET_CACHE_INFO`** - the stock handler (`OALIoCtlHalGetCacheInfo`) was commented out
   of this BSP's OAL IOCTL table; it is now enabled. Without it `CeGetCacheInfo()` returns FALSE,
   which the MDD's DMA path asserts on. It is not exercised by the PIO path but is correct to have
   and is required by any future DMA path.
 
-## Two hardware traps worth remembering
+### The MDD is built from a copy
+
+The driver no longer links the prebuilt `SDHCBase.lib`: `sdhc.cpp`, `sdhcdma.cpp`, `sdhcmain.cpp`,
+`sdhcslot.cpp` and their headers are a copy of
+`public\common\oak\drivers\sdcard\SDHCDrivers\SDIOStdHC\base` (Microsoft sample code), built
+into `sdhcbcm.dll`. The only change is in `sdhcslot.h`: the inline `WriteReg` calls
+`SdhcBcmWriteDelay()` (`sdhcbcm.cpp`) after every register write, which waits `WriteDelayUs`
+microseconds on the 1 MHz system timer (0 = no wait). The MDD's register access is inline and
+not virtual, so a PDD cannot change it any other way.
+
+## Hardware traps worth remembering
+
+### Register writes too close together can be lost
+
+Linux and FreeBSD document that this Arasan can drop a register write that comes within about two
+SD clock cycles of the previous one (a clock domain crossing problem) and wait after every write
+(two cycles at the 781 kHz identification clock are 2.6 us). `WriteDelayUs` adds such a wait.
+Neither BSP needs it so far: the Pi 1 has always run without it, and a Pi 3 boot that stopped
+after the card mounted turned out to be the ARMv7 page table problem (`docs/raspi2.md`, Traps),
+not the controller; the Pi 3 mounts and reads the card with `WriteDelayUs`=0 (verified).
 
 ### Data-timeout clock must be SDCLK, not the base clock
 
@@ -117,7 +142,7 @@ on this controller at all. `DisableDMA=1` keeps the stack on the working PIO pat
 ### Future: external DMA engine
 
 Real DMA would mean driving the **external BCM2835 DMA controller** (the DREQ-paced engine behind
-`src/INC/DMA.h`) and feeding the SD data path directly, bypassing the MDD's transfer machinery -
+`src/sharedinc/DMA.h`) and feeding the SD data path directly, bypassing the MDD's transfer machinery -
 the CE equivalent of FreeBSD's `SDHCI_PLATFORM_TRANSFER` hooks, which the CE MDD does not expose.
 That is a milestone in its own right. The `IOCTL_HAL_GET_CACHE_INFO` groundwork is already in place.
 
@@ -188,9 +213,11 @@ for documentation only. Check each licence before copying code into this BSP.
     clock). The ID clock is out of spec (wants <=400 kHz; 8-bit divider caps the minimum); both cards
     tolerate it - revisit with the SDHCI-3.0 10-bit divider in M3.
   - **Build trap (bit us twice).** `makeimg` builds the image registry from the copy of
-    `platform.reg` in the **flat release dir**; it does **not** refresh it from the platform tree. A
-    `platform.reg` edit needs **Copy Files to Release Directory** (or a manual copy into
-    `...\RelDir\raspi2_ARMV6_Debug\`) **before** `makeimg`, or the stale value is baked in. Confirm by
+    `platform.reg` in the **flat release dir**; it does **not** refresh it from the platform tree.
+    Copy Files to Release Directory copies the BSP's `files\` and then the OS design's
+    `cesysgen\platform\<bsp>\files`, so a stale sysgen copy wins: after a `platform.reg` edit,
+    refresh the sysgen copy (BSP build with sysgen) or copy the file into the release dir by hand
+    **before** `makeimg`, or the stale value is baked in. Confirm by
     the `timeout control value of 0x..` log line changing. (Same lesson as the M1 SD-DLL packaging.)
 - **M2 (DMA) attempted and abandoned - built-in SDHCI DMA does not work on this silicon.**
   The shipping SD driver is **PIO only** (`DisableDMA=1`); the card mounts and reads/writes reliably.
@@ -209,7 +236,7 @@ for documentation only. Check each licence before copying code into this BSP.
     BCM2835 DMA engine** (DREQ-paced, `BCM_DMA_DREQ_EMMC`), with PIO for sub-block transfers. The CE
     standard MDD only knows built-in SDMA/ADMA2, so it cannot drive DMA on this controller at all.
   - **Future DMA path (not done):** integrate the external BCM2835 DMA engine (the DREQ-paced
-    controller behind `src/INC/DMA.h`) and feed the SD data path directly, bypassing the MDD's
+    controller behind `src/sharedinc/DMA.h`) and feed the SD data path directly, bypassing the MDD's
     transfer machinery - the CE equivalent of FreeBSD's `SDHCI_PLATFORM_TRANSFER` hooks (which the
     MDD does not expose). This is a milestone in its own right.
   - **Kept from the M2 work:** the OAL now answers `IOCTL_HAL_GET_CACHE_INFO`

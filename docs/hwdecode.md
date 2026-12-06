@@ -26,11 +26,11 @@ built on it: `docs/dshow.md`. Plan file: `~/.claude/plans/vc4-hwdecode.md`.
   modification; the repo keeps the stock file). SMEM client version 2 acknowledged (release
   callbacks), import of `0xC0000000|pa` accepted (vc handle `0xc0000002`), RELEASED 1 ms after FREE.
   `VC_MEM_REQUEST` (the VideoCore asking us for memory) is logged and refused (address 0) so far.
-  **H3 verified 2026-11-29:** user-mode interface `VCQ1:` (`src\INC\vchiqapi.h`, `vchiquser.c`: service
+  **H3 verified 2026-11-29:** user-mode interface `VCQ1:` (`src\sharedinc\vchiqapi.h`, `vchiquser.c`: service
   open/close, message send/receive via per-service queues, MEM_ALLOC/FREE = contiguous uncached block
   mapped into the caller with `VirtualAllocCopyEx` and imported via SMEM, freed only after RELEASED;
   handle close = services first, then memory). MMAL client `src\Common\vcmmal` (`vcmmal.lib`,
-  `src\INC\vcmmal.h`; wire structs `src\INC\mmalwire.h` from userland, struct typedefs end in `_MSG`
+  `src\sharedinc\vcmmal.h`; wire structs `src\sharedinc\mmalwire.h` from userland, struct typedefs end in `_MSG`
   because the message-id macros have the bare names). Traps: the port-info reply's `found` field is
   never set by the firmware (Linux: "unused"), check `status` only. `vdectest.exe` (`BSP_VDECTEST`)
   probe: `ril.video_decode` = 1 input, 1 output, 1 clock port; input recommends 20 x 80 KB buffers;

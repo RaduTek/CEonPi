@@ -1,0 +1,17 @@
+# Memory test app (src\apps\memtest, memtest.exe).
+#
+# Console app: commits most of the free RAM and checks it with address
+# patterns (also covers RAM above 512 MB on 1 GB boards). Included in the
+# image only when BSP_MEMTEST=1 (catalog item "Memory test (memtest.exe)"),
+# which also adds the console window (cebasecesysgen.bat).
+
+TARGETNAME=memtest
+TARGETTYPE=PROGRAM
+EXEENTRY=mainWCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    memtest.cpp

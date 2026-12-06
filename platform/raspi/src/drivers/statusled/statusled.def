@@ -1,0 +1,11 @@
+;
+; Status LED heartbeat driver: stream interface exports (statusled.c).
+;
+LIBRARY         STATUSLED
+
+EXPORTS
+                SLD_Init
+                SLD_Deinit
+                SLD_Open
+                SLD_Close
+                SLD_IOControl

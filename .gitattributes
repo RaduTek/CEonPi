@@ -22,6 +22,7 @@ makefile     text eol=crlf
 *.pbcxml     text eol=crlf
 *.html       text eol=crlf
 *.rc         text eol=crlf
+junctions.txt text eol=crlf
 platform.db  text eol=crlf
 OSDesign.db  text eol=crlf
 # Binary files: never touch
@@ -29,8 +30,8 @@ OSDesign.db  text eol=crlf
 *.ico        binary
 *.suo        binary
 Thumbs.db    binary
-# Raspberry Pi firmware (Broadcom, see raspi2/files/sdboot/LICENCE.broadcom).
+# Raspberry Pi firmware (Broadcom, see platform/raspi/files/sdboot/LICENCE.broadcom).
 # Must come after the *.dat rule above: fixup.dat is binary, not a CE .dat file.
-raspi2/files/sdboot/*.bin  binary
-raspi2/files/sdboot/*.elf  binary
-raspi2/files/sdboot/*.dat  binary
+platform/raspi/files/sdboot/*.bin  binary
+platform/raspi/files/sdboot/*.elf  binary
+platform/raspi/files/sdboot/*.dat  binary

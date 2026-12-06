@@ -1,0 +1,28 @@
+;
+; CEonPi raspi2 BSP: custom values for the RAM-based file system (initobj.dat).
+; Desktop, Programs and StartUp shortcuts of the application items (the .lnk
+; files are in files\, listed in platform.bib).
+;
+
+; Shut Down dialog: desktop shortcut (BSP_POWEROFF=1)
+IF BSP_POWEROFF
+Directory("\Windows\Desktop"):-File("Shut Down.lnk","\Windows\poweroff.lnk")
+ENDIF BSP_POWEROFF
+
+; Media Player (ceplayer.exe): desktop and Programs shortcuts (BSP_CEPLAYER=1)
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+Directory("\Windows\Desktop"):-File("Media Player.lnk","\Windows\ceplayer.lnk")
+Directory("\Windows\Programs"):-File("Media Player.lnk","\Windows\ceplayer.lnk")
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+
+; Volume tray icon: started by Explorer from the Startup folder
+; (BSP_VOLTRAY=1). The folder is the "StartUp" entry of
+; HKLM\System\Explorer\Shell Folders; nothing else in the image creates it.
+IF BSP_NOAUDIO !
+IF BSP_VOLTRAY
+Directory("\Windows"):-Directory("StartUp")
+Directory("\Windows\StartUp"):-File("Volume.lnk","\Windows\voltray.lnk")
+ENDIF BSP_VOLTRAY
+ENDIF BSP_NOAUDIO !
