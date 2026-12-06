@@ -648,6 +648,70 @@ IF BSP_CIR
    "RepeatDelayMs"=dword:1F4
 ENDIF BSP_CIR
 
+;------------ DSI display: touch screen and backlight ------------------------
+; Raspberry Pi 7" display and compatible DSI panels. The VideoCore firmware
+; drives the display's I2C bus; both drivers go through it (shared with the
+; other BSP). Catalog items "Touch screen: DSI display (firmware)"
+; (BSP_DSITOUCH) and "Backlight: DSI display (firmware)" (BSP_DSIBACKLIGHT).
+; See docs\dsidisplay.md.
+IF BSP_DSITOUCH
+; Under Drivers\Touch, not Drivers\BuiltIn: tchproxy (GWES) loads the driver
+; itself and carries on if it fails (no touch screen found). A BuiltIn
+; driver that fails to load makes GWES wait up to 2 minutes for it.
+[HKEY_LOCAL_MACHINE\Drivers\Touch]
+   "Prefix"="TCH"
+   "Dll"="dsitouch.dll"
+   "Flags"=dword:8                 ; DEVFLAGS_NAKEDENTRIES (tchstream.def)
+   "Index"=dword:1
+   ; Touch driver class, power-manageable device
+   "IClass"=multi_sz:"{25121442-08CA-48dd-91CC-BFC9F790027C}",
+                     "{A32942B7-920C-486b-B0E6-92A702A99B35}"
+   ; Poll thread priority (109); tchproxy runs its thread at it too.
+   "Priority256"=dword:6D
+   ; Touch controller coordinate range (800 x 480 on the 7" display);
+   ; samples are scaled from it to the desktop size.
+   "PanelWidth"=dword:320
+   "PanelHeight"=dword:1E0
+   ; Orientation (1 = on), applied in this order: swap X and Y, mirror X,
+   ; mirror Y. For a display turned with lcd_rotate in config.txt.
+   "SwapXY"=dword:0
+   "FlipX"=dword:0
+   "FlipY"=dword:0
+   ; Poll interval (ms, 17); the firmware copies the controller ~60 times/s.
+   "PollMs"=dword:11
+   ; 0 = quiet, 1 = one line per finger down / up, 2 = also every raw sample.
+   "LogTouches"=dword:1
+ENDIF BSP_DSITOUCH
+
+IF BSP_DSIBACKLIGHT
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\Backlight]
+   "Prefix"="BKL"
+   "Dll"="dsibkl.dll"
+   "Flags"=dword:8                 ; DEVFLAGS_NAKEDENTRIES (backlight.def)
+   "Index"=dword:1
+   "Order"=dword:40
+   ; Backlight driver class, power-manageable backlight
+   "IClass"=multi_sz:"{F922DDE3-6A6D-4775-B23C-6842DB4BF094}",
+                     "{0007AE3D-413C-4e7e-8786-E2A696E73A6E}"
+   ; Firmware level range: 0 = off, 255 = full
+   "MinBrightness"=dword:0
+   "MaxBrightness"=dword:FF
+   ; D0 on, D1 dimmed (power manager UserIdle, after ACUserIdle), D4 off
+   ; (D2 SystemIdle and D3 map to D4)
+   "SupportedDx"=dword:13
+   ; The MDD watches this key: a new Brightness value applies at once.
+   "RegKey"=dword:80000001         ; HKEY_CURRENT_USER
+   "RegSubKey"="ControlPanel\\Backlight"
+   ; Level while dimmed (16; never above the user's level)
+   "DimLevel"=dword:10
+   ; 1 = log every level sent to the firmware
+   "LogChanges"=dword:1
+
+; The user's level, 1..255 (the Brightness applet, bklcpl.cpl, writes it)
+[HKEY_CURRENT_USER\ControlPanel\Backlight]
+   "Brightness"=dword:FF
+ENDIF BSP_DSIBACKLIGHT
+
 ;------------ Status LED heartbeat (statusled) ------------------------------
 ; The Pi 3 Model B's status LED is on the firmware's GPIO expander, which the
 ; OAL tick cannot reach: this driver's thread blinks it through

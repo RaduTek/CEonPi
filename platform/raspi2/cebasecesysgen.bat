@@ -90,3 +90,14 @@ if "%BSP_SDROOT%"=="1" set SYSGEN_SD_MEMORY=1
 if "%BSP_SDROOT%"=="1" set SYSGEN_SDHC_STANDARD=1
 if "%BSP_SDROOT%"=="1" set SYSGEN_FATFS=1
 if "%BSP_SDROOT%"=="1" set SYSGEN_MSPART=1
+
+@REM "Touch screen: DSI display (firmware)": Touch Screen (tchproxy) and the
+@REM mouse cursor (with touch alone GWES builds a touch-only cursor and the
+@REM USB mouse pointer disappears)
+if "%BSP_DSITOUCH%"=="1" set SYSGEN_TOUCH=1
+if "%BSP_DSITOUCH%"=="1" set SYSGEN_CURSOR=1
+@REM "Backlight: DSI display (firmware)": Backlight driver support, Common
+@REM Controls (the Brightness applet's slider), Control Panel
+if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_BACKLIGHT=1
+if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_COMMCTRL=1
+if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_CTLPNL=1

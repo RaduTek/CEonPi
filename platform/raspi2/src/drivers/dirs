@@ -11,3 +11,5 @@ DIRS= \
     cir \
     pl011ser \
     statusled \
+    dsitouch \
+    dsibkl \

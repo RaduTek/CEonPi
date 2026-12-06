@@ -34,6 +34,8 @@ DIRS= \
     vcaudio \
     cir \
     pl011ser \
+    dsitouch \
+    dsibkl \
 
 
 #    TestDrv \

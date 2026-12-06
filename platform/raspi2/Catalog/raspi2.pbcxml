@@ -47,6 +47,8 @@
     <BspItemId>Item:CEonPi:AudioTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UartCom1:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Cir:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DsiTouch:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DsiBacklight:raspi2</BspItemId>
   </Bsp>
   <Item Id="Item:CEonPi:UartKitl:raspi2">
     <Title>UART0: KITL and serial debug log</Title>
@@ -432,6 +434,28 @@
     <SourceCode>
       <Title>DVD LPCM AUDIO DECODER FILTER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DSHOW\LPCMDEC</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DsiTouch:raspi2">
+    <Title>Touch screen: DSI display (firmware)</Title>
+    <Description>Touch screen driver (dsitouch.dll) for the Raspberry Pi 7" display and compatible DSI panels with a capacitive touch controller the VideoCore firmware detects at boot. The firmware reads the controller over the display's I2C bus and copies its registers into memory; the driver polls them (60 Hz) and reports one finger in screen pixels, so no calibration is needed. Registry PanelWidth/PanelHeight, SwapXY, FlipX, FlipY adapt other panels and rotations. Sysgen adds Touch Screen (tchproxy) and keeps the mouse cursor (SYSGEN_TOUCH, SYSGEN_CURSOR). Sets BSP_DSITOUCH=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSITOUCH</Variable>
+    <Location>Device Drivers\Touch</Location>
+    <SourceCode>
+      <Title>DSI TOUCH SCREEN DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\DSITOUCH</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DsiBacklight:raspi2">
+    <Title>Backlight: DSI display (firmware)</Title>
+    <Description>Backlight driver (dsibkl.dll, BKL1:) for the Raspberry Pi 7" display and compatible DSI panels: sets the backlight level (0-255) through the VideoCore firmware. Includes the "Brightness" control panel applet (bklcpl.cpl). The power manager dims the backlight when the user is idle (ACUserIdle) and turns it off in SystemIdle; a touch or key brings it back. Sysgen adds Backlight driver support, Common Controls and Control Panel. Sets BSP_DSIBACKLIGHT=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DSIBACKLIGHT</Variable>
+    <Location>Device Drivers\Backlight</Location>
+    <SourceCode>
+      <Title>DSI BACKLIGHT DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\DSIBKL</Path>
     </SourceCode>
   </Item>
 </CatalogFile>

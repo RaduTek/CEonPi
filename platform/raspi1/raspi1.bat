@@ -21,9 +21,9 @@
 @REM being included in the initial device registry.
 
 rem
-rem We don't support a touch screen.
-rem
-set BSP_NOTOUCH=1
+rem No BSP_NOTOUCH: the touch proxy (common.bib / common.reg) comes in with
+rem the Touch Screen component, which the catalog item "Touch screen: DSI
+rem display (firmware)" (BSP_DSITOUCH) selects.
 
 rem
 rem IMGFLASH=1 configures the kernel to be read off the SD card.

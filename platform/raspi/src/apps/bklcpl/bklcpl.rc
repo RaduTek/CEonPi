@@ -1,0 +1,33 @@
+//
+// bklcpl.rc - resources for bklcpl.cpl (src\apps\bklcpl)
+//
+// The applet icon is the first icon resource, so the shell uses it for the
+// file as well.
+//
+#include <windows.h>
+#include <commctrl.h>
+#include "resource.h"
+
+IDI_BKLCPL      ICON    "bklcpl.ico"
+
+// CE style: OK in the title bar (WS_EX_CAPTIONOKBTN) keeps, X cancels.
+// No FONT statement: the system dialog font, as the stock applets.
+IDD_BKL DIALOG 0, 0, 160, 58
+STYLE DS_MODALFRAME | DS_CENTER | DS_SETFOREGROUND | WS_POPUP | WS_CAPTION | WS_SYSMENU
+EXSTYLE WS_EX_CAPTIONOKBTN
+CAPTION "Brightness"
+BEGIN
+    LTEXT           "Display brightness:", IDC_STATIC, 7, 6, 100, 10
+    RTEXT           "", IDC_PERCENT, 110, 6, 43, 10
+    CONTROL         "", IDC_SLIDER, "msctls_trackbar32",
+                    TBS_HORZ | TBS_NOTICKS | WS_TABSTOP, 7, 20, 146, 18
+    LTEXT           "Changes show at once. OK keeps them.", IDC_STATIC, 7, 42, 146, 10
+END
+
+STRINGTABLE
+BEGIN
+    IDS_NAME        "Brightness"
+    IDS_INFO        "Sets the brightness of the display backlight."
+    IDS_NODRIVER    "No backlight driver (BKL1:) is running. The DSI backlight driver (dsibkl.dll) is not part of this image, or it did not load."
+    IDS_SAVEFAILED  "The setting could not be saved."
+END

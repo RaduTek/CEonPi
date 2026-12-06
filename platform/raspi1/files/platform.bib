@@ -170,6 +170,18 @@ IF BSP_CIR
     cir.dll            $(_FLATRELEASEDIR)\cir.dll                      NK     SHK
 ENDIF BSP_CIR
 
+; DSI display touch screen and backlight through the VideoCore firmware
+; (src\drivers\dsitouch, src\drivers\dsibkl and the Brightness applet
+; src\apps\bklcpl). Catalog items "Touch screen: DSI display (firmware)"
+; (BSP_DSITOUCH) and "Backlight: DSI display (firmware)" (BSP_DSIBACKLIGHT).
+IF BSP_DSITOUCH
+    dsitouch.dll       $(_FLATRELEASEDIR)\dsitouch.dll                 NK     SHK
+ENDIF BSP_DSITOUCH
+IF BSP_DSIBACKLIGHT
+    dsibkl.dll         $(_FLATRELEASEDIR)\dsibkl.dll                   NK     SHK
+    bklcpl.cpl         $(_FLATRELEASEDIR)\bklcpl.cpl                   NK     SH
+ENDIF BSP_DSIBACKLIGHT
+
 ; COM1 on UART0 (src\drivers\pl011ser). Optional: set BSP_UART_COM1=1 (catalog
 ; item "UART0: serial port COM1"); left out if BSP_UART_KITL=1 is set too
 ; (UART0 then stays KITL / debug log, as in the OAL).

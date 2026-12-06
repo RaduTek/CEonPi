@@ -398,6 +398,16 @@ controller so keyboards, mice and USB Ethernet work.
   `src\apps\raspinfocpl` (`raspinfocpl.cpl`, launches the exe), catalog item `BSP_RASPINFO`. Board data
   through the new `IOCTL_HAL_MY_GET_BOARD_INFO` (OAL rebuild needed); firmware string via VCHIQ gencmd.
 
+## DSI display touch and backlight (`dsitouch`, `dsibkl`) - working on a Pi 3 (2026-12-06)
+- **Read `docs/dsidisplay.md`.** Both through the VideoCore firmware (it drives the display's
+  I2C bus): `src\drivers\dsitouch` (`BSP_DSITOUCH`, touch stream PDD polling the buffer the
+  firmware fills, tags `SET_TOUCHBUF`/`GET_TOUCHBUF`) and `src\drivers\dsibkl` (`BSP_DSIBACKLIGHT`,
+  backlight MDD PDD, tag `SET_BACKLIGHT`) with the applet `src\apps\bklcpl` (Brightness).
+- Traps: the touch driver lives under `HKLM\Drivers\Touch` (tchproxy loads it; under BuiltIn a
+  failed load stalls GWES up to 2 minutes); `SYSGEN_TOUCH` without `SYSGEN_CURSOR` hides the
+  mouse pointer; the BSP `.bat` no longer sets `BSP_NOTOUCH` (it kept tchproxy out of the
+  first touch test); tchproxy is gated by `CE_MODULES_TOUCH` alone.
+
 ## Consumer IR receiver (`cir`) - working (2026-12-02): capture, RC6/NEC decode, MCE keys
 - **Read `docs/cir.md`.** Receiver module on GPIO18 (registry `Pin`; GPIO17 is UART0 RTS for
   KITL). OAL `src\oal\oallib\cir.c` timestamps edges in the ISR (GPIO bank 0, GPU IRQ 49,

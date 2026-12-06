@@ -1,0 +1,7 @@
+;
+; Control panel applet "Brightness" (src\apps\bklcpl).
+;
+LIBRARY         BKLCPL
+
+EXPORTS
+                CPlApplet

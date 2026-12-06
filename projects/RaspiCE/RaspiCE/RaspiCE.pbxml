@@ -176,6 +176,8 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -214,6 +216,8 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -254,6 +258,8 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">

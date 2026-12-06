@@ -30,6 +30,9 @@
 /src/drivers/vcaudio
 /src/drivers/cir
 /src/drivers/pl011ser
+/src/drivers/dsitouch
+/src/drivers/dsibkl
+/src/apps/bklcpl
 /src/sharedinc
 /src/oal/oallib
 /src/kitl

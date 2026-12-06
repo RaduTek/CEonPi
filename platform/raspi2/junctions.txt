@@ -37,3 +37,6 @@ src\kitl
 src\MyKitlCore
 files\sdboot
 files\scripts
+src\drivers\dsitouch
+src\drivers\dsibkl
+src\apps\bklcpl

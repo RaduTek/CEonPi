@@ -53,6 +53,9 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
         - DirectDraw, with a hardware video overlay: YV12 video on a VideoCore display plane, scaled and colour-converted by the GPU, with a destination colour key for cutouts in windows and external buffers for zero-copy VideoCore decoded frames; strongly downscaled video is decimated vertically (always on; `Overlay` only switches off the interface the overlay test app uses). See [display.md](display.md) and [overlay.md](overlay.md)
         - a UI plane above the video overlay, for ARGB on-screen displays (see the OSD test app)
     - **Display: basic framebuffer (raspiBasic_ddi)** (`BSP_RASPIDISPLAY`) - the original driver (Microsoft flat sample), kept as a known-good fallback
+- **Device Drivers\Touch** and **Device Drivers\Backlight** (DSI display through the VideoCore firmware; verified on a Pi 3; see [dsidisplay.md](dsidisplay.md))
+    - **Touch screen: DSI display (firmware)** (`BSP_DSITOUCH`) - `dsitouch.dll`: the capacitive touch screen of the Raspberry Pi 7" display and compatible DSI panels, one finger, in screen pixels (no calibration) <br> Selects Touch Screen and the mouse cursor (without it the USB mouse pointer would disappear)
+    - **Backlight: DSI display (firmware)** (`BSP_DSIBACKLIGHT`) - `dsibkl.dll` (`BKL1:`) and the "Brightness" control panel applet: backlight level, dimmed when the user is idle and off in system idle <br> Selects Backlight driver support, Common Controls and Control Panel
 - **Device Drivers\Ethernet**
     - **USB Ethernet (SMSC LAN95xx)** (`BSP_ETHERNET`) - driver for the Ethernet chip built into the Pi 1 Model B/B+ (the Pi Zero has none), see [docs/ethernet.md](docs/ethernet.md) <br> Selects USB Host Support and Wired Local Area Network (NDIS, TCP/IP). Needs the "USB host controller" item
 - **Device Drivers\VideoCore**

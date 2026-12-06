@@ -21,4 +21,5 @@ DIRS= \
     ceplayer \
     vdectest \
     vcaudiocpl \
+    bklcpl \
 
