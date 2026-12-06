@@ -353,6 +353,9 @@ Vc4GPE::Vc4GPE(const VC4DISP_SETTINGS *pSettings)
     m_dwDmaFillBus = 0;
     m_dwFbBus = 0;
     m_dwFbPhys = 0;
+    m_pFbCachedView = NULL;
+    m_dwFbCachedPhys = 0;
+    m_cbFbCachedView = 0;
     m_hDmaEvent = NULL;
     m_fDmaIntr = FALSE;
     m_nDmaLogged = 0;
@@ -380,6 +383,10 @@ Vc4GPE::~Vc4GPE()
 {
     DmaDeinit();
     delete m_pPrimarySurface; m_pPrimarySurface = NULL;
+    if (m_pFbCachedView != NULL) {
+        VirtualFree(m_pFbCachedView, 0, MEM_RELEASE);
+        m_pFbCachedView = NULL;
+    }
     delete [] m_cursorStore; m_cursorStore = NULL;
     delete [] m_cursorXor; m_cursorXor = NULL;
     delete [] m_cursorAnd; m_cursorAnd = NULL;
@@ -555,6 +562,51 @@ DWORD Vc4GPE::FrameBufferPhys(ULONG ulFrame, DWORD cb)
 
 //------------------------------------------------------------------------------
 //
+//  Method:  FrameBufferCachedView
+//
+//  A cached kernel mapping of the framebuffer's physical pages, for a
+//  framebuffer outside the static map (the OAL maps those uncached only).
+//  The pages are VideoCore memory, not CE RAM, so VirtualCopy PAGE_PHYSICAL
+//  is safe (the AllocPhysMem double-free trap does not apply; vc4hal.cpp
+//  maps the same pages uncached for DirectDraw). Kept across mode changes
+//  while the framebuffer stays put. NULL on failure (logged).
+//
+BYTE *Vc4GPE::FrameBufferCachedView(DWORD dwFbPhys, DWORD cb)
+{
+    VOID *pView;
+
+    cb = (cb + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
+    if (m_pFbCachedView != NULL) {
+        if (m_dwFbCachedPhys == dwFbPhys && m_cbFbCachedView >= cb) {
+            return m_pFbCachedView;
+        }
+        VirtualFree(m_pFbCachedView, 0, MEM_RELEASE);
+        m_pFbCachedView = NULL;
+    }
+
+    pView = VirtualAlloc(NULL, cb, MEM_RESERVE, PAGE_NOACCESS);
+    if (pView == NULL) {
+        RETAILMSG(1, (L"vc4disp: cached framebuffer view: VirtualAlloc "
+            L"failed (%d)\r\n", GetLastError()));
+        return NULL;
+    }
+    if (!VirtualCopy(pView, (VOID*)(dwFbPhys >> 8), cb,
+            PAGE_READWRITE | PAGE_PHYSICAL)) {
+        RETAILMSG(1, (L"vc4disp: cached framebuffer view: VirtualCopy "
+            L"failed (%d)\r\n", GetLastError()));
+        VirtualFree(pView, 0, MEM_RELEASE);
+        return NULL;
+    }
+    m_pFbCachedView = (BYTE*)pView;
+    m_dwFbCachedPhys = dwFbPhys;
+    m_cbFbCachedView = cb;
+    RETAILMSG(1, (L"vc4disp: cached framebuffer view 0x%08x for physical "
+        L"0x%08x (%u bytes)\r\n", (DWORD)pView, dwFbPhys, cb));
+    return m_pFbCachedView;
+}
+
+//------------------------------------------------------------------------------
+//
 //  Method:  SetMode
 //
 SCODE Vc4GPE::SetMode(int modeNumber, HPALETTE *pPalette)
@@ -610,16 +662,28 @@ SCODE Vc4GPE::SetMode(int modeNumber, HPALETTE *pPalette)
     // Physical address for DMA, DirectDraw and RawFrameBuffer mappings
     m_dwFbPhys = FrameBufferPhys(ulFrame, pInfo->frameStride * pInfo->height);
 
-    // Draw through the cached view of the same memory when asked to. Only
-    // the static uncached range has a known cached twin.
+    // Draw through a cached view of the same memory when asked to: the
+    // static cached twin when the framebuffer is in the static map (Pi 1),
+    // else our own cached mapping of its physical pages (Pi 2/3: the
+    // firmware puts it above 512 MB). Uncached (Strongly Ordered) reads cost
+    // ~180 ns per pixel on the Pi 3, which made every GDI read and the
+    // cutout conversion crawl.
     if (m_fCachedFb) {
+        BYTE *pCached = NULL;
+
         if ((ulFrame & VC4DISP_STATIC_MASK) == VC4DISP_STATIC_UNCACHED) {
-            ulFrame -= VC4DISP_STATIC_UNCACHED_OFS;
+            pCached = (BYTE*)(ulFrame - VC4DISP_STATIC_UNCACHED_OFS);
+        } else if (m_dwFbPhys != 0) {
+            pCached = FrameBufferCachedView(m_dwFbPhys,
+                pInfo->frameStride * pInfo->height);
+        }
+        if (pCached != NULL) {
+            ulFrame = (ULONG)pCached;
             // Drop any lines a previous mode left in the cache
             CacheRangeFlush(NULL, 0, CACHE_SYNC_DISCARD);
         } else {
-            RETAILMSG(1, (L"vc4disp: fb 0x%08x is not in the static uncached "
-                L"range, drawing uncached\r\n", ulFrame
+            RETAILMSG(1, (L"vc4disp: no cached view of fb 0x%08x, drawing "
+                L"uncached\r\n", ulFrame
             ));
             m_fCachedFb = FALSE;
         }

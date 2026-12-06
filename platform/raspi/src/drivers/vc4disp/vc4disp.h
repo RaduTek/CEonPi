@@ -209,6 +209,7 @@ public:
 
     // vc4disp.cpp: physical address of the framebuffer, 0 = unknown
     DWORD FrameBufferPhys(ULONG ulFrame, DWORD cb);
+    BYTE *FrameBufferCachedView(DWORD dwFbPhys, DWORD cb);
     VOID GetVirtualVideoMemory(ULONG *pVirtualBase, ULONG *pSize);
     VOID *DdLockPointer(DDGPESurf *pSurf, VOID *p);
     VOID DirectDrawOpened();
@@ -443,6 +444,9 @@ private:
     DWORD  m_dwDmaFillBus;
     DWORD  m_dwFbBus;               // framebuffer bus address
     DWORD  m_dwFbPhys;              // framebuffer ARM physical address, 0 = unknown
+    BYTE  *m_pFbCachedView;         // own cached mapping (fb outside the static map)
+    DWORD  m_dwFbCachedPhys;        // physical address and size it maps
+    DWORD  m_cbFbCachedView;
     HANDLE m_hDmaEvent;
     BOOL   m_fDmaIntr;
     DWORD  m_nDmaLogged;            // DMA operations logged so far
