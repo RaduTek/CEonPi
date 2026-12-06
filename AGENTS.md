@@ -182,7 +182,8 @@ controller so keyboards, mice and USB Ethernet work.
 ## Pi 2/3 BSP (`raspi2`) - working on a Pi 3: SD root, USB, Ethernet, apps, VideoCore
 - **Read `docs/raspi2.md`.** BCM2836/2837, ARMV7 (Cortex-A7 / A53 in AArch32), test boards two
   Pi 3 Model B. Same memory map as raspi1 (512 MB RAM window, peripherals by
-  `NKCreateStaticMapping`), peripherals at `0x3F000000`, card file `kernel7.img`.
+  `NKCreateStaticMapping`), peripherals at `0x3F000000`, card file `kernel7.img`. ARM RAM above
+  512 MB is handed to the kernel as a RAM table entry (dynamically mapped, verified: 891 MB).
 - `startup.s` leaves HYP mode (current firmware enters there), cleans the caches by set/way and,
   in serial-log images without KITL, prints `raspi2: StartUp in HYP` before the kernel runs.
 - Cache library: our own ARMv7 `src\oal\cache` (CE's `oal_cache_arm.lib` decodes the ARMv6 cache

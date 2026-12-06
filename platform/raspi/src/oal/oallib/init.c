@@ -14,6 +14,7 @@
 #include <winnt.h>
 #include <pkfuncs.h>
 #include <oemglobal.h>
+#include <bldver.h>
 
 #include <bsp.h>
 #include <image_cfg.h>
@@ -149,12 +150,26 @@ extern BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords);
 // Used if the firmware query fails: the old fixed value (128 MB).
 #define RASPI_MEM_FALLBACK_END          (0x80000000 + (128 * 1024 * 1024))
 
-// OEMAddrTable.inc maps 512 MB of cached RAM at 0x80000000, so CE cannot
-// use more than that.
+// OEMAddrTable.inc maps 512 MB of cached RAM at 0x80000000: main memory (the
+// statically mapped part) ends there at most.
 #define RASPI_MEM_MAX_SIZE              (512 * 1024 * 1024)
 
 // Smallest ARM share we accept as a sane answer.
 #define RASPI_MEM_MIN_SIZE              (64 * 1024 * 1024)
+
+// ARM memory above the static map (1 GB boards: physical 0x20000000 up to the
+// VideoCore's share) goes to the kernel as one RAM table entry. The kernel
+// adds it as a "dynamic mapped" section (KernelFindMemory, after OEMInit):
+// it maps those pages through page tables when it uses them, so they never
+// have a static virtual address. Unused (no entry) on boards with 512 MB or
+// less.
+static RAMTableEntry g_RaspiRamExt;
+static RamTable g_RaspiRamTable;
+
+static PCRamTable OALGetRamTable(void)
+{
+	return &g_RaspiRamTable;
+}
 
 static DWORD GetMainMemoryEnd(void)
 {
@@ -183,7 +198,17 @@ static DWORD GetMainMemoryEnd(void)
 	}
 
 	if (dwSize > RASPI_MEM_MAX_SIZE)
+	{
+		// The rest becomes the RAM table entry (page aligned; the firmware
+		// reports whole megabytes).
+		g_RaspiRamExt.ShiftedRamBase = RASPI_MEM_MAX_SIZE >> 8;
+		g_RaspiRamExt.RamSize = (dwSize - RASPI_MEM_MAX_SIZE) & ~0xFFF;
+		g_RaspiRamExt.RamAttributes = 0;
+		g_RaspiRamTable.dwVersion = MAKELONG(CE_MINOR_VER, CE_MAJOR_VER);
+		g_RaspiRamTable.dwNumEntries = 1;
+		g_RaspiRamTable.pRamEntries = &g_RaspiRamExt;
 		dwSize = RASPI_MEM_MAX_SIZE;
+	}
 
 	return 0x80000000 + dwSize;
 }
@@ -436,6 +461,14 @@ void OEMInit(void)
 	g_pOemGlobal->dwMainMemoryEndAddress = GetMainMemoryEnd();
 
 	OALLogSerial(TEXT("dwMainMemoryEndAddress set to %x\r\n"), g_pOemGlobal->dwMainMemoryEndAddress);
+
+	// ARM memory above the static map, if any (see GetMainMemoryEnd).
+	if (g_RaspiRamTable.dwNumEntries != 0)
+	{
+		g_pOemGlobal->pfnGetOEMRamTable = OALGetRamTable;
+		OALLogSerial(TEXT("[OAL] RAM above the static map: PA %x, %d MB (dynamically mapped)\r\n"),
+			g_RaspiRamExt.ShiftedRamBase << 8, g_RaspiRamExt.RamSize >> 20);
+	}
 
 	//OEMWriteDebugString (TEXT("HALT in OEMInit\r\n"));
 	//while(1);

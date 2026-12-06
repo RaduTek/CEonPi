@@ -83,11 +83,13 @@ extern "C" {
 //
 // Memory map: the same as raspi1. OEMAddrTable.inc maps 512 MB of RAM
 // (physical 0) at 0x80000000 cached / 0xA0000000 uncached; the OAL maps the
-// peripherals with NKCreateStaticMapping (debug.c). The boards have 1 GB, of
-// which CE uses at most 512 MB for now (init.c GetMainMemoryEnd caps it).
+// peripherals with NKCreateStaticMapping (debug.c). The boards have 1 GB: the
+// first 512 MB is main memory (static map), the ARM RAM above it goes to the
+// kernel as a dynamically mapped RAM table entry (init.c GetMainMemoryEnd).
 //
 //   Phys         Size
-//   0000 0000    up to 2000 0000   RAM used by CE (ARM part, below gpu_mem)
+//   0000 0000    2000 0000         main memory (statically mapped)
+//   2000 0000    up to gpu_mem     RAM table entry (dynamically mapped)
 //   3F00 0000    0100 0000         BCM2836/7 peripherals (bus 0x7E000000)
 //   4000 0000    0004 0000         ARM local block (core timers, mailboxes,
 //                                  IRQ routing; BCM2836 QA7), not mapped yet

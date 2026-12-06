@@ -92,7 +92,8 @@ says so.
    48 MHz assumption holds (the firmware reports 48 MHz on a Pi 3).
 4. The shared OAL then runs as on the Pi 1: `OEMInitDebugSerial` maps the peripherals
    (`PERIPHERAL_PA_BASE` `0x3F000000`, 16 MB), `OALUartInit` programs UART0 from the clock the
-   firmware reports, `OEMInit` reads the ARM memory size (capped at 512 MB).
+   firmware reports, `OEMInit` reads the ARM memory size: the first 512 MB is main memory, the
+   rest goes to the kernel as a RAM table entry (see "RAM above 512 MB").
 
 ## Differences from raspi1
 
@@ -131,7 +132,17 @@ says so.
   of Coherency, ISB). `OEMInit` logs the result (`[OAL] MMU: ...`, `[OAL] Page tables: ...`). See
   the trap below.
 - Pi 3 facts seen at boot: `CpuId 0x410fd034` (Cortex-A53 r0p4), `FPSID 0x41034034`, firmware
-  ARM memory 948 MB (CE uses 512 MB), UART clock 48 MHz.
+  ARM memory 948 MB (default `gpu_mem` 76 MB), UART clock 48 MHz.
+- RAM above 512 MB (verified on a Pi 3): the static map (`OEMAddrTable.inc`, `config.bib`) stays
+  512 MB. `GetMainMemoryEnd` (`init.c`) caps main memory there and puts the ARM RAM above it
+  (physical `0x20000000` up to the firmware's ARM size) into a one-entry RAM table that
+  `OEMInit` returns through `pfnGetOEMRamTable`. The kernel probes it and adds it as "dynamic"
+  memory sections, mapped through page tables when used, so those pages never have a static
+  virtual address (DMA bus addresses `0xC0000000 | pa` still reach them). Boot log:
+  `[OAL] RAM above the static map: PA 20000000, 436 MB`, `Total Memory Sections:4` (the kernel
+  splits regions into 256 MB sections; two `(dynamic)`), `Total pages: 228374`.
+  `GlobalMemoryStatus` reports 891 MB; `memtest` committed and checked 848 MB without errors.
+  Boards with 512 MB or less get no table entry.
 
 ## Traps
 
@@ -161,5 +172,7 @@ says so.
   when there are 32 D registers, so the kernel saves all of them; not yet confirmed by a test.
 - `ACTLR.SMP` (A7) / `CPUECTLR.SMPEN` (A53): assumed set by the firmware's ARM stub (the bit can
   only be written in secure mode). Needed for coherent caches even on one core.
-- RAM above 512 MB (the boards have 1 GB): not used; needs a different static map.
+- Drivers that DMA into RAM above 512 MB (USB, Ethernet, SD, VCHIQ): used normally while
+  `memtest -h` held most of the RAM, nothing crashed; which buffers actually landed above
+  512 MB is not visible.
 - SMP (4 cores), the ARM local interrupt controller, the generic timer: not started.
