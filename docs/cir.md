@@ -3,7 +3,8 @@
 Status: works on a Pi 1 Model B and a Pi Zero. Capture and the RC6 / NEC decoders verified on a
 Pi 1 Model B with a GPIO18 receiver, an
 RC6 MCE remote and two NEC remotes. Key injection for Windows Media Center remotes (built-in key
-map) verified. NEC remotes have no key map.
+map) verified. NEC remotes have no key map. The raspi2 BSP (Pi 2/3) has the same items and
+registry; the receiver works on a Pi 3 too.
 
 ## Use
 

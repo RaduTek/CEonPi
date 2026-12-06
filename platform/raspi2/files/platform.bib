@@ -122,6 +122,23 @@ IF BSP_DSHOW_LPCM
     lpcmdec.dll        $(_FLATRELEASEDIR)\lpcmdec.dll                  NK
 ENDIF BSP_DSHOW_LPCM
 
+;------------ GPIO and UART drivers (shared with raspi1) --------------------
+; Consumer IR receiver (src\drivers\cir): IR receiver module on a GPIO
+; (default 18), edges timestamped by the OAL. Catalog item "Consumer IR
+; receiver (GPIO)" (BSP_CIR).
+IF BSP_CIR
+    cir.dll            $(_FLATRELEASEDIR)\cir.dll                      NK     SHK
+ENDIF BSP_CIR
+
+; COM1 on UART0 (src\drivers\pl011ser). Catalog item "UART0: serial port
+; COM1" (BSP_UART_COM1); left out if BSP_UART_KITL=1 is set too (UART0 then
+; stays KITL / debug log, as in the OAL).
+IF BSP_UART_COM1
+IF BSP_UART_KITL !
+    pl011ser.dll       $(_FLATRELEASEDIR)\pl011ser.dll                 NK     SHK
+ENDIF BSP_UART_KITL !
+ENDIF BSP_UART_COM1
+
 ;------------ Applications (src\apps, shared with raspi1) -------------------
 ; Each one is in the image only with its catalog item's BSP_ variable; the
 ; test apps are under Applications\Testing in the catalog.

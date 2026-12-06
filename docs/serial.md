@@ -1,7 +1,9 @@
 # UART0 (serial port)
 
 UART0 is the BCM2835's ARM PL011 on GPIO14 (TX, header pin 8) and GPIO15 (RX, pin 10), with RTS on
-GPIO17 (pin 11). 3.3 V levels: use a 3.3 V USB-serial adapter, never RS-232 levels.
+GPIO17 (pin 11). 3.3 V levels: use a 3.3 V USB-serial adapter, never RS-232 levels. The raspi2
+BSP (Pi 2/3) has the same items; on the Pi 3 the firmware gives the PL011 to the Bluetooth chip
+(GPIO32/33) and the OAL takes it back in both modes (`OALUartInit`, `docs\raspi2.md`).
 
 ## Choosing what UART0 does
 
@@ -91,5 +93,6 @@ Two choose-one catalog items under **Device Drivers\Serial**:
 ## Verified and open
 
 - Verified (Pi 1 Model B): COM1 with `sertest` echo and the 64 KB loopback; KITL/log mode with
-  and without KITL; KITL and the serial log without RTS.
+  and without KITL; KITL and the serial log without RTS. raspi2: the serial debug log
+  and COM1 (`sertest`) verified on a Pi 3.
 - Not tested yet: RTS handshake (`-r`), break, 5-7 data bits, parity, 2 stop bits.

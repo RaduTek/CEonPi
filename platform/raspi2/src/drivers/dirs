@@ -8,3 +8,5 @@ DIRS= \
     vchiq \
     vc4disp \
     vcaudio \
+    cir \
+    pl011ser \

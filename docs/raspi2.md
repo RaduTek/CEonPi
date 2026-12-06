@@ -30,12 +30,15 @@ says so.
   Pi 3; see `docs/sdhost.md`), "SD card as root file system" (`BSP_SDROOT`, verified on a Pi 3;
   see `docs/sdroot.md`), "USB host controller (DWC OTG)" (`BSP_USBHOST`, `DmaBusOffset`
   0xC0000000; see `docs/usb.md`), "USB Ethernet (SMSC LAN95xx)" (`BSP_ETHERNET`, LAN9514 of the
-  Pi 2 B / Pi 3 B; see `docs/ethernet.md`).
+  Pi 2 B / Pi 3 B; see `docs/ethernet.md`), "UART0: serial port COM1" (`BSP_UART_COM1`,
+  choose-one with the KITL item; `docs/serial.md`), "Consumer IR receiver (GPIO)" (`BSP_CIR`;
+  `docs/cir.md`). The last two are the shared code unchanged; both verified on a Pi 3 (COM1 with
+  `sertest`, IR with a GPIO18 receiver).
 - Applications (shared `src\apps`, junctions): "Shut Down dialog", "CPU Idle Monitor", "System
   information", "Media Player", "Volume tray icon", and under Applications\Testing "GDI
   benchmark", "Video overlay test", "OSD test", "Hardware video decode test", the DirectShow
   probes, "IR receiver test", "Serial port test", "Audio test". The sample design selects the
-  first five. The IR and serial tests need drivers raspi2 does not have yet.
+  first five.
 - VideoCore (shared drivers, same items as raspi1; verified on a Pi 3 with HDMI and the DSI
   touchscreen display (800x480): desktop on vc4disp, VideoCore audio on HDMI and the analog jack,
   1080p H.264 hardware decode played zero copy in the Media Player): "VideoCore
@@ -113,8 +116,8 @@ says so.
   `platform\common\src\dirs`), which is why we have our own.
 - UART0 on the Pi 3: the firmware gives the PL011 to the Bluetooth chip on GPIO32/33 (ALT3) and
   the mini UART to GPIO14/15. `OALUartInit` (`uart.c`) muxes GPIO14/15 to ALT0 and turns
-  GPIO32/33 into inputs if they are in ALT3, so only GPIO15 drives RXD0. No `config.txt` overlay
-  needed (to verify).
+  GPIO32/33 into inputs if they are in ALT3, so only GPIO15 drives RXD0, in KITL/log mode and in
+  COM1 mode alike. No `config.txt` overlay needed (verified for the serial log and COM1).
 
 - Framebuffer: on a 1 GB board the firmware places it near the top of RAM (Pi 3: physical
   `0x3E7FE000`), outside the 512 MB `OEMAddressTable` view. `InitVideoSystem` (`video.cpp`) takes

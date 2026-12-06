@@ -65,6 +65,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -98,6 +99,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -133,6 +135,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -149,7 +152,6 @@
     </Configuration>
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Debug" FriendlyName="raspi2 ARMV7 Debug">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
@@ -167,6 +169,9 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SerTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -181,7 +186,6 @@
     </Configuration>
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Retail" FriendlyName="raspi2 ARMV7 Release">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
@@ -199,6 +203,9 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SerTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -215,7 +222,6 @@
     </Configuration>
     <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Checked" FriendlyName="raspi2 ARMV7 Checked">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
@@ -233,6 +239,9 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SerTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">

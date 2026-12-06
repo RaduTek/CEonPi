@@ -613,7 +613,73 @@ ENDIF BSP_CEPLAYER
    "Key"=dword:0
    "Screen"=dword:0
 
-;------------ USB host (dwchci) ----------------------------------------------
+;------------ Consumer IR receiver (cir) -------------------------------------
+; IR receiver module (TSOP38238 / VS1838B type, 3.3 V) on a GPIO, shared with
+; raspi1 (src\drivers\cir). Catalog item "Consumer IR receiver (GPIO)"
+; (BSP_CIR). See docs\cir.md.
+IF BSP_CIR
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\CIR]
+   "Prefix"="CIR"
+   "Dll"="cir.dll"
+   "Index"=dword:1
+   "Order"=dword:30
+   ; Receiver output GPIO (decimal 18 = header pin 12). Bank 0 only; 16 (the
+   ; Pi 1 status LED) is refused, and while UART0 is KITL or COM1 so are
+   ; 14/15, and 17 too with BSP_UART_RTS=1 (RTS).
+   "Pin"=dword:12
+   ; Static SysIntr for the GPIO bank 0 interrupt (GPU IRQ 49), wired in the
+   ; OAL as SYSINTR_CIR (= 23).
+   "SysIntr"=dword:17
+   ; A space at least this long (ms) ends a frame.
+   "FrameGapMs"=dword:A
+   ; IST priority (140). The OAL ISR timestamps the edges, so this only
+   ; decides how soon frames are delivered.
+   "Priority256"=dword:8C
+   ; 0 = no log, 1 = one line per frame (decoded code, or the durations of a
+   ; frame that was not decoded), 2 = the durations of every frame.
+   "LogFrames"=dword:0
+   ; 1 = buttons of Windows Media Center (RC6 MCE) remotes send keys (built-in
+   ; key map, see docs\cir.md); 0 = no keys, frames only.
+   "MceKeymap"=dword:1
+   ; A held key goes up this long (ms, 250) after the last frame.
+   "KeyUpMs"=dword:FA
+   ; Auto-repeat while a button is held starts this long (ms, 500) after the
+   ; press, then follows the remote's frames.
+   "RepeatDelayMs"=dword:1F4
+ENDIF BSP_CIR
+
+;------------ COM1 on UART0 (pl011ser) ---------------------------------------
+; GPIO14 TX, GPIO15 RX, GPIO17 RTS; shared with raspi1 (src\drivers\pl011ser).
+; Catalog item "UART0: serial port COM1" (BSP_UART_COM1); left out if
+; BSP_UART_KITL=1 is set too. On the Pi 3 the OAL takes the PL011 back from
+; the Bluetooth chip (uart.c). See docs\serial.md.
+IF BSP_UART_COM1
+IF BSP_UART_KITL !
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\Serial1]
+   "Prefix"="COM"
+   "Index"=dword:1
+   "Dll"="pl011ser.dll"
+   "Order"=dword:20
+   "DeviceArrayIndex"=dword:0
+   ; Serial port device class
+   "IClass"="{CC5195AC-BA49-48a0-BE17-DF6D1B0173DD}"
+   ; Static SysIntr for UART0 (GPU IRQ 57), wired in the OAL as SYSINTR_UART0
+   ; (= 16); the OAL sends it to this driver when KITL does not own the UART.
+   "SysIntr"=dword:10
+   ; IST priority (100). The receive FIFO holds 16 bytes and interrupts at 8:
+   ; at 115200 that leaves the IST about 0.7 ms.
+   "Priority256"=dword:64
+   ; 1 = GPIO17 is RTS0 (RTS_CONTROL_* in the DCB work), 0 = no RTS line.
+IF BSP_UART_RTS
+   "RtsPin"=dword:1
+ENDIF BSP_UART_RTS
+IF BSP_UART_RTS !
+   "RtsPin"=dword:0
+ENDIF BSP_UART_RTS !
+ENDIF BSP_UART_KITL !
+ENDIF BSP_UART_COM1
+
+;------------ USB host (dwchci)----------------------------------------------
 ; DesignWare OTG host controller driver (src\drivers\dwchci, shared with
 ; raspi1; see docs\usb.md). Catalog item "USB host controller (DWC OTG)"
 ; (BSP_USBHOST). DmaBusOffset: the BCM2836/2837 DMA masters reach ARM RAM

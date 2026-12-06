@@ -192,6 +192,10 @@ controller so keyboards, mice and USB Ethernet work.
   phase 1); `platform.reg` sets the phase-1 `Flags` only under `FILESYS_FSREGHIVE`.
 - USB: `BSP_USBHOST` (dwchci, `DmaBusOffset` 0xC0000000) and `BSP_ETHERNET` (smsc95xx, LAN9514)
   shared from raspi1; keyboard, mouse, flash drive and Ethernet verified on a Pi 3.
+- UART0 and IR: `BSP_UART_COM1` (pl011ser, choose-one with `BSP_UART_KITL`) and `BSP_CIR` (cir)
+  shared unchanged from raspi1; both verified on a Pi 3. The OAL takes the PL011 back from
+  Bluetooth (GPIO32/33) in both UART modes. Switching the UART item needs `build -c` in `src\oal`
+  and `src\kitl` (the mode is only a `CDEFINES` flag; a plain build keeps the old objects).
 - Apps: the `src\apps` items (junctions, `src\apps\dirs` per BSP). Test apps sit under
   Applications\Testing in both catalogs.
 - VideoCore (vchiq, vc4disp, vcaudio, `src\dshow`) shared; raspi2 registry uses the 0xC0000000
