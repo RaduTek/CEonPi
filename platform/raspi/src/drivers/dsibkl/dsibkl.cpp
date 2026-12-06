@@ -151,10 +151,14 @@ static void ApplyLevel(BKL_PDD_INFO *pInfo, CEDEVICE_POWER_STATE powerState,
     if (fOk)
         pInfo->dwLastSent = dwLevel;
 
-    if (!fOk || !pInfo->fReported || pInfo->dwLogChanges) {
+    // Retail: the first result and failures. Debug builds: every change
+    // with LogChanges=1.
+    if (!fOk || !pInfo->fReported) {
         RETAILMSG(1, (L"DSIBKL: D%u level %u -> %s (reply 0x%08X, answered %d)\r\n",
                       powerState, dwLevel, fOk ? L"OK" : L"FAILED", dwReply, fAnswered));
         pInfo->fReported = TRUE;
+    } else {
+        DEBUGMSG(pInfo->dwLogChanges, (L"DSIBKL: D%u level %u -> OK\r\n", powerState, dwLevel));
     }
 }
 

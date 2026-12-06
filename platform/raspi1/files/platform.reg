@@ -548,7 +548,8 @@ IF BSP_DSITOUCH
    "FlipY"=dword:0
    ; Poll interval (ms, 17); the firmware copies the controller ~60 times/s.
    "PollMs"=dword:11
-   ; 0 = quiet, 1 = one line per finger down / up, 2 = also every raw sample.
+   ; Debug builds only (DEBUGMSG): 0 = quiet, 1 = one line per finger down /
+   ; up, 2 = also every raw sample.
    "LogTouches"=dword:1
 ENDIF BSP_DSITOUCH
 
@@ -573,7 +574,8 @@ IF BSP_DSIBACKLIGHT
    "RegSubKey"="ControlPanel\\Backlight"
    ; Level while dimmed (16; never above the user's level)
    "DimLevel"=dword:10
-   ; 1 = log every level sent to the firmware
+   ; Debug builds only (DEBUGMSG): 1 = log every level sent to the firmware
+   ; (retail builds log the first level and failures)
    "LogChanges"=dword:1
 
 ; The user's level, 1..255 (the Brightness applet, bklcpl.cpl, writes it)

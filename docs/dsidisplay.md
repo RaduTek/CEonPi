@@ -38,11 +38,12 @@ Touch registry, `HKLM\Drivers\Touch` (`platform.reg`):
 | `SwapXY`, `FlipX`, `FlipY` | 0 | Orientation, applied in this order: swap, mirror X, mirror Y (for a display turned with `lcd_rotate`) |
 | `PollMs` | 17 | Poll interval; the firmware copies the controller about 60 times a second |
 | `Priority256` | 109 | Poll thread priority (tchproxy uses it for its thread too) |
-| `LogTouches` | 1 | 0 quiet, 1 one line per finger down/up, 2 also every raw sample |
+| `LogTouches` | 1 | Debug builds only (`DEBUGMSG`): 0 quiet, 1 one line per finger down/up, 2 also every raw sample |
 | `BusOffset` | `RASPI_DMA_BUS_OFFSET` | Added to the buffer's physical address for the firmware |
 
 Backlight registry, `HKLM\Drivers\BuiltIn\Backlight`: `DimLevel` (16, the
-level while dimmed), `LogChanges` (1: log every level sent). The user's level
+level while dimmed), `LogChanges` (1: log every level sent; debug builds only,
+retail builds log the first level and failures). The user's level
 is `HKCU\ControlPanel\Backlight\Brightness` (1..255, default 255), written by
 the Brightness applet.
 

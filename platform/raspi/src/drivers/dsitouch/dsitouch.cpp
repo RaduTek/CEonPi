@@ -287,8 +287,7 @@ static void ReportUp(void)
 {
     g_ts.fDown = FALSE;
     Report(TOUCHEVENTF_UP, g_ts.xLast, g_ts.yLast);
-    if (g_ts.dwLogTouches)
-        RETAILMSG(1, (L"DSITOUCH: up   %d,%d\r\n", g_ts.xLast, g_ts.yLast));
+    DEBUGMSG(g_ts.dwLogTouches, (L"DSITOUCH: up   %d,%d\r\n", g_ts.xLast, g_ts.yLast));
 }
 
 // Single touch: follows the first finger until it lifts.
@@ -319,14 +318,12 @@ static void ProcessFrame(const BYTE *pRegs)
     }
 
     if (fFound) {
-        if (g_ts.dwLogTouches > 1)
-            RETAILMSG(1, (L"DSITOUCH: raw %d,%d id %u\r\n", x, y, g_ts.dwId));
+        DEBUGMSG(g_ts.dwLogTouches > 1, (L"DSITOUCH: raw %d,%d id %u\r\n", x, y, g_ts.dwId));
         ToScreen(&x, &y);
         if (!g_ts.fDown) {
             g_ts.fDown = TRUE;
             Report(TOUCHEVENTF_DOWN | TOUCHEVENTF_INRANGE, x, y);
-            if (g_ts.dwLogTouches)
-                RETAILMSG(1, (L"DSITOUCH: down %d,%d\r\n", x, y));
+            DEBUGMSG(g_ts.dwLogTouches, (L"DSITOUCH: down %d,%d\r\n", x, y));
         } else if ((x != g_ts.xLast) || (y != g_ts.yLast)) {
             Report(TOUCHEVENTF_MOVE | TOUCHEVENTF_INRANGE, x, y);
         }
