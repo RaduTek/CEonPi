@@ -1,0 +1,15 @@
+# Status LED heartbeat driver (src\drivers\statusled, statusled.dll).
+#
+# Blinks the status LED from a thread on boards where it sits on the
+# firmware's GPIO expander (Pi 3 Model B); on other boards the OAL tick does
+# it and this driver unloads itself. See docs\statusled.md.
+
+TARGETNAME=statusled
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+
+SOURCES= \
+    statusled.c

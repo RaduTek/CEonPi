@@ -648,6 +648,23 @@ IF BSP_CIR
    "RepeatDelayMs"=dword:1F4
 ENDIF BSP_CIR
 
+;------------ Status LED heartbeat (statusled) ------------------------------
+; The Pi 3 Model B's status LED is on the firmware's GPIO expander, which the
+; OAL tick cannot reach: this driver's thread blinks it through
+; IOCTL_HAL_MY_STATUS_LED. On boards with a GPIO LED it unloads (Init
+; fails); the OAL tick blinks those. See docs\statusled.md.
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\StatusLed]
+   "Prefix"="SLD"
+   "Dll"="statusled.dll"
+   "Index"=dword:1
+   ; First of the built-in drivers: the LED blinks as soon as device manager
+   ; runs (the firmware keeps it lit until then).
+   "Order"=dword:0
+   ; Thread priority (248, just above normal applications).
+   "Priority256"=dword:F8
+   ; Time between toggles (ms, 1000).
+   "PeriodMs"=dword:3E8
+
 ;------------ COM1 on UART0 (pl011ser) ---------------------------------------
 ; GPIO14 TX, GPIO15 RX, GPIO17 RTS; shared with raspi1 (src\drivers\pl011ser).
 ; Catalog item "UART0: serial port COM1" (BSP_UART_COM1); left out if

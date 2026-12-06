@@ -81,6 +81,10 @@ BOOL OALIoCtlHalCir(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 BOOL OALIoCtlHalGetPcSamples(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 							 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
 
+// Status (ACT) LED: kind, set (led.c).
+BOOL OALIoCtlHalStatusLed(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
+						  VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
+
 // Tells filesys never to delete the registry hives at boot (defined below).
 BOOL OALIoCtlHalGetHiveCleanFlag(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 								 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
@@ -143,6 +147,7 @@ const OAL_IOCTL_HANDLER g_MyoalIoCtlTable[] =
 { IOCTL_HAL_MY_MAILBOX_ASYNC,                 0,  OALIoCtlHalMailboxAsync        },
 { IOCTL_HAL_MY_CIR,                           0,  OALIoCtlHalCir                 },
 { IOCTL_HAL_MY_GET_PC_SAMPLES,                0,  OALIoCtlHalGetPcSamples        },
+{ IOCTL_HAL_MY_STATUS_LED,                    0,  OALIoCtlHalStatusLed           },
 { IOCTL_HAL_DDI,                              0,  OALIoctlHalDdi   },
 
 // Required Termination
@@ -193,8 +198,10 @@ BOOL OEMIoControl(DWORD dwIoControlCode, LPVOID lpInBuf, DWORD nInBufSize, PVOID
 	// them for every cursor move (polling every millisecond), and each KITL
 	// debug line costs about 30 ms. Nor for IOCTL_HAL_GET_FAST_COUNTER (Fn 85),
 	// which the system calls often (e.g. on every key click sound), nor for
-	// IOCTL_HAL_MY_CIR (cir.dll reads the IR edges after every edge).
+	// IOCTL_HAL_MY_CIR (cir.dll reads the IR edges after every edge), nor for
+	// IOCTL_HAL_MY_STATUS_LED (statusled.dll, every second).
 	if ((dwIoControlCode != IOCTL_HAL_MY_MAILBOX_PROPERTY) &&
+		(dwIoControlCode != IOCTL_HAL_MY_STATUS_LED) &&
 		(dwIoControlCode != IOCTL_HAL_MY_MAILBOX_ASYNC) &&
 		(dwIoControlCode != IOCTL_HAL_MY_CIR) &&
 		(dwIoControlCode != IOCTL_HAL_MY_GET_PC_SAMPLES) &&
@@ -633,6 +640,10 @@ static int OALPropertyWaitReply(DWORD dwSent)
 #define RASPI_PROPERTY_RESPONSE_OK     0x80000000
 #define RASPI_PROPERTY_MAX_WORDS       8
 
+// Codes of the last answer (buffer response code, tag response word, first
+// value), for callers that log why a tag failed (led.c).
+DWORD g_adwPropLastAnswer[3];
+
 BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords)
 {
 	volatile DWORD *pBuff = 0;
@@ -674,6 +685,7 @@ BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords)
 	// request data back over the GPU's response.
 	OEMCacheRangeFlush((VOID *)pBuff, cbTotal, CACHE_SYNC_WRITEBACK);
 
+	g_adwPropLastAnswer[0] = 0xFFFFFFFF;    // no answer (send failed or timed out)
 	rc = MailboxSendMail(0, MAILBOX_CHAN_PROPARM2VC, ((DWORD)pBuff) >> 4);
 	if (rc == 0)
 		rc = OALPropertyWaitReply(((DWORD)pBuff) >> 4);
@@ -683,6 +695,10 @@ BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords)
 	// Drop the (clean) cache lines so the reads below come from RAM = the
 	// VideoCore's response, not our cached copy of the request.
 	OEMCacheRangeFlush((VOID *)pBuff, cbTotal, CACHE_SYNC_DISCARD);
+
+	g_adwPropLastAnswer[0] = pBuff[1];
+	g_adwPropLastAnswer[1] = pBuff[4];
+	g_adwPropLastAnswer[2] = pBuff[5];
 
 	// Both the overall response code and the tag's response bit must say OK.
 	if ((pBuff[1] != RASPI_PROPERTY_RESPONSE_OK) ||

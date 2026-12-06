@@ -97,9 +97,8 @@ ResetHandler
 ;------------------------------
 ; Setup GPIOs for use.  
 ;
-; Current use:
-;
-;   GPIO 16 == Output	(OK LED)
+; The status LED (GPIO16 on the Pi 1 A/B, GPIO47 on the B+/A+/Zero) is set
+; up in C by OALLedInit (led.c), from the board revision the firmware reports.
 ;
 ; UART0 (GPIO 14/15, RTS on 17) is set up in C by OALUartInit (uart.c),
 ; called from OEMInitDebugSerial: its divisors depend on the UART clock
@@ -128,20 +127,6 @@ ResetHandler
 	ldr		r1, =(1<<6)             ; Set GPIO 6
 	str		r1,[r0]					; Write reg
 
-
-;
-; Select Reg 1 controls GPIOs 10-19
-;
-	ldr		r0, =GPFSEL1_PA_REG		; GPIO Select reg 1
-	ldr		r1,[r0]					; Read reg
-
-	ldr		r2, =(SETASMASK<<GPIO16_R1_SHFT)
-	ldr		r3, =(SETASOUTPUT<<GPIO16_R1_SHFT)
-
-	bic		r1, r1, r2				; clear out the old assignments
-	orr		r1, r1, r3				; Set new GPIO assignments
-	str		r1,[r0]					; Write reg
-
 ;------------------------------
 ; Write something.  This code is kept in to help debug startup problems.  It needs to be
 ; commented out to enable KITL over serial. The UART is not programmed yet at this
@@ -167,8 +152,6 @@ ResetHandler
 ;	ldr		r0, =0x0a
 ;	bl		QuickDebugOut
 
-	bl		SetOKLED
-
 ;------------------------------------
 ;    Jump to the kernel
 ;------------------------------------
@@ -186,19 +169,6 @@ ResetHandler
 ;-----------------------------------------------------------------------
 ;    End of StartUp
 ;-----------------------------------------------------------------------
-
-;-----------------------------------------------------------------------
-;    SetOKLED
-;-----------------------------------------------------------------------
-
-	LEAF_ENTRY SetOKLED
-
-	ldr		r0, =GPCLR0_PA_REG		; GPIO Set reg 0 (bits 0-31)
-	ldr		r1, =GPIO16_R0_BIT		; Get GPIO16 bit
-	str		r1,[r0]					; Clear GPIO16
-        
-	mov     pc, lr					; return
-	ENTRY_END
 
 ;-----------------------------------------------------------------------
 ;    QuickDebugOut

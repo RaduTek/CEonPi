@@ -172,6 +172,27 @@ typedef struct {
 
 #define RASPI_PC_SAMPLES_HDR                (2 * sizeof(DWORD))
 
+// IOCTL_HAL_MY_STATUS_LED (kernel mode callers only): the board's status
+// (ACT) LED, which the OAL picks from the firmware board revision (led.c).
+// Input RASPI_STATUS_LED_REQ.
+//  GET_INFO: output DWORD RASPI_LED_xxx. NONE: no LED known for this board;
+//            GPIO: the 1 ms tick ISR blinks it, nothing to do; FIRMWARE: on
+//            the firmware's GPIO expander (Pi 3 Model B), which the ISR cannot
+//            reach: a thread blinks it with SET (src\drivers\statusled).
+//  SET:      dwOn 1 = lit, 0 = dark (the OAL handles the polarity).
+#define IOCTL_HAL_MY_STATUS_LED             CTL_CODE(FILE_DEVICE_HAL, 2048+19, METHOD_BUFFERED, FILE_ANY_ACCESS)
+#define RASPI_STATUS_LED_GET_INFO           1
+#define RASPI_STATUS_LED_SET                2
+
+#define RASPI_LED_NONE                      0
+#define RASPI_LED_GPIO                      1
+#define RASPI_LED_FIRMWARE                  2
+
+typedef struct {
+	DWORD dwCommand;        // RASPI_STATUS_LED_xxx
+	DWORD dwOn;             // SET: 1 lit, 0 dark
+} RASPI_STATUS_LED_REQ;
+
 // Structure used by the interrupt code to manage the serial FIFO buffers
 typedef struct {
 	PBYTE pRecvBuff;

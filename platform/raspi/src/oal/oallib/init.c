@@ -165,6 +165,8 @@ extern BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords);
 // less.
 // mp.c
 void OALMpInit(void);
+// led.c
+void OALLedInit(void);
 
 static RAMTableEntry g_RaspiRamExt;
 static RamTable g_RaspiRamTable;
@@ -506,6 +508,10 @@ void OEMInit(void)
 
 	// Run the ARM at its maximum clock (the firmware starts it at the minimum).
 	SetArmClockMax();
+
+	// Status (ACT) LED for this board, from the firmware's board revision
+	// (led.c); the tick blinks it from now on.
+	OALLedInit();
 
 	// Uncomment below to see the current GPIO settings at kernel start.
 	//DumpGPIOSettings ();

@@ -31,6 +31,7 @@ src\apps\vdectest
 src\apps\vcaudiocpl
 src\drivers\cir
 src\drivers\pl011ser
+src\drivers\statusled
 src\oal\oallib
 src\kitl
 src\MyKitlCore

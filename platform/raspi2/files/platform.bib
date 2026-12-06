@@ -139,6 +139,11 @@ IF BSP_UART_KITL !
 ENDIF BSP_UART_KITL !
 ENDIF BSP_UART_COM1
 
+; Status LED heartbeat (src\drivers\statusled): blinks the Pi 3 Model B's
+; LED, which is on the firmware's GPIO expander; unloads on other boards
+; (the OAL tick blinks GPIO LEDs). Always in the image. See docs\statusled.md.
+    statusled.dll      $(_FLATRELEASEDIR)\statusled.dll                NK     SHK
+
 ;------------ Applications (src\apps, shared with raspi1) -------------------
 ; Each one is in the image only with its catalog item's BSP_ variable; the
 ; test apps are under Applications\Testing in the catalog.

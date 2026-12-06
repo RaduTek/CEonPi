@@ -55,9 +55,6 @@ volatile PDWORD pUARTFlags = 0;
 volatile PDWORD pUARTData = 0;
 volatile PDWORD pUARTCtrl = 0;
 
-volatile PDWORD pGPIOSetReg0 = 0;
-volatile PDWORD pGPIOClrReg0 = 0;
-
 
 // ---------------------------------------------------------------------------
 // OEMInitDebugSerial: REQUIRED
@@ -94,10 +91,6 @@ void OEMInitDebugSerial(void)
 	pUARTFlags = (PDWORD) (g_p2835Regs + UART0_BASEOFF + UART0_OFF_FR);
 	pUARTData = (PDWORD)  (g_p2835Regs + UART0_BASEOFF + UART0_OFF_DR);
 	pUARTCtrl = (PDWORD)  (g_p2835Regs + UART0_BASEOFF + UART0_OFF_CR);
-
-	// These are used to toggle the LED on GPIO 16
-	pGPIOSetReg0 = (PDWORD) (g_p2835Regs + GPIO_BASEOFF + GPSET0_OFFSET);
-	pGPIOClrReg0 = (PDWORD) (g_p2835Regs + GPIO_BASEOFF + GPCLR0_OFFSET);
 
 #ifndef SERIAL_KITL
 	OEMWriteDebugString(L"OEMInitDebugSerial++\r\n");
@@ -265,22 +258,15 @@ int OEMReadDebugByte(void)
 //
 // This function outputs a byte to the target device's specified LED port.
 //
+// Drives the board's status LED (led.c), if it is on an ARM GPIO: bit 0 of
+// dwPattern = lit.
+//
+void OALLedWriteGpio(BOOL fOn);
+
 void OEMWriteDebugLED(WORD wIndex, DWORD dwPattern)
 {
-	// Make sure we've got the regs ptr
-	if (g_p2835Regs != 0)
-	{
-		// Set or clear the bit depending on the LSB
-		if (dwPattern & 0x01)
-		{
-			*pGPIOSetReg0 = GPIO16_R0_BIT;
-		}
-		else
-		{
-			*pGPIOClrReg0 = GPIO16_R0_BIT;
-		}
-	}
-	return;
+	UNREFERENCED_PARAMETER(wIndex);
+	OALLedWriteGpio((dwPattern & 0x01) != 0);
 }
 // ---------------------------------------------------------------------------
 // Debug: 

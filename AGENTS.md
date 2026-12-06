@@ -166,7 +166,15 @@ controller so keyboards, mice and USB Ethernet work.
   log (KITL is not connected yet); confirm from the kernel's `Total Memory Sections` line.
   `gpu_mem=16` does not boot with only `start.elf`/`fixup.dat` on the card (LED 4 flashes; probably
   needs the cut-down `start_cd.elf`/`fixup_cd.dat`, untested).
-- Status LED is GPIO16, which is not the Zero's activity LED.
+- Status (ACT) LED: heartbeat, 1 s on / 1 s off (`docs/statusled.md`). `OALLedInit` (`led.c`)
+  picks it from the firmware board revision: GPIO16 active low (Pi 1 A/B), GPIO47 (B+/A+/Pi 2;
+  active low on the Zero), GPIO29 (Pi 3 B+), toggled by the tick ISR; on the Pi 3 B it is
+  firmware expander GPIO 130, toggled by `statusled.dll` (raspi2) through
+  `IOCTL_HAL_MY_STATUS_LED` (`OALLedInit` lights it; the firmware leaves it off). Verified on
+  the Pi 1 B and Pi 3 B (Pi 3: blinks from ~7.4 s, when device manager loads the driver, about
+  a second before the desktop); the other boards come from the Linux device trees. Trap: the
+  firmware answers the expander "set GPIO state" tag with the buffer OK but the tag response
+  word 0; `led.c` counts that as success (`OALMailboxPropertyTag` alone says FALSE).
 - Boot splash and display resolution (2026-11-23, verified): `OEMInitDebugSerial` asks the firmware
   for the physical display size (property tag `0x00040003`, `GetBootDisplaySize` in
   `src\Common\VidConDebugOut\video.cpp`) and allocates the framebuffer at that size. The query runs

@@ -10,3 +10,4 @@ DIRS= \
     vcaudio \
     cir \
     pl011ser \
+    statusled \

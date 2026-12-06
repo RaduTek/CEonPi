@@ -28,6 +28,9 @@ DWORD OALCirIsr(void);
 // pcsample.c: records the interrupted PC and thread (diagnostic profiler)
 void OALPcSample(ULONG ra);
 
+// led.c: status LED heartbeat (GPIO LEDs only)
+void OALLedTick(DWORD dwMs);
+
 // mp.c (raspi2): inter-processor interrupts through the ARM local block.
 // Returns SYSINTR_IPI / SYSINTR_NOP when it handled the interrupt, else
 // OAL_MP_ISR_CONTINUE (one core running, or core 0 with a GPU interrupt).
@@ -65,7 +68,6 @@ volatile PDWORD pIrqEnabBaseReg = 0;
 volatile PDWORD pIrqDisabIrq1Reg = 0;
 volatile PDWORD pIrqDisabIrq2Reg = 0;
 volatile PDWORD pIrqDisabBaseReg = 0;
-DWORD dwTickCnt = 0;
 
 volatile PDWORD pUARTIrqMask = 0;
 volatile PDWORD pUARTIrqClr = 0;
@@ -486,7 +488,6 @@ void ReadSerialDataIntoBuff (void)
 // Main ISR for ARM core
 // =====================================================================
 static fLastIrqRcv = FALSE;
-static BOOL fOn = FALSE;
 ULONG OEMInterruptHandler(ULONG ra)
 {
     UINT32 SysIntr = SYSINTR_NOP;
@@ -579,38 +580,8 @@ VidCON_WriteDebugByteExtern('~');
 			if (SysIntr == SYSINTR_NOP)
 				SysIntr = OALRtcCheckAlarm();
 
-			// This should toggle the bit every 512 ticks
-			dwTickCnt++;
-			if (dwTickCnt > 1000)
-			{
-				//{
-				//	NKDbgPrintfW (L"BPend:%x\r\n", dwBasePend);
-				//	NKDbgPrintfW (L"P1Reg: %x\r\n", dwIrq1Pend);
-				//	NKDbgPrintfW (L"P2Reg: %x\r\n", dwIrq2Pend);
-				//	NKDbgPrintfW (L"BPend:%x\r\n", a);
-				//	NKDbgPrintfW (L"P1Reg: %x\r\n", b);
-				//	NKDbgPrintfW (L"P2Reg: %x\r\n", c);
-				//	NKDbgPrintfW (L"DBaseReg: %x\r\n", d);
-				//	NKDbgPrintfW (L"DIrq1Reg: %x\r\n", e);
-				//	NKDbgPrintfW (L"DIrq2Reg: %x\r\n", f);
-				//	NKDbgPrintfW (L"EIrq1Reg: %x\r\n", g);
-				//	NKDbgPrintfW (L"EIrq2Reg: %x\r\n\r\n", h);
-				//}
-
-				dwTickCnt = 0;	
-				if (fOn)
-				{
-					OEMWriteDebugLED(0, 0);
-					fOn = FALSE;
-				}
-				else
-				{
-					OEMWriteDebugLED(0, 1);
-					fOn = TRUE;
-				}
-				//VidCON_WriteDebugByteExtern('@');
-
-			}
+			// Status LED heartbeat (led.c), toggled once a second.
+			OALLedTick(CurMSec);
 		}
 		// ------------------------------------
 		// PWM audio DMA channel. Mask it until the audio IST has cleared
