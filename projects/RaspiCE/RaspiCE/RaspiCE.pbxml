@@ -172,6 +172,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SerTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartRts:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -206,6 +207,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SerTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartRts:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -242,11 +244,11 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SerTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartRts:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
         <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
-        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNOKITL" OptionValue="1" />
         <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNODEBUGGER" OptionValue="1" />
       </BuildOptionCollection>
       <StringDictionary Name="EnvironmentVariables" />

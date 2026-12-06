@@ -85,8 +85,10 @@ BOOL UART_Init (KITL_SERIAL_INFO *pSerInfo)
     KitlIoPortBase = (DWORD)pSerInfo->pAddress;
 
 
-	// Map in the SOC registers.  We don't do this in the
-	g_p2835Regs=(PBYTE)NKCreateStaticMapping((DWORD)0x20000000>>8,32*1024*1024);
+	// Map in the SOC registers (kitl.dll has its own copy of the pointer;
+	// the base differs per BSP: 0x20000000 on the BCM2835, 0x3F000000 on
+	// the BCM2836/7, image_cfg.h).
+	g_p2835Regs=(PBYTE)NKCreateStaticMapping((DWORD)PERIPHERAL_PA_BASE>>8,PERIPHERAL_PA_SIZE);
 
 	if (g_p2835Regs == 0)
 		return FALSE;

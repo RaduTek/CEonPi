@@ -20,7 +20,8 @@ says so.
   C:\Dev\CEonPi\platform\raspi2`; delete an old `raspi2` junction first, it pointed at the BSP
   now called raspi1), then run `utils\mkjunctions.bat`.
 - OS design: `projects/RaspiCE` has `raspi2 ARMV7 Debug/Release/Checked` configurations.
-  Debug has KITL; Release and Checked have no KITL and send the debug log to UART0 (add
+  Debug and Checked have serial KITL with RTS (verified on a Pi 3: Platform Builder connects,
+  hardware flow control on); Release has no KITL and sends the debug log to UART0 (add
   "On-screen debug output" to show it on the screen as well).
 - Catalog items (`Catalog/raspi2.pbcxml`): "UART0: KITL and serial debug log" (`BSP_UART_KITL`),
   "GPIO17 mode: use as RTS for UART0" (`BSP_UART_RTS`), "On-screen debug output"
@@ -156,11 +157,9 @@ says so.
 
 ## Open questions
 
-- `[OAL] PowerUp USB status 0 rc -1`: the USB power-on mailbox call fails on the Pi 3.
 - VFP: `VfpOemInit` (CE's `oal_vfp_arm.lib`, auto-detect) reads MVFR0 and sets `OAL_EXTENDED_VFP_REGISTERS`
   when there are 32 D registers, so the kernel saves all of them; not yet confirmed by a test.
 - `ACTLR.SMP` (A7) / `CPUECTLR.SMPEN` (A53): assumed set by the firmware's ARM stub (the bit can
   only be written in secure mode). Needed for coherent caches even on one core.
-- Bus offset `0xC0000000` for DMA and VCHIQ on the BCM2836/7: from Linux, not tested.
 - RAM above 512 MB (the boards have 1 GB): not used; needs a different static map.
 - SMP (4 cores), the ARM local interrupt controller, the generic timer: not started.
