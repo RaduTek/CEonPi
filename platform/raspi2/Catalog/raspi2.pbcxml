@@ -96,7 +96,7 @@
   </Item>
   <Item Id="Item:CEonPi:Smp:raspi2">
     <Title>Multi-core (4 CPUs)</Title>
-    <Description>Turns on the OAL's multi-core support (src\oal\oallib\mp.c) for the four cores of the BCM2836/2837. In development: it now only maps the ARM local block and logs its registers at boot ([SMP] lines); the system still runs on one core. Set through a config.bib fixup (nk.exe:fOalMpEnable), so making the image is enough after changing it. Sets BSP_SMP=1.</Description>
+    <Description>Turns on the OAL's multi-core support (src\oal\oallib\mp.c) for the four cores of the BCM2836/2837. In development: cores 1-3 are started, switch to the kernel's page tables and park (they report in [SMP] boot log lines); the system still runs on one core. Set through a config.bib fixup (nk.exe:fOalMpEnable), so making the image is enough after changing it. Sets BSP_SMP=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_SMP</Variable>
     <Location>Core OS</Location>

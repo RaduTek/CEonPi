@@ -145,8 +145,15 @@ says so.
   Boards with 512 MB or less get no table entry.
 - Multi-core (in development): catalog item "Multi-core (4 CPUs)" (`BSP_SMP`) sets the
   `nk.exe:fOalMpEnable` fixup in `config.bib`; `src\oal\oallib\mp.c` then installs the kernel's
-  MP hooks. So far the start hook only logs the ARM local block (`armlocal.h`, mapped at boot
-  either way) and reports one CPU. Pi 3 values at that point (verified): MPIDR `80000000`, GPU
+  MP hooks. So far the start hook starts cores 1-3 and parks them, and the kernel runs on one
+  CPU. Starting a core (verified on a Pi 3, ~150 us per core): write the physical address of
+  `startup.s` `RaspiSecondaryStart` into its mailbox 3, DSB, SEV. The core arrives in HYP with
+  the MMU off; it leaves HYP, invalidates its own L1 D-cache (set/way, level 1 only: the L2 is
+  shared), loads core 0's MMU registers from a boot block, and turns the MMU on through a
+  temporary TTBR0 table (TTBCR.N = 1) whose one section maps the code's megabyte at its physical
+  address (ARMv7 needs that; the descriptor is copied from the kernel's table), then jumps to the
+  kernel address and loads the kernel's TTBR0. Local block values before the start (verified,
+  `armlocal.h`, mapped at boot either way): MPIDR `80000000`, GPU
   IRQ routing `00000200` (IRQs to core 0), prescaler `06AAAAAB`, mailbox interrupts all off,
   mailbox 3 of cores 1-3 `0` (the firmware stub is waiting for a start address).
   `RASPI_PAGE_TABLE_CACHE_BITS` includes the shareable bit (0x544) for this; the kernel clears

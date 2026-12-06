@@ -60,6 +60,25 @@ INSTR_ISB_SY        EQU     0xF57FF06F
 INSTR_WFI           EQU     0xE320F003
 INSTR_ERET          EQU     0xE160006E
 INSTR_MSR_ELRHYP_R0 EQU     0xE12EF300          ; msr ELR_hyp, r0
+INSTR_SEV           EQU     0xE320F004
+INSTR_WFE           EQU     0xE320F002
+
+; Multi-core boot block (RASPI_MP_BOOT in mp.c; keep the offsets in step)
+MPB_SCTLR           EQU     0x00
+MPB_TTBCR           EQU     0x04
+MPB_TTBR0           EQU     0x08
+MPB_TTBR1           EQU     0x0C
+MPB_DACR            EQU     0x10
+MPB_PRRR            EQU     0x14
+MPB_NMRR            EQU     0x18
+MPB_CPACR           EQU     0x1C
+MPB_TEMP_TTBR0      EQU     0x20
+MPB_STAGE           EQU     0x30                ; DWORD per core
+MPB_ALIVE           EQU     0x40                ; DWORD per core
+
+; Static map: VA 0x80000000 cached / 0xA0000000 uncached = physical 0
+STATIC_CACHED_BASE  EQU     0x80000000
+STATIC_UNCACHED_BASE EQU    0xA0000000
 
 PSR_A_BIT           EQU     0x100               ; asynchronous abort mask
 
@@ -77,7 +96,47 @@ EARLY_UART_FBRD     EQU     3
     bl      EarlyPutc
     MEND
 
+;------------------------------------------------------------------------------
+; LEAVE_HYP: if the core runs in HYP mode, drop to SVC mode (IRQ, FIQ and
+; asynchronous aborts masked) and continue at $done; otherwise just branch
+; there. r8 = mode the core was in. Uses r0. Used by StartUp (core 0) and
+; RaspiSecondaryStart (cores 1-3), which both arrive in HYP on current
+; firmware.
+;------------------------------------------------------------------------------
+    MACRO
+    LEAVE_HYP $done
+        mrs     r0, cpsr
+        and     r8, r0, #Mode_MASK
+        cmp     r8, #Mode_HYP
+        bne     $done
+
+        ; Turn off HYP traps, as Linux arch/arm/kernel/hyp-stub.S does:
+        ; HCR (no virtualization), HSTR (no CP15 traps), HCPTR (no FP/NEON
+        ; or trace traps), and let PL1 use the physical counter and timer.
+        mov     r0, #0
+        mcr     p15, 4, r0, c1, c1, 0           ; HCR = 0
+        mcr     p15, 4, r0, c1, c1, 3           ; HSTR = 0
+        mrc     p15, 4, r0, c1, c1, 2           ; HCPTR
+        bic     r0, r0, #0x00000C00             ; TCP10, TCP11 (FP/NEON)
+        bic     r0, r0, #0x00100000             ; TTA (trace)
+        bic     r0, r0, #0x80000000             ; TCPAC
+        mcr     p15, 4, r0, c1, c1, 2
+        mrc     p15, 4, r0, c14, c1, 0          ; CNTHCTL
+        orr     r0, r0, #3                      ; PL1PCEN, PL1PCTEN
+        mcr     p15, 4, r0, c14, c1, 0
+        mov     r0, #0
+        mcrr    p15, 4, r0, r0, c14             ; CNTVOFF = 0
+
+        ; Return to $done in SVC mode, IRQ, FIQ and async aborts masked.
+        ldr     r0, =(Mode_SVC :OR: I_Bit :OR: F_Bit :OR: PSR_A_BIT)
+        msr     spsr_cxsf, r0
+        add     r0, pc, #$done - (. + 8)
+        DCD     INSTR_MSR_ELRHYP_R0             ; msr ELR_hyp, r0
+        DCD     INSTR_ERET                      ; eret
+    MEND
+
     IMPORT  KernelStart
+    IMPORT  g_dwRaspiMpBootPA
 
     STARTUPTEXT
 
@@ -102,34 +161,7 @@ ResetHandler
 ; 1. Leave HYP mode. r8 = mode we were entered in (for the UART message).
 ;------------------------------------------------------------------------------
 
-        mrs     r0, cpsr
-        and     r8, r0, #Mode_MASK
-        cmp     r8, #Mode_HYP
-        bne     InSvc
-
-        ; Turn off HYP traps, as Linux arch/arm/kernel/hyp-stub.S does:
-        ; HCR (no virtualization), HSTR (no CP15 traps), HCPTR (no FP/NEON
-        ; or trace traps), and let PL1 use the physical counter and timer.
-        mov     r0, #0
-        mcr     p15, 4, r0, c1, c1, 0           ; HCR = 0
-        mcr     p15, 4, r0, c1, c1, 3           ; HSTR = 0
-        mrc     p15, 4, r0, c1, c1, 2           ; HCPTR
-        bic     r0, r0, #0x00000C00             ; TCP10, TCP11 (FP/NEON)
-        bic     r0, r0, #0x00100000             ; TTA (trace)
-        bic     r0, r0, #0x80000000             ; TCPAC
-        mcr     p15, 4, r0, c1, c1, 2
-        mrc     p15, 4, r0, c14, c1, 0          ; CNTHCTL
-        orr     r0, r0, #3                      ; PL1PCEN, PL1PCTEN
-        mcr     p15, 4, r0, c14, c1, 0
-        mov     r0, #0
-        mcrr    p15, 4, r0, r0, c14             ; CNTVOFF = 0
-
-        ; Return to InSvc in SVC mode, IRQ, FIQ and async aborts masked.
-        ldr     r0, =(Mode_SVC :OR: I_Bit :OR: F_Bit :OR: PSR_A_BIT)
-        msr     spsr_cxsf, r0
-        add     r0, pc, #InSvc - (. + 8)
-        DCD     INSTR_MSR_ELRHYP_R0             ; msr ELR_hyp, r0
-        DCD     INSTR_ERET                      ; eret
+        LEAVE_HYP InSvc
 
 InSvc
         msr     cpsr_c, #(Mode_SVC :OR: I_Bit :OR: F_Bit)
@@ -337,5 +369,186 @@ EarlyPutcWait
         mrc     p15, 0, r0, c0, c0, 5           ; MPIDR
         mov     pc, lr
         ENTRY_END
+
+;-----------------------------------------------------------------------
+;    RaspiMpSaveRegs(DWORD *p) (mp.c): stores this core's SCTLR, TTBCR,
+;    TTBR0, TTBR1, DACR, PRRR, NMRR and CPACR at p[0..7] (the MPB_ layout).
+;-----------------------------------------------------------------------
+
+        LEAF_ENTRY RaspiMpSaveRegs
+        mrc     p15, 0, r1, c1, c0, 0           ; SCTLR
+        str     r1, [r0, #MPB_SCTLR]
+        mrc     p15, 0, r1, c2, c0, 2           ; TTBCR
+        str     r1, [r0, #MPB_TTBCR]
+        mrc     p15, 0, r1, c2, c0, 0           ; TTBR0
+        str     r1, [r0, #MPB_TTBR0]
+        mrc     p15, 0, r1, c2, c0, 1           ; TTBR1
+        str     r1, [r0, #MPB_TTBR1]
+        mrc     p15, 0, r1, c3, c0, 0           ; DACR
+        str     r1, [r0, #MPB_DACR]
+        mrc     p15, 0, r1, c10, c2, 0          ; PRRR
+        str     r1, [r0, #MPB_PRRR]
+        mrc     p15, 0, r1, c10, c2, 1          ; NMRR
+        str     r1, [r0, #MPB_NMRR]
+        mrc     p15, 0, r1, c1, c0, 2           ; CPACR
+        str     r1, [r0, #MPB_CPACR]
+        mov     pc, lr
+        ENTRY_END
+
+;-----------------------------------------------------------------------
+;    RaspiMpKick(volatile DWORD *pMailbox, DWORD dwEntryPA) (mp.c): writes
+;    the entry address into a core's start mailbox, then DSB + SEV so the
+;    firmware stub (waiting in WFE) sees it.
+;-----------------------------------------------------------------------
+
+        LEAF_ENTRY RaspiMpKick
+        str     r1, [r0]
+        DCD     INSTR_DSB_SY
+        DCD     INSTR_SEV
+        mov     pc, lr
+        ENTRY_END
+
+;-----------------------------------------------------------------------
+;    RaspiSecondaryStart: entry of cores 1-3, at its PHYSICAL address
+;    (mp.c writes it into the core's mailbox 3). The core arrives from the
+;    firmware stub with the MMU and caches off, on current firmware in HYP.
+;    Only pc-relative code here until the MMU is on.
+;
+;    1. leave HYP for SVC, interrupts masked; MMU and caches off,
+;    2. invalidate this core's L1 data cache by set/way (level 1 only: the
+;       L2 is shared and holds core 0's data), I-cache, branch predictor,
+;       TLB,
+;    3. load core 0's MMU registers from the boot block (physical address in
+;       g_dwRaspiMpBootPA), with TTBR0 = the temporary table that maps the
+;       megabyte holding this code at its physical address, and turn the MMU
+;       on with core 0's SCTLR,
+;    4. jump to RaspiSecondaryVirtual at its kernel virtual address.
+;
+;    Progress: MPB_STAGE[core] = 1 after step 1, 2 before the MMU goes on,
+;    3 at the virtual address. mp.c reads it through the uncached view.
+;    r4 = boot block, r5 = core number.
+;-----------------------------------------------------------------------
+
+        LEAF_ENTRY RaspiSecondaryStart
+
+        LEAVE_HYP SecInSvc
+
+SecInSvc
+        msr     cpsr_c, #(Mode_SVC :OR: I_Bit :OR: F_Bit)
+
+        mrc     p15, 0, r0, c1, c0, 0           ; SCTLR
+        bic     r0, r0, #(R1_M :OR: R1_C)
+        mcr     p15, 0, r0, c1, c0, 0
+        DCD     INSTR_ISB_SY
+
+        ; r4 = physical address of the boot block
+        ldr     r4, =g_dwRaspiMpBootPA          ; virtual address of the variable
+        sub     r4, r4, #STATIC_CACHED_BASE     ; its physical address
+        ldr     r4, [r4]
+        mrc     p15, 0, r5, c0, c0, 5           ; MPIDR
+        and     r5, r5, #3                      ; core number
+
+        mov     r0, #1
+        add     r1, r4, #MPB_STAGE
+        str     r0, [r1, r5, lsl #2]            ; stage 1: alive, in SVC
+
+        ; Invalidate the L1 data cache by set/way (no clean: this core has
+        ; not used its cache since reset).
+        mov     r0, #0
+        mcr     p15, 2, r0, c0, c0, 0           ; CSSELR = L1 data
+        DCD     INSTR_ISB_SY
+        mrc     p15, 1, r1, c0, c0, 0           ; CCSIDR
+        and     r2, r1, #7
+        add     r2, r2, #4                      ; set index shift
+        ldr     r6, =0x3FF
+        ands    r6, r6, r1, lsr #3              ; ways - 1
+        clz     r7, r6                          ; way index shift
+        ldr     r3, =0x7FFF
+        ands    r3, r3, r1, lsr #13             ; sets - 1
+SecSet
+        mov     r9, r6
+SecWay
+        mov     r11, r9, lsl r7                 ; way (level 0)
+        orr     r11, r11, r3, lsl r2            ; | set
+        mcr     p15, 0, r11, c7, c6, 2          ; DCISW
+        subs    r9, r9, #1
+        bge     SecWay
+        subs    r3, r3, #1
+        bge     SecSet
+
+        mov     r0, #0
+        mcr     p15, 0, r0, c7, c5, 0           ; ICIALLU
+        mcr     p15, 0, r0, c7, c5, 6           ; BPIALL
+        mcr     p15, 0, r0, c8, c7, 0           ; TLBIALL
+        DCD     INSTR_DSB_SY
+        DCD     INSTR_ISB_SY
+
+        ; Core 0's MMU setup, TTBR0 = temporary identity table.
+        ldr     r0, [r4, #MPB_CPACR]
+        mcr     p15, 0, r0, c1, c0, 2           ; CPACR (VFP/NEON access)
+        ldr     r0, [r4, #MPB_DACR]
+        mcr     p15, 0, r0, c3, c0, 0           ; DACR
+        ldr     r0, [r4, #MPB_PRRR]
+        mcr     p15, 0, r0, c10, c2, 0          ; PRRR
+        ldr     r0, [r4, #MPB_NMRR]
+        mcr     p15, 0, r0, c10, c2, 1          ; NMRR
+        ldr     r0, [r4, #MPB_TTBCR]
+        mcr     p15, 0, r0, c2, c0, 2           ; TTBCR
+        ldr     r0, [r4, #MPB_TTBR1]
+        mcr     p15, 0, r0, c2, c0, 1           ; TTBR1 (kernel)
+        ldr     r0, [r4, #MPB_TEMP_TTBR0]
+        mcr     p15, 0, r0, c2, c0, 0           ; TTBR0 (identity)
+        mov     r0, #0
+        mcr     p15, 0, r0, c13, c0, 1          ; CONTEXTIDR = 0 (ASID 0)
+        mcr     p15, 0, r0, c8, c7, 0           ; TLBIALL
+        DCD     INSTR_DSB_SY
+        DCD     INSTR_ISB_SY
+
+        mov     r0, #2
+        add     r1, r4, #MPB_STAGE
+        str     r0, [r1, r5, lsl #2]            ; stage 2: MMU going on
+
+        ldr     r6, =RaspiSecondaryVirtual      ; virtual address
+        ldr     r0, [r4, #MPB_SCTLR]
+        mcr     p15, 0, r0, c1, c0, 0           ; SCTLR: MMU and caches on
+        DCD     INSTR_ISB_SY
+        mov     pc, r6                          ; to the kernel address
+
+        ENTRY_END
+
+;-----------------------------------------------------------------------
+;    RaspiSecondaryVirtual: cores 1-3 continue here at the kernel virtual
+;    address. r4 = physical address of the boot block, r5 = core number.
+;    Switch TTBR0 to the kernel's table, report, and park (SMP phase M2:
+;    the core does not enter the kernel yet).
+;-----------------------------------------------------------------------
+
+        LEAF_ENTRY RaspiSecondaryVirtual
+
+        add     r4, r4, #STATIC_UNCACHED_BASE   ; uncached view of the block
+
+        ldr     r0, [r4, #MPB_TTBR0]
+        mcr     p15, 0, r0, c2, c0, 0           ; TTBR0 (kernel)
+        mov     r0, #0
+        mcr     p15, 0, r0, c8, c7, 0           ; TLBIALL
+        DCD     INSTR_DSB_SY
+        DCD     INSTR_ISB_SY
+
+        mov     r0, #3
+        add     r1, r4, #MPB_STAGE
+        str     r0, [r1, r5, lsl #2]            ; stage 3: running virtual
+
+        mrc     p15, 0, r0, c0, c0, 5           ; MPIDR
+        add     r1, r4, #MPB_ALIVE
+        str     r0, [r1, r5, lsl #2]            ; alive: MPIDR
+        DCD     INSTR_DSB_SY
+
+SecPark
+        DCD     INSTR_WFE
+        b       SecPark
+
+        ENTRY_END
+
+        LTORG
 
         END
