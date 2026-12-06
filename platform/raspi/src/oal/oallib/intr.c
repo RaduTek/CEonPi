@@ -28,6 +28,12 @@ DWORD OALCirIsr(void);
 // pcsample.c: records the interrupted PC and thread (diagnostic profiler)
 void OALPcSample(ULONG ra);
 
+// mp.c (raspi2): inter-processor interrupts through the ARM local block.
+// Returns SYSINTR_IPI / SYSINTR_NOP when it handled the interrupt, else
+// OAL_MP_ISR_CONTINUE (one core running, or core 0 with a GPU interrupt).
+#define OAL_MP_ISR_CONTINUE 0xFFFFFFFF
+DWORD OALMpInterrupt(void);
+
 // Kernel-defined SYSINTRs below SYSINTR_FIRMWARE have no hardware IRQ on this
 // board (nkintr.h: SYSINTR_PROFILE 9, SYSINTR_TIMING 10, SYSINTR_IST_BGT 11,
 // SYSINTR_RTC_ALARM 13, ...). The kernel enables some of them, e.g.
@@ -489,6 +495,13 @@ ULONG OEMInterruptHandler(ULONG ra)
 	DWORD dwIrq1Pend;
 	DWORD dwIrq2Pend;
 	DWORD dwTmp;
+
+#ifdef ARM_LOCAL_PA_BASE
+	SysIntr = OALMpInterrupt();
+	if (SysIntr != OAL_MP_ISR_CONTINUE)
+		return SysIntr;
+	SysIntr = SYSINTR_NOP;
+#endif
 
 	dwBasePend = *pIrqBasePendReg;
 

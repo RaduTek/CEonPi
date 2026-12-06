@@ -73,6 +73,7 @@ MPB_PRRR            EQU     0x14
 MPB_NMRR            EQU     0x18
 MPB_CPACR           EQU     0x1C
 MPB_TEMP_TTBR0      EQU     0x20
+MPB_CONTINUE        EQU     0x24                ; kernel's NKMpStart, 0 = park
 MPB_STAGE           EQU     0x30                ; DWORD per core
 MPB_ALIVE           EQU     0x40                ; DWORD per core
 
@@ -519,8 +520,10 @@ SecWay
 ;-----------------------------------------------------------------------
 ;    RaspiSecondaryVirtual: cores 1-3 continue here at the kernel virtual
 ;    address. r4 = physical address of the boot block, r5 = core number.
-;    Switch TTBR0 to the kernel's table, report, and park (SMP phase M2:
-;    the core does not enter the kernel yet).
+;    Switch TTBR0 to the kernel's table, report, and enter the kernel at
+;    MPB_CONTINUE (NKMpStart: it waits there until the kernel releases the
+;    cores, sets up its own stacks and calls OEMMpPerCPUInit). If mp.c has
+;    cleared MPB_CONTINUE (the core reported too late), park in WFE.
 ;-----------------------------------------------------------------------
 
         LEAF_ENTRY RaspiSecondaryVirtual
@@ -542,6 +545,15 @@ SecWay
         add     r1, r4, #MPB_ALIVE
         str     r0, [r1, r5, lsl #2]            ; alive: MPIDR
         DCD     INSTR_DSB_SY
+
+        ldr     r0, [r4, #MPB_CONTINUE]
+        cmp     r0, #0
+        beq     SecPark
+        mov     r1, #4
+        add     r2, r4, #MPB_STAGE
+        str     r1, [r2, r5, lsl #2]            ; stage 4: entering the kernel
+        DCD     INSTR_DSB_SY
+        mov     pc, r0                          ; NKMpStart, interrupts masked
 
 SecPark
         DCD     INSTR_WFE
