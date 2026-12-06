@@ -163,6 +163,9 @@ extern BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords);
 // it maps those pages through page tables when it uses them, so they never
 // have a static virtual address. Unused (no entry) on boards with 512 MB or
 // less.
+// mp.c
+void OALMpInit(void);
+
 static RAMTableEntry g_RaspiRamExt;
 static RamTable g_RaspiRamTable;
 
@@ -469,6 +472,10 @@ void OEMInit(void)
 		OALLogSerial(TEXT("[OAL] RAM above the static map: PA %x, %d MB (dynamically mapped)\r\n"),
 			g_RaspiRamExt.ShiftedRamBase << 8, g_RaspiRamExt.RamSize >> 20);
 	}
+
+	// Multi-core hooks (mp.c; only on boards with the ARM local block, and
+	// only with the BSP_SMP fixup set in config.bib).
+	OALMpInit();
 
 	//OEMWriteDebugString (TEXT("HALT in OEMInit\r\n"));
 	//while(1);

@@ -92,7 +92,8 @@ extern "C" {
 //   2000 0000    up to gpu_mem     RAM table entry (dynamically mapped)
 //   3F00 0000    0100 0000         BCM2836/7 peripherals (bus 0x7E000000)
 //   4000 0000    0004 0000         ARM local block (core timers, mailboxes,
-//                                  IRQ routing; BCM2836 QA7), not mapped yet
+//                                  IRQ routing; BCM2836 QA7), mapped by
+//                                  OALMpInit (mp.c, armlocal.h)
 
 // Mapped to this address by BCM GPU loader
 #define  DRAM_BASE_PA_START             0x00000000
@@ -126,14 +127,17 @@ extern "C" {
 // cache and sees the kernel's page table writes (as Linux runs these cores):
 //   TTBR: IRGN = 01 (bit 6 = 1, bit 0 = 0), RGN = 01 (bits 4:3) -> 0x48
 //   page table pages, "1BB/AA" format (TEX = 1BB outer, C B = AA inner):
-//   TEX = 101, C = 0, B = 1 -> 0x144
+//   TEX = 101, C = 0, B = 1 -> 0x144, plus S (bit 10, shareable) -> 0x544
+// S is needed with several cores (their walkers and data caches are only
+// coherent for shareable memory); the kernel clears it again when only one
+// core runs (InitAllOtherCPUs), as it does for all its own mappings.
 // With walks non-cacheable (the kernel default, 0) the starting process's
 // main thread looped in VMProcessPageFault / KC_VMDemandCommit for seconds
 // per process (Pi 3). The CE 7 TI EVM 3530 BSP uses 0x8 / 0x140 (inner
 // non-cached); that did not help here. raspi1 does not define them and
 // keeps the kernel defaults.
 #define RASPI_TTBR_CACHE_BITS               0x00000048
-#define RASPI_PAGE_TABLE_CACHE_BITS         0x00000144
+#define RASPI_PAGE_TABLE_CACHE_BITS         0x00000544
 
 // The kernel calls OEMGlobal pfnPTEUpdateBarrier after it writes page table
 // entries; raspi2's cache library (OEMPTEUpdateBarrier, flush.c) cleans

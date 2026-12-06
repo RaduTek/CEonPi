@@ -94,6 +94,13 @@ ENDIF
 ;   kernel.dll:initialKernelLogZones 00000000 0000ffff      FIXUPVAR
    kernel.dll:initialKernelLogZones 00000000 00000010      FIXUPVAR
 
+; Multi-core: catalog item "Multi-core (4 CPUs)" (BSP_SMP) turns on the OAL's
+; MP support (src\oal\oallib\mp.c, fOalMpEnable; NE1TB pattern). No memory
+; region; makeimg patches the value, so no OAL rebuild is needed.
+IF BSP_SMP
+   nk.exe:fOalMpEnable              00000000 00000001      FIXUPVAR
+ENDIF BSP_SMP
+
 ;============================================================
 ;============================================================
 ; The CONFIG section defines configuration options.  These are

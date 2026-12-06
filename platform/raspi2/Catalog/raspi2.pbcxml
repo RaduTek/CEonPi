@@ -14,6 +14,7 @@
     <CpuId>Cpu:ARMV7</CpuId>
     <BspItemId>Item:CEonPi:UartKitl:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UartRts:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Smp:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VidDebug:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:RaspiDisplay:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Vchiq:raspi2</BspItemId>
@@ -90,6 +91,17 @@
     <Location>Device Drivers\GPIO</Location>
     <SourceCode>
       <Title>UART0 SETUP SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Smp:raspi2">
+    <Title>Multi-core (4 CPUs)</Title>
+    <Description>Turns on the OAL's multi-core support (src\oal\oallib\mp.c) for the four cores of the BCM2836/2837. In development: it now only maps the ARM local block and logs its registers at boot ([SMP] lines); the system still runs on one core. Set through a config.bib fixup (nk.exe:fOalMpEnable), so making the image is enough after changing it. Sets BSP_SMP=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_SMP</Variable>
+    <Location>Core OS</Location>
+    <SourceCode>
+      <Title>MULTI-CORE SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\OAL\OALLIB</Path>
     </SourceCode>
   </Item>

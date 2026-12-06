@@ -329,4 +329,13 @@ EarlyPutcWait
         mov     pc, lr
         ENTRY_END
 
+;-----------------------------------------------------------------------
+;    RaspiReadMpidr (mp.c): returns CP15 MPIDR; bits 1:0 = core number.
+;-----------------------------------------------------------------------
+
+        LEAF_ENTRY RaspiReadMpidr
+        mrc     p15, 0, r0, c0, c0, 5           ; MPIDR
+        mov     pc, lr
+        ENTRY_END
+
         END

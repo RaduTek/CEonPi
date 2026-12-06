@@ -143,6 +143,14 @@ says so.
   splits regions into 256 MB sections; two `(dynamic)`), `Total pages: 228374`.
   `GlobalMemoryStatus` reports 891 MB; `memtest` committed and checked 848 MB without errors.
   Boards with 512 MB or less get no table entry.
+- Multi-core (in development): catalog item "Multi-core (4 CPUs)" (`BSP_SMP`) sets the
+  `nk.exe:fOalMpEnable` fixup in `config.bib`; `src\oal\oallib\mp.c` then installs the kernel's
+  MP hooks. So far the start hook only logs the ARM local block (`armlocal.h`, mapped at boot
+  either way) and reports one CPU. Pi 3 values at that point (verified): MPIDR `80000000`, GPU
+  IRQ routing `00000200` (IRQs to core 0), prescaler `06AAAAAB`, mailbox interrupts all off,
+  mailbox 3 of cores 1-3 `0` (the firmware stub is waiting for a start address).
+  `RASPI_PAGE_TABLE_CACHE_BITS` includes the shareable bit (0x544) for this; the kernel clears
+  it on one core.
 
 ## Traps
 
