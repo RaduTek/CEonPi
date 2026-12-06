@@ -27,6 +27,10 @@ UINT32 OALReadTTBCR(VOID);
 UINT32 OALReadPRRR(VOID);
 UINT32 OALReadNMRR(VOID);
 VOID OALInstructionBarrier(VOID);
+VOID OALCleanDCacheL1(VOID);
+VOID OALFlushDCacheL1(VOID);
+
+static VOID FlushInstrTlb(VOID *pAddress, DWORD length, DWORD flags);
 
 // Range length from which the whole data cache is done by set/way.
 static UINT32 s_dwDCacheWhole;
@@ -148,6 +152,76 @@ OEMPTEUpdateBarrier(
 
 //------------------------------------------------------------------------------
 //
+//  Function:  OALCacheFlushNeedsAllCores
+//
+//  For the multi-core OAL (mp.c MPCacheRangeFlush): TRUE when
+//  OEMCacheRangeFlush with these arguments uses an operation that acts on
+//  the calling core only, so the other cores must run it too (through an
+//  IPI): data cache by set/way (whole cache or a range of at least
+//  s_dwDCacheWhole), any instruction cache operation (ICIALLU, BPIALL) and
+//  any TLB operation (TLBIALL, TLBIMVAA). Data cache maintenance by line
+//  (DCCMVAC, DCCIMVAC) is broadcast by the hardware to every core for
+//  shareable memory, which all memory is once the kernel runs on several
+//  cores: those need no IPI. Without this, every small clean (a driver's DMA
+//  buffer, a display update) cost a synchronous IPI to three cores.
+//
+BOOL
+OALCacheFlushNeedsAllCores(
+    VOID *pAddress,
+    DWORD length,
+    DWORD flags
+    )
+{
+    if ((flags & (CACHE_SYNC_INSTRUCTIONS | CACHE_SYNC_FLUSH_TLB)) != 0) {
+        return TRUE;
+    }
+    if ((flags & (CACHE_SYNC_DISCARD | CACHE_SYNC_L2_DISCARD |
+                  CACHE_SYNC_WRITEBACK | CACHE_SYNC_L2_WRITEBACK)) != 0) {
+        return (pAddress == NULL && length == 0) || length >= s_dwDCacheWhole;
+    }
+    return FALSE;
+}
+
+//------------------------------------------------------------------------------
+//
+//  Function:  OALCacheFlushOtherCore
+//
+//  For the multi-core OAL (mp.c IPI handler): this core's part of a request
+//  that OALCacheFlushNeedsAllCores sent to all cores. The requesting core
+//  runs OEMCacheRangeFlush itself after every other core has finished
+//  (synchronous IPI), so here a whole-cache data operation only needs this
+//  core's L1: its dirty lines reach the shared L2, which the requesting core
+//  then cleans. Data ranges below s_dwDCacheWhole are broadcast and skipped.
+//  Instruction cache and TLB operations run as in OEMCacheRangeFlush.
+//
+VOID
+OALCacheFlushOtherCore(
+    VOID *pAddress,
+    DWORD length,
+    DWORD flags
+    )
+{
+    BOOL fWhole = (pAddress == NULL && length == 0);
+
+    if (fWhole || length >= s_dwDCacheWhole) {
+        if ((flags & (CACHE_SYNC_DISCARD | CACHE_SYNC_L2_DISCARD)) != 0) {
+            OALFlushDCacheL1();
+        } else if ((flags & (CACHE_SYNC_WRITEBACK | CACHE_SYNC_L2_WRITEBACK |
+                             CACHE_SYNC_INSTRUCTIONS)) != 0) {
+            OALCleanDCacheL1();
+        }
+    }
+
+    // Instruction cache and TLB only: no data flags, so OEMCacheRangeFlush
+    // does no data cache work.
+    flags &= (CACHE_SYNC_INSTRUCTIONS | CACHE_SYNC_FLUSH_TLB);
+    if (flags != 0) {
+        FlushInstrTlb(pAddress, length, flags);
+    }
+}
+
+//------------------------------------------------------------------------------
+//
 //  Function:  OEMCacheRangeFlush
 //
 //  Entry point for all cache and TLB maintenance.
@@ -187,6 +261,22 @@ OEMCacheRangeFlush(
             OALCleanDCacheLines(pAddress, length);
         }
     }
+
+    FlushInstrTlb(pAddress, length, flags);
+}
+
+//------------------------------------------------------------------------------
+// Instruction cache and TLB part of OEMCacheRangeFlush (flags as there; the
+// data flags are ignored).
+//
+static VOID
+FlushInstrTlb(
+    VOID *pAddress,
+    DWORD length,
+    DWORD flags
+    )
+{
+    BOOL fWhole = (pAddress == NULL && length == 0);
 
     if ((flags & CACHE_SYNC_INSTRUCTIONS) != 0) {
         if (fWhole || length >= g_oalCacheInfo.L1ISize) {

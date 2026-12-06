@@ -31,8 +31,17 @@
 //
 // Pattern follows the stock timer-based soft RTC
 // (platform\common\src\common\rtc\timer\rtc.c): NKSystemTimeToFileTime /
-// NKFileTimeToSystemTime for conversion, INTERRUPTS_ENABLE to keep the
-// 64-bit state consistent against the ISR.
+// NKFileTimeToSystemTime for conversion.
+//
+// Locking: the kernel calls OEMGetRealTime, OEMSetRealTime and
+// OEMSetAlarmTime under its own rtccs critical section, so they never run
+// at the same time. The tick ISR runs on core 0 while, with several cores
+// (raspi2 BSP_SMP), one of those calls may run on another core; disabling
+// interrupts does not stop it. The ISR therefore reads the deadline only
+// while g_lAlarmGen holds a non-zero generation, and fires by swapping that
+// generation for 0 (InterlockedCompareExchange, which the kernel makes a
+// DMB-bracketed ldrex/strex once several cores run). A writer clears the
+// generation before it changes the deadline and publishes a new one after.
 //
 #include <windows.h>
 #include <oemglobal.h>
@@ -53,10 +62,13 @@ static BOOL      g_fRtcInit = FALSE;    // base set (lazily, first use)
 static ULONGLONG g_ullBaseFt = 0;       // local time at base, FILETIME units
 static ULONGLONG g_ullBaseCnt = 0;      // system timer count at base (1 MHz)
 
-static BOOL      g_fAlarmSet = FALSE;   // an alarm time is stored
+static BOOL      g_fAlarmSet = FALSE;   // an alarm time is stored (writers only)
 static ULONGLONG g_ullAlarmFt = 0;      // alarm local time, FILETIME units
-static volatile BOOL g_fAlarmArmed = FALSE; // ISR may fire the alarm
 static ULONGLONG g_ullAlarmCnt = 0;     // alarm deadline as timer count
+static LONG      g_lAlarmNextGen = 0;   // last generation handed out (writers only)
+// > 0: armed generation, the ISR may fire it; < 0: the ISR fired generation
+// -n; 0: no alarm (or a writer is changing it).
+static volatile LONG g_lAlarmGen = 0;
 
 // Fallback base if __DATE__ cannot be parsed
 #define RTC_DEFAULT_YEAR    2026
@@ -189,15 +201,26 @@ static BOOL RtcEnsureInit(void)
 }
 
 // ---------------------------------------------------------------------------
+// RtcDisarmAlarm: stop the ISR from reading the deadline. Call first in
+// every writer. A negative value means the ISR fired that generation: the
+// stored alarm is used up (one-shot).
+//
+static void RtcDisarmAlarm(void)
+{
+    if (InterlockedExchange(&g_lAlarmGen, 0) < 0)
+        g_fAlarmSet = FALSE;
+}
+
+// ---------------------------------------------------------------------------
 // RtcArmAlarmLocked: recompute the alarm deadline from the stored alarm time
-// and the current base. Call with interrupts disabled. An alarm already in
-// the past fires on the next tick.
+// and the current base, after RtcDisarmAlarm. Call with interrupts disabled,
+// from a writer (the kernel's rtccs serializes them). An alarm already in the
+// past fires on the next tick.
 //
 static void RtcArmAlarmLocked(void)
 {
     ULONGLONG ullNowCnt;
 
-    g_fAlarmArmed = FALSE;
     if (!g_fAlarmSet)
         return;
 
@@ -210,7 +233,10 @@ static void RtcArmAlarmLocked(void)
     if (g_ullAlarmCnt < ullNowCnt)
         g_ullAlarmCnt = ullNowCnt;
 
-    g_fAlarmArmed = TRUE;
+    // Publish: the DMB in InterlockedExchange orders the deadline before it.
+    if (++g_lAlarmNextGen <= 0)
+        g_lAlarmNextGen = 1;
+    InterlockedExchange(&g_lAlarmGen, g_lAlarmNextGen);
 }
 
 // ---------------------------------------------------------------------------
@@ -289,6 +315,7 @@ BOOL OEMSetRealTime(LPSYSTEMTIME lpst)
         goto cleanUp;
 
     fEnabled = INTERRUPTS_ENABLE(FALSE);
+    RtcDisarmAlarm();
     g_ullBaseFt = ullFt;
     g_ullBaseCnt = ReadSysTimer64();
     RtcArmAlarmLocked();
@@ -326,6 +353,7 @@ BOOL OEMSetAlarmTime(LPSYSTEMTIME lpst)
         goto cleanUp;
 
     fEnabled = INTERRUPTS_ENABLE(FALSE);
+    RtcDisarmAlarm();
     g_ullAlarmFt = ullFt;
     g_fAlarmSet = TRUE;
     RtcArmAlarmLocked();
@@ -343,17 +371,27 @@ cleanUp:
 //
 // Returns SYSINTR_RTC_ALARM once when the alarm deadline has passed,
 // otherwise SYSINTR_NOP. The alarm is one-shot: the kernel sets the next one
-// with OEMSetAlarmTime.
+// with OEMSetAlarmTime. Runs on core 0 only (GPU interrupts are routed there).
 //
 DWORD OALRtcCheckAlarm(void)
 {
-    if (!g_fAlarmArmed)
+    LONG lGen = g_lAlarmGen;
+
+    if (lGen <= 0)
+        return SYSINTR_NOP;
+
+    // No-op swap as a read barrier (DMB with several cores): the deadline
+    // read below cannot be older than the generation just read.
+    if (InterlockedCompareExchange(&g_lAlarmGen, lGen, lGen) != lGen)
         return SYSINTR_NOP;
 
     if (ReadSysTimer64() < g_ullAlarmCnt)
         return SYSINTR_NOP;
 
-    g_fAlarmArmed = FALSE;
-    g_fAlarmSet = FALSE;
+    // Fails if a writer cleared or replaced the generation meanwhile; it
+    // then re-arms from the stored alarm itself.
+    if (InterlockedCompareExchange(&g_lAlarmGen, -lGen, lGen) != lGen)
+        return SYSINTR_NOP;
+
     return SYSINTR_RTC_ALARM;
 }

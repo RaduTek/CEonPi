@@ -214,6 +214,21 @@ controller so keyboards, mice and USB Ethernet work.
   applies them. TI's ARMv7 values (0x8/0x140) did not help. Which of the two is needed is untested.
 - Trap (from documentation): cores 1-3 wait in the firmware's ARM stub at physical 0-0xFF, so
   `config.bib` must keep reserving `0x80000000`-`0x80001000` (`IRQSTACK ... RESERVED`).
+- Pi 2 (Cortex-A7) and Pi 3 B+ (LAN7515 Ethernet) are out of scope: no boards to test on.
+
+## Multi-core (SMP, raspi2) - working (2026-12-06)
+- **Read `docs/smp.md`.** Catalog item "Multi-core (4 CPUs)" (`BSP_SMP`) sets the config.bib
+  fixup `nk.exe:fOalMpEnable` (no OAL rebuild to switch). `src\oal\oallib\mp.c` (shared, active
+  where `ARM_LOCAL_PA_BASE` is defined) + raspi2 `startup.s` `RaspiSecondaryStart`. Verified on a
+  Pi 3: 4 CPUs, `cputest` speed-up 3.92.
+- GPU interrupts (tick, all devices) stay on core 0; IPIs are mailbox 0 of the ARM local block;
+  `MPCacheRangeFlush` IPIs the other cores (set/way and TLBIALL are core-local).
+- Traps: disabling interrupts no longer excludes other code: shared OAL state that the core-0 ISR
+  reads needs `Interlocked*` (DMB-bracketed once SMP runs) or `NKAcquireOalSpinLock`; a plain
+  `volatile` flag that publishes data is not ordered across cores. The kernel pins
+  `InterruptDone`/`Enable`/`Disable` to CPU 0 and calls the RTC functions under `rtccs`; it does
+  not serialize `OEMIoControl` (our `ioctl.c` critical section does). No DMB intrinsic in VS2008
+  ARM: `InterlockedExchange` on a dummy (`vchiq_ce_barrier`).
 
 ## USB host driver (`dwchci`) - working
 - **Read `docs/usb.md` first** (architecture, verified facts, development log, remaining work).

@@ -27,9 +27,10 @@
 //   for mailbox 1 (wake from the simulated power-off). GPU interrupts stay
 //   routed to core 0, so the 1 ms tick and all device interrupts run there;
 //   the kernel reschedules the other cores with IPIs.
-// - Cache: MPCacheRangeFlush runs the request on the other cores through an
-//   IPI, then locally (NE1TB pattern; set/way and TLBIALL are local
-//   operations). A user address is a whole-cache request on the other cores.
+// - Cache: MPCacheRangeFlush runs a request that uses core-local operations
+//   (set/way, instruction cache, TLB) on the other cores through an IPI, then
+//   locally (NE1TB pattern). A user address is a whole-cache request on the
+//   other cores. Data cache line operations need no IPI (broadcast).
 // - Idle: OALMpIdleEx (per core, WFI). Cores 1-3 have no tick and sleep until
 //   an IPI.
 //
@@ -93,6 +94,11 @@ void RaspiMpSaveRegs(DWORD *pRegs);
 void RaspiMpKick(volatile DWORD *pMailbox, DWORD dwEntryPA);
 void RaspiSecondaryStart(void);
 void RaspiCpuWaitForInterrupt(void);
+
+// raspi2 src\oal\cache\flush.c: whether a flush uses core-local operations,
+// and the other cores' part of such a flush.
+BOOL OALCacheFlushNeedsAllCores(VOID *pAddress, DWORD length, DWORD flags);
+void OALCacheFlushOtherCore(VOID *pAddress, DWORD length, DWORD flags);
 
 // Kernel (nkstub, nkglobal.h): synchronous IPI to other cores.
 void NKSendInterProcessorInterrupt(DWORD dwType, DWORD dwTarget, DWORD dwCommand, DWORD dwData);
@@ -297,7 +303,9 @@ static void OEMIpiHandler(DWORD dwCommand, DWORD dwData)
     {
         RASPI_CACHE_FLUSH_INFO *pInfo = (RASPI_CACHE_FLUSH_INFO *)dwData;
 
-        OEMCacheRangeFlush(pInfo->pAddr, pInfo->dwLength, pInfo->dwFlags);
+        // Only this core's L1 for whole-cache data work; the caller then
+        // cleans the shared L2 (flush.c OALCacheFlushOtherCore).
+        OALCacheFlushOtherCore(pInfo->pAddr, pInfo->dwLength, pInfo->dwFlags);
     }
 }
 
@@ -306,7 +314,10 @@ static void OEMIpiHandler(DWORD dwCommand, DWORD dwData)
 //
 static void MPCacheRangeFlush(LPVOID pAddr, DWORD dwLength, DWORD dwFlags)
 {
-    if ((dwFlags & CACHE_SYNC_ALL) && !(dwFlags & CSF_CURR_CPU_ONLY))
+    // Line operations on data are broadcast by the hardware; only set/way,
+    // instruction cache and TLB operations need the other cores
+    // (OALCacheFlushNeedsAllCores, raspi2 src\oal\cache\flush.c).
+    if (!(dwFlags & CSF_CURR_CPU_ONLY) && OALCacheFlushNeedsAllCores(pAddr, dwLength, dwFlags))
     {
         RASPI_CACHE_FLUSH_INFO info;
 

@@ -17,8 +17,9 @@
 //   barriers          -> an out-of-line call (vchiq_ce_barrier), which also
 //                        stops the compiler from caching shared-memory values
 //                        across it; the shared slot memory is mapped uncached
-//                        (strongly ordered on ARMv6), so the hardware needs no
-//                        barrier instruction for it
+//                        (strongly ordered), so the VideoCore needs no barrier
+//                        instruction for it; with several cores it issues a
+//                        DMB (through InterlockedExchange) for cached memory
 //   threads           -> CreateThread, started at once with the priority the
 //                        driver configured (set_user_nice/wake_up_process are
 //                        no-ops)

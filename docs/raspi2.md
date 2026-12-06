@@ -11,8 +11,9 @@ the kernel, `OEMInit` (VFP, memory size), the boot splash, the filesystem, devic
 networking, GWES with `raspiBasic_ddi` and the Explorer desktop at 1920x1080, the SD card as the
 root file system with the registry hives persisting on it (written at Suspend, mounted again at
 the next boot), and USB (`dwchci`): keyboard, mouse, a USB flash drive and Ethernet on the
-on-board LAN9514 (`smsc95xx`), and the VideoCore drivers (below). Anything else below is unverified unless it
-says so.
+on-board LAN9514 (`smsc95xx`), the VideoCore drivers (below) and all four cores (`docs/smp.md`).
+Anything else below is unverified unless it says so. Not tested and not planned (no boards): the
+Pi 2 (Cortex-A7) and the Pi 3 B+ (its LAN7515 Ethernet would need a new `lan78xx` driver).
 
 ## Using it
 
@@ -52,7 +53,12 @@ says so.
   (gdibench Fill 101842 kpix/s CPU, 58559 DMA; everything else equal). The 1 GB boards keep the
   framebuffer above 512 MB (e.g. physical 0x3E7FE000), outside the static views: the OAL maps it
   with `NKCreateStaticMapping` (0xC...), vc4disp gets the physical address from
-  `IOCTL_HAL_MY_GET_HARDWARE_POINTERS` and draws uncached (no cached twin). vchiq's cache line size is
+  `IOCTL_HAL_MY_GET_HARDWARE_POINTERS` and maps its pages cached itself for GDI
+  (`FrameBufferCachedView`; log `vc4disp: cached framebuffer view ...`, then `mode ... (cached)`).
+  Verified on a Pi 3: a 1672x941 cutout conversion went from 325 ms to 39 ms, desktop updates into
+  the cutout cost 15-23 ns per pixel (was ~183 through the OAL's uncached, Strongly Ordered
+  mapping). Uncached, IE loading images over playing video froze the cursor (`HidMdd ... Queue is
+  full`), dropped the video to 11 fps and starved the audio, with one core or four. vchiq's cache line size is
   64 (`RASPI_CACHE_LINE_SIZE` in `image_cfg.h`; 32 on the Pi 1). VCHIQ connects at once (VCHIQ
   version 8). With only the DSI display the TV service reports no HDMI, so audio "auto" picks
   the analog jack.
@@ -143,21 +149,8 @@ says so.
   splits regions into 256 MB sections; two `(dynamic)`), `Total pages: 228374`.
   `GlobalMemoryStatus` reports 891 MB; `memtest` committed and checked 848 MB without errors.
   Boards with 512 MB or less get no table entry.
-- Multi-core (in development): catalog item "Multi-core (4 CPUs)" (`BSP_SMP`) sets the
-  `nk.exe:fOalMpEnable` fixup in `config.bib`; `src\oal\oallib\mp.c` then installs the kernel's
-  MP hooks. So far the start hook starts cores 1-3 and parks them, and the kernel runs on one
-  CPU. Starting a core (verified on a Pi 3, ~150 us per core): write the physical address of
-  `startup.s` `RaspiSecondaryStart` into its mailbox 3, DSB, SEV. The core arrives in HYP with
-  the MMU off; it leaves HYP, invalidates its own L1 D-cache (set/way, level 1 only: the L2 is
-  shared), loads core 0's MMU registers from a boot block, and turns the MMU on through a
-  temporary TTBR0 table (TTBCR.N = 1) whose one section maps the code's megabyte at its physical
-  address (ARMv7 needs that; the descriptor is copied from the kernel's table), then jumps to the
-  kernel address and loads the kernel's TTBR0. Local block values before the start (verified,
-  `armlocal.h`, mapped at boot either way): MPIDR `80000000`, GPU
-  IRQ routing `00000200` (IRQs to core 0), prescaler `06AAAAAB`, mailbox interrupts all off,
-  mailbox 3 of cores 1-3 `0` (the firmware stub is waiting for a start address).
-  `RASPI_PAGE_TABLE_CACHE_BITS` includes the shareable bit (0x544) for this; the kernel clears
-  it on one core.
+- Multi-core: catalog item "Multi-core (4 CPUs)" (`BSP_SMP`) runs the kernel on all four
+  cores (verified on a Pi 3). **Read `docs/smp.md`.**
 
 ## Traps
 
@@ -190,4 +183,5 @@ says so.
 - Drivers that DMA into RAM above 512 MB (USB, Ethernet, SD, VCHIQ): used normally while
   `memtest -h` held most of the RAM, nothing crashed; which buffers actually landed above
   512 MB is not visible.
-- SMP (4 cores), the ARM local interrupt controller, the generic timer: not started.
+- The ARM generic timer and the local timer are unused (the 1 ms tick stays on the system timer,
+  core 0).

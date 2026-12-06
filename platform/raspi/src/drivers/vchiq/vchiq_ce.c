@@ -91,9 +91,16 @@ static volatile LONG g_fKaStarted;
 //==============================================================================
 
 // Out of line on purpose: the call is the compiler barrier. The slot memory
-// is uncached (strongly ordered), so no barrier instruction is needed for it.
+// is uncached (strongly ordered), so the VideoCore needs no barrier
+// instruction for it. With several cores (raspi2 BSP_SMP) the core also
+// orders ordinary cached memory between threads on different cores: the
+// kernel's InterlockedExchange is then a ldrex/strex between two DMBs (the
+// VS2008 ARM compiler has no DMB intrinsic). On one core it is a plain swap.
+static volatile LONG g_lBarrier;
+
 void vchiq_ce_barrier(void)
 {
+    InterlockedExchange(&g_lBarrier, 0);
 }
 
 // C99 printf formats to the CE CRT: drop 'z' (size_t is 32 bits), 'j' and

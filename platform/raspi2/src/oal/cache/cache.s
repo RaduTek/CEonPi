@@ -29,15 +29,18 @@ INSTR_ISB_SY    EQU     0xF57FF06F
 
 ;-------------------------------------------------------------------------------
 ; Whole data cache by set/way. $crm: c10 = DCCSW (clean), c14 = DCCISW
-; (clean and invalidate). Uses r0-r11.
+; (clean and invalidate). $maxlvl2: at most this many levels * 2 (14 = all
+; levels up to the Level of Coherency, 2 = L1 only). Uses r0-r11.
 ;
         MACRO
-        DCACHE_SETWAY $crm
+        DCACHE_SETWAY $crm, $maxlvl2
 
         mrc     p15, 1, r0, c0, c0, 1           ; CLIDR
         ands    r3, r0, #0x07000000             ; LoC
         mov     r3, r3, lsr #23                 ; LoC * 2
         beq     %f90
+        cmp     r3, #$maxlvl2
+        movgt   r3, #$maxlvl2
 
         mov     r10, #0                         ; cache level * 2
 10
@@ -106,7 +109,7 @@ INSTR_ISB_SY    EQU     0xF57FF06F
 ;
         LEAF_ENTRY OALCleanDCache
         stmfd   sp!, {r4-r11, lr}
-        DCACHE_SETWAY c10
+        DCACHE_SETWAY c10, 14
         ldmfd   sp!, {r4-r11, lr}
         RETURN
 
@@ -115,7 +118,28 @@ INSTR_ISB_SY    EQU     0xF57FF06F
 ;
         LEAF_ENTRY OALFlushDCache
         stmfd   sp!, {r4-r11, lr}
-        DCACHE_SETWAY c14
+        DCACHE_SETWAY c14, 14
+        ldmfd   sp!, {r4-r11, lr}
+        RETURN
+
+;-------------------------------------------------------------------------------
+; VOID OALCleanDCacheL1(void) - write back this core's L1 data cache only
+; (multi-core: the other cores' part of a whole-cache clean; the L2 is shared
+; and the requesting core cleans it afterwards)
+;
+        LEAF_ENTRY OALCleanDCacheL1
+        stmfd   sp!, {r4-r11, lr}
+        DCACHE_SETWAY c10, 2
+        ldmfd   sp!, {r4-r11, lr}
+        RETURN
+
+;-------------------------------------------------------------------------------
+; VOID OALFlushDCacheL1(void) - write back and invalidate this core's L1 data
+; cache only (see OALCleanDCacheL1)
+;
+        LEAF_ENTRY OALFlushDCacheL1
+        stmfd   sp!, {r4-r11, lr}
+        DCACHE_SETWAY c14, 2
         ldmfd   sp!, {r4-r11, lr}
         RETURN
 
