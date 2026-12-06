@@ -95,7 +95,7 @@ ResetHandler
 
 
 ;------------------------------
-; Setup GPIOs for use.  
+; GPIOs: none are touched here.
 ;
 ; The status LED (GPIO16 on the Pi 1 A/B, GPIO47 on the B+/A+/Zero) is set
 ; up in C by OALLedInit (led.c), from the board revision the firmware reports.
@@ -104,28 +104,9 @@ ResetHandler
 ; called from OEMInitDebugSerial: its divisors depend on the UART clock
 ; the firmware reports.
 ;
+; GPIO6 (LAN_RUN of the Model B's LAN9512; a header pin on the B+/A+/Zero)
+; needs nothing: the firmware already runs the LAN chip.
 ;------------------------------
-
-;
-; Select Reg 0 controls GPIOs 0-9
-; This was to set GPIO 6 to ensure that the LAN/USB hub chip was enabled.
-; Looks like the init code already does this.
-;
-
-	ldr		r0, =GPFSEL0_PA_REG		; GPIO Select reg 1
-	ldr		r1,[r0]					; Read reg
-
-	ldr		r2, =(SETASMASK<<GPIO06_R0_SHFT)
-	ldr		r3, =(SETASOUTPUT<<GPIO06_R0_SHFT)
-
-	bic		r1, r1, r2				; clear out the old assignments
-	orr		r1, r1, r3				; Set new GPIO assignments
-	str		r1,[r0]					; Write reg
-
-; Now set GPIO 6 (Lan 
-	ldr		r0, =GPSET0_OFFSET		; GPIO Set reg 0
-	ldr		r1, =(1<<6)             ; Set GPIO 6
-	str		r1,[r0]					; Write reg
 
 ;------------------------------
 ; Write something.  This code is kept in to help debug startup problems.  It needs to be
