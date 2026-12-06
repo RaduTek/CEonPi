@@ -1083,6 +1083,26 @@ BOOL CVcVideoRenderer::IsFullscreenWindow(HWND hwnd, const RECT *prcClient) cons
         (prcClient->bottom - prcClient->top) >= m_lScreenH;
 }
 
+// TRUE when no visible pixel of the window lies in prcTarget (client
+// coordinates). GetClipBox of a window DC is the bounding box of the
+// window's visible region; NULLREGION when nothing of it is visible. Errs
+// towards visible (bounding box; any failure).
+static BOOL IsTargetObscured(HWND hwnd, const RECT *prcTarget)
+{
+    HDC hdc;
+    RECT rcClip, rc;
+    int nRgn;
+
+    hdc = GetDC(hwnd);
+    if (hdc == NULL) return FALSE;
+    nRgn = GetClipBox(hdc, &rcClip);
+    ReleaseDC(hwnd, hdc);
+
+    if (nRgn == NULLREGION) return TRUE;
+    if (nRgn == ERROR) return FALSE;
+    return !IntersectRect(&rc, &rcClip, prcTarget);
+}
+
 // Compute source & screen destination rectangles without holding m_csOvl
 BOOL CVcVideoRenderer::ComputeRectsForWindow(const VC4_FRAME_INFO *pfi, RECT *prcSrc,
     RECT *prcDst, BOOL *pfVisible, BOOL *pfFullscreen)
@@ -1171,6 +1191,18 @@ BOOL CVcVideoRenderer::ComputeRectsForWindow(const VC4_FRAME_INFO *pfi, RECT *pr
         if (!m_fLoggedHidden) {
             DsLog("vcvrend: hidden (offscreen dst (%d,%d)-(%d,%d))",
                 prcDst->left, prcDst->top, prcDst->right, prcDst->bottom);
+            m_fLoggedHidden = TRUE;
+        }
+        return TRUE;
+    }
+
+    // Completely covered by other windows: hide the overlay, which also takes
+    // vc4disp's cutout plane off (no more desktop conversions, buffer freed).
+    // The window gets no message when it is covered, but this runs for every
+    // frame and every 100 ms while paused.
+    if (IsTargetObscured(hwnd, &rcTarget)) {
+        if (!m_fLoggedHidden) {
+            DsLog("vcvrend: hidden (window covered)");
             m_fLoggedHidden = TRUE;
         }
         return TRUE;

@@ -158,6 +158,13 @@ The highest stock CE 7 merit is 0x00800801, the stock MPEG-1 video decoder 0x006
   interface). The overlay follows the window (position poll every 100 ms while paused);
   aspect-ratio correct letter/pillar boxing; the embedded window is shown on start; resize works
   after leaving fullscreen (`5f0aa57`). Cursor auto-hide: see P5 below.
+- Hidden overlay: when the video window is invisible, has an empty target, lies off screen or is
+  completely covered by other windows, vcvrend hides the overlay (log `vcvrend: hidden (...)`
+  once per change), so vc4disp also takes the cutout plane off and stops converting desktop
+  updates. Covering sends the window no message: the check (`IsTargetObscured`, `GetClipBox` of
+  the window DC, NULLREGION or a clip box outside the video rectangle) runs for every frame and
+  on the 100 ms poll while paused. Frames keep being flipped while hidden, so uncovering shows
+  the current one at once.
 
 ## P3 AAC decoder (`aacdec.dll`) and fdk-aac
 
