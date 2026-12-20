@@ -1,0 +1,246 @@
+;
+; CEonPi raspi2 BSP (Raspberry Pi 2 and 3): modules and files of the image.
+;
+; Conditionals work as in platform\raspi1\files\platform.bib: "; @CESYSGEN IF"
+; lines are filtered by cefilter from the OS components, "IF BSP_xxx" lines
+; by makeimg from the environment (catalog items set BSP_ variables).
+;
+; The drivers shared in platform\raspi are added here, with their catalog
+; items, as they are brought up on the Pi 2 / 3.
+;
+MODULES
+
+;------------- Display Driver ----------------------------------------------
+; @CESYSGEN IF CE_MODULES_DISPLAY
+; Choose-one catalog items: "Display: VideoCore IV (vc4disp)" (BSP_VC4DISP)
+; or "Display: basic framebuffer (raspiBasic_ddi)" (BSP_RASPIDISPLAY); vc4disp
+; wins if both are set.
+IF BSP_NODISPLAY !
+IF BSP_VC4DISP
+    vc4disp.dll               $(_FLATRELEASEDIR)\vc4disp.dll            NK         SHMK
+ENDIF BSP_VC4DISP
+IF BSP_VC4DISP !
+IF BSP_RASPIDISPLAY
+    raspibasic_ddi.dll        $(_FLATRELEASEDIR)\raspibasic_ddi.dll     NK         SHMK
+ENDIF BSP_RASPIDISPLAY
+ENDIF BSP_VC4DISP !
+ENDIF BSP_NODISPLAY !
+; @CESYSGEN ENDIF CE_MODULES_DISPLAY
+
+; SD host controller driver (src\drivers\sdhcbcm, shared with raspi1). Catalog
+; item "SD card host controller (Arasan eMMC)" (BSP_SDHOST).
+IF BSP_SDHOST
+    sdhcbcm.dll        $(_FLATRELEASEDIR)\sdhcbcm.dll                  NK     SHK
+ENDIF BSP_SDHOST
+
+; USB host controller driver (src\drivers\dwchci, shared with raspi1):
+; catalog item "USB host controller (DWC OTG)" (BSP_USBHOST). USB Ethernet
+; (src\drivers\smsc95xx): "USB Ethernet (SMSC LAN95xx)" (BSP_ETHERNET).
+; BSP_NOUSB=1 (standard variable) drops the whole USB stack.
+; @CESYSGEN IF CE_MODULES_USBD
+IF BSP_NOUSB !
+IF BSP_USBHOST
+    dwchci.dll         $(_FLATRELEASEDIR)\dwchci.dll                   NK     SHK
+IF BSP_ETHERNET
+    smsc95xx.dll       $(_FLATRELEASEDIR)\smsc95xx.dll                 NK     SHK
+ENDIF BSP_ETHERNET
+ENDIF BSP_USBHOST
+ENDIF BSP_NOUSB !
+; @CESYSGEN ENDIF CE_MODULES_USBD
+
+;------------ VideoCore (shared with raspi1) ---------------------------------
+; VCHIQ (src\drivers\vchiq): message queue interface to the VideoCore
+; firmware, the transport for MMAL video decode and audio. BSP_VCHIQ.
+IF BSP_VCHIQ
+    vchiq.dll          $(_FLATRELEASEDIR)\vchiq.dll                    NK     SHK
+ENDIF BSP_VCHIQ
+
+; VideoCore audio (src\drivers\vcaudio), HDMI + analog, over VCHIQ, and its
+; control panel applet (src\apps\vcaudiocpl). BSP_VCAUDIO, needs BSP_VCHIQ.
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VCAUDIO
+    vcaudio.dll        $(_FLATRELEASEDIR)\vcaudio.dll                  NK     SHK
+    vcaudiocpl.cpl     $(_FLATRELEASEDIR)\vcaudiocpl.cpl               NK     SH
+ENDIF BSP_VCAUDIO
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
+; Hardware video decode test (src\apps\vdectest). BSP_VDECTEST, needs
+; BSP_VCHIQ.
+IF BSP_VDECTEST
+    vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
+ENDIF BSP_VDECTEST
+
+; DirectShow probe (src\dshow\dsprobe, src\dshow\dsprobeflt): test only, P0 of
+; the DirectShow plan. dsprobe.exe logs the graph DirectShow builds for a
+; file; dsprobeflt.dll is a logging sink filter registered with a very high
+; merit in platform.reg, so it takes every video/audio stream (nothing plays).
+; Optional: set BSP_DSPROBE=1 (catalog item "DirectShow probe (test only)").
+IF BSP_DSPROBE
+    dsprobe.exe        $(_FLATRELEASEDIR)\dsprobe.exe                  NK
+    dsprobeflt.dll     $(_FLATRELEASEDIR)\dsprobeflt.dll               NK
+ENDIF BSP_DSPROBE
+
+; dsprobe.exe alone (BSP_DSPROBE_EXE=1, catalog item "DirectShow graph probe
+; tool (dsprobe.exe only)"): logs the graph the normal filters build, without
+; the probe filter taking the streams. Skipped when BSP_DSPROBE already adds it.
+IF BSP_DSPROBE !
+IF BSP_DSPROBE_EXE
+    dsprobe.exe        $(_FLATRELEASEDIR)\dsprobe.exe                  NK
+ENDIF BSP_DSPROBE_EXE
+ENDIF BSP_DSPROBE !
+
+; VideoCore video decoder filter (src\dshow\vcvdec): DirectShow decoder for
+; H.264, MPEG-4 Part 2, H.263, MPEG-1/2 and VC-1 on the VideoCore. Optional:
+; set BSP_DSHOW_VCVDEC=1 (catalog item "VideoCore video decoder (DirectShow)");
+; needs BSP_VCHIQ=1; registered in platform.reg.
+IF BSP_DSHOW_VCVDEC
+    vcvdec.dll         $(_FLATRELEASEDIR)\vcvdec.dll                   NK
+ENDIF BSP_DSHOW_VCVDEC
+
+; VideoCore zero-copy overlay video renderer (src\dshow\vcvrend): displays
+; MEDIASUBTYPE_VC4_FRAME buffers from vcvdec.dll directly on vc4disp's HVS
+; overlay with colour-key cutout. Optional: set BSP_DSHOW_VCVREND=1 (catalog
+; item "VideoCore overlay video renderer (DirectShow)"); registered in
+; platform.reg.
+IF BSP_DSHOW_VCVREND
+    vcvrend.dll        $(_FLATRELEASEDIR)\vcvrend.dll                  NK
+ENDIF BSP_DSHOW_VCVREND
+
+; AAC audio decoder filter (src\dshow\aacdec, Fraunhofer FDK AAC library in
+; src\dshow\fdkaac). Optional: set BSP_DSHOW_AACDEC=1 (catalog item "AAC audio
+; decoder (DirectShow, fdk-aac)"); registered in platform.reg.
+IF BSP_DSHOW_AACDEC
+    aacdec.dll         $(_FLATRELEASEDIR)\aacdec.dll                   NK
+ENDIF BSP_DSHOW_AACDEC
+
+; DVD LPCM audio decoder filter (src\dshow\lpcmdec): DVD-Video LPCM from the
+; MPEG-2 demultiplexer (.vob) to PCM. Optional: set BSP_DSHOW_LPCM=1 (catalog
+; item "DVD LPCM audio decoder (DirectShow)"); registered in platform.reg.
+IF BSP_DSHOW_LPCM
+    lpcmdec.dll        $(_FLATRELEASEDIR)\lpcmdec.dll                  NK
+ENDIF BSP_DSHOW_LPCM
+
+;------------ GPIO and UART drivers (shared with raspi1) --------------------
+; Consumer IR receiver (src\drivers\cir): IR receiver module on a GPIO
+; (default 18), edges timestamped by the OAL. Catalog item "Consumer IR
+; receiver (GPIO)" (BSP_CIR).
+IF BSP_CIR
+    cir.dll            $(_FLATRELEASEDIR)\cir.dll                      NK     SHK
+ENDIF BSP_CIR
+
+; DSI display touch screen and backlight through the VideoCore firmware
+; (src\drivers\dsitouch, src\drivers\dsibkl and the Brightness applet
+; src\apps\bklcpl). Catalog items "Touch screen: DSI display (firmware)"
+; (BSP_DSITOUCH) and "Backlight: DSI display (firmware)" (BSP_DSIBACKLIGHT).
+IF BSP_DSITOUCH
+    dsitouch.dll       $(_FLATRELEASEDIR)\dsitouch.dll                 NK     SHK
+ENDIF BSP_DSITOUCH
+IF BSP_DSIBACKLIGHT
+    dsibkl.dll         $(_FLATRELEASEDIR)\dsibkl.dll                   NK     SHK
+    bklcpl.cpl         $(_FLATRELEASEDIR)\bklcpl.cpl                   NK     SH
+ENDIF BSP_DSIBACKLIGHT
+
+; COM1 on UART0 (src\drivers\pl011ser). Catalog item "UART0: serial port
+; COM1" (BSP_UART_COM1); left out if BSP_UART_KITL=1 is set too (UART0 then
+; stays KITL / debug log, as in the OAL).
+IF BSP_UART_COM1
+IF BSP_UART_KITL !
+    pl011ser.dll       $(_FLATRELEASEDIR)\pl011ser.dll                 NK     SHK
+ENDIF BSP_UART_KITL !
+ENDIF BSP_UART_COM1
+
+; Status LED heartbeat (src\drivers\statusled): blinks the Pi 3 Model B's
+; LED, which is on the firmware's GPIO expander; unloads on other boards
+; (the OAL tick blinks GPIO LEDs). Always in the image. See docs\statusled.md.
+    statusled.dll      $(_FLATRELEASEDIR)\statusled.dll                NK     SHK
+
+;------------ Applications (src\apps, shared with raspi1) -------------------
+; Each one is in the image only with its catalog item's BSP_ variable; the
+; test apps are under Applications\Testing in the catalog.
+IF BSP_IDLEMON
+    idlemon.exe        $(_FLATRELEASEDIR)\idlemon.exe                  NK
+ENDIF BSP_IDLEMON
+; Shut Down dialog; platform.dat puts a shortcut on the desktop.
+IF BSP_POWEROFF
+    poweroff.exe       $(_FLATRELEASEDIR)\poweroff.exe                 NK
+ENDIF BSP_POWEROFF
+; System information and its Control Panel icon.
+IF BSP_RASPINFO
+    raspinfo.exe       $(_FLATRELEASEDIR)\raspinfo.exe                 NK
+    raspinfok.dll      $(_FLATRELEASEDIR)\raspinfok.dll                NK  SHK
+    raspinfocpl.cpl    $(_FLATRELEASEDIR)\raspinfocpl.cpl              NK  SH
+ENDIF BSP_RASPINFO
+IF BSP_GDIBENCH
+    gdibench.exe       $(_FLATRELEASEDIR)\gdibench.exe                 NK
+ENDIF BSP_GDIBENCH
+IF BSP_OVLTEST
+    ovltest.exe        $(_FLATRELEASEDIR)\ovltest.exe                  NK
+ENDIF BSP_OVLTEST
+IF BSP_OSDTEST
+    osdtest.exe        $(_FLATRELEASEDIR)\osdtest.exe                  NK
+ENDIF BSP_OSDTEST
+IF BSP_IRTEST
+    irtest.exe         $(_FLATRELEASEDIR)\irtest.exe                   NK
+ENDIF BSP_IRTEST
+IF BSP_SERTEST
+    sertest.exe        $(_FLATRELEASEDIR)\sertest.exe                  NK
+ENDIF BSP_SERTEST
+
+; Memory test (src\apps\memtest): commits most of the free RAM and checks it
+; with address patterns. Catalog item "Memory test (memtest.exe)" (BSP_MEMTEST).
+IF BSP_MEMTEST
+    memtest.exe        $(_FLATRELEASEDIR)\memtest.exe                  NK
+ENDIF BSP_MEMTEST
+
+; Multi-core test (src\apps\cputest): processors, throughput, counters and a
+; cache-coherency ping-pong. Catalog item "Multi-core test (cputest.exe)"
+; (BSP_CPUTEST).
+IF BSP_CPUTEST
+    cputest.exe        $(_FLATRELEASEDIR)\cputest.exe                  NK
+ENDIF BSP_CPUTEST
+; Media Player; platform.dat adds shortcuts, platform.reg file associations.
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+    ceplayer.exe       $(_FLATRELEASEDIR)\ceplayer.exe                 NK
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+; Audio test and volume tray icon (platform.dat starts voltray from
+; \Windows\StartUp); both need an audio driver.
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_AUDIOTEST
+    audiotest.exe      $(_FLATRELEASEDIR)\audiotest.exe                NK
+ENDIF BSP_AUDIOTEST
+IF BSP_VOLTRAY
+    voltray.exe        $(_FLATRELEASEDIR)\voltray.exe                  NK
+ENDIF BSP_VOLTRAY
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
+
+FILES
+; Boot console font and splash bitmaps, read by the OAL (src\Common\
+; VidConDebugOut); uncompressed (U) so the OAL can use them in place.
+    font.bmp    $(_FLATRELEASEDIR)\BootConsoleFont.8.bmp		  NK	U
+    splash.bmp  $(_FLATRELEASEDIR)\splash_logo.24.bmp		  NK	U
+    splashsm.bmp $(_FLATRELEASEDIR)\windowsce_rect.bmp		  NK	U
+    ldbar.bmp   $(_FLATRELEASEDIR)\loading_bar.bmp		  NK	U
+    ldfill.bmp  $(_FLATRELEASEDIR)\loading_bar_fill.bmp		  NK	U
+; Shortcuts (files\*.lnk, used by platform.dat)
+IF BSP_POWEROFF
+    poweroff.lnk $(_FLATRELEASEDIR)\poweroff.lnk		  NK	SH
+ENDIF BSP_POWEROFF
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+    ceplayer.lnk $(_FLATRELEASEDIR)\ceplayer.lnk		  NK	SH
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VOLTRAY
+    voltray.lnk $(_FLATRELEASEDIR)\voltray.lnk		  NK	SH
+ENDIF BSP_VOLTRAY
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI

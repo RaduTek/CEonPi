@@ -1,0 +1,22 @@
+# DSI display touch screen driver (src\drivers\dsitouch, dsitouch.dll).
+#
+# PDD under the CE 7 touch stream MDD: polls the buffer the VideoCore
+# firmware fills from the display's touch controller. Opt-in: the image only
+# gets it with BSP_DSITOUCH=1 (catalog item "Touch screen: DSI display
+# (firmware)"). See docs\dsidisplay.md.
+
+TARGETNAME=dsitouch
+TARGETTYPE=DYNLINK
+# The MDD has DllMain
+DLLENTRY=_DllMainCRTStartup
+DEFFILE=$(_COMMONOAKROOT)\inc\tchstream.def
+
+SOURCELIBS= \
+    $(_COMMONOAKROOT)\lib\$(_CPUINDPATH)\tchstreammdd.lib \
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \
+
+SOURCES= \
+    dsitouch.cpp

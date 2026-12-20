@@ -64,7 +64,7 @@ The ARM1176 at 700 MHz is the limit, not the wire or USB: during a transfer the 
 
 ## Architecture
 
-Source in `raspi2\src\drivers\smsc95xx`:
+Source in `platform\raspi1\src\drivers\smsc95xx`:
 
 | File | Content |
 |---|---|

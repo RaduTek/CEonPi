@@ -85,8 +85,8 @@ applications (waveOut, PlaySound, DirectShow)
 ```
 
 Files: `src\drivers\pwmaudio` (`pwmhw.h/.cpp`, `wavepdd.cpp`, `pwmaudio.def` exporting the MDD's
-`WAV_*`). OAL: `src\INC\bsp_cfg.h`, `src\oal\oallib\intr.c`, register definitions in
-`src\INC\BCM2835.h`. Test app: `src\apps\audiotest`.
+`WAV_*`). OAL: `src\sharedinc\bsp_cfg.h`, `src\oal\oallib\intr.c`, register definitions in
+`src\sharedinc\BCM2835.h`. Test app: `src\apps\audiotest`.
 
 ### The software mixer in front of the driver
 

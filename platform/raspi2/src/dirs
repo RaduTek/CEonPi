@@ -1,0 +1,7 @@
+DIRS= common \
+	oal     \
+	mykitlcore    \
+	kitl    \
+	drivers \
+	apps    \
+	dshow   \

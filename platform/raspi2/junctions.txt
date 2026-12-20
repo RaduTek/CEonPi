@@ -1,0 +1,42 @@
+; Folders this BSP takes from platform\raspi (shared code), relative to the
+; BSP root. utils\mkjunctions.bat turns each line into a junction to the same
+; path under platform\raspi. List every line in .gitignore here as well.
+src\sharedinc
+src\Common\VidConDebugOut
+src\drivers\raspiBasic_ddi
+src\drivers\sdhcbcm
+src\drivers\dwchci
+src\drivers\smsc95xx
+src\apps\audiotest
+src\apps\ceplayer
+src\apps\gdibench
+src\apps\idlemon
+src\apps\irtest
+src\apps\osdtest
+src\apps\ovltest
+src\apps\poweroff
+src\apps\raspinfo
+src\apps\raspinfocpl
+src\apps\raspinfok
+src\apps\sertest
+src\apps\memtest
+src\apps\cputest
+src\apps\voltray
+src\Common\vcmmal
+src\dshow
+src\drivers\vchiq
+src\drivers\vc4disp
+src\drivers\vcaudio
+src\apps\vdectest
+src\apps\vcaudiocpl
+src\drivers\cir
+src\drivers\pl011ser
+src\drivers\statusled
+src\oal\oallib
+src\kitl
+src\MyKitlCore
+files\sdboot
+files\scripts
+src\drivers\dsitouch
+src\drivers\dsibkl
+src\apps\bklcpl

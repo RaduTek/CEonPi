@@ -1,0 +1,427 @@
+;
+; Copyright (c) Microsoft Corporation.  All rights reserved.
+;
+;
+; Use of this sample source code is subject to the terms of the Microsoft
+; license agreement under which you licensed this sample source code. If
+; you did not accept the terms of the license agreement, you are not
+; authorized to use this sample source code. For the terms of the license,
+; please see the license agreement between you and Microsoft or, if applicable,
+; see the LICENSE.RTF on your install media or the root of your tools installation.
+; THE SAMPLE SOURCE CODE IS PROVIDED "AS IS", WITH NO WARRANTIES OR INDEMNITIES.
+;
+
+; The MODULES section describes which executable modules are
+; included in the image and which memory regions they are loaded in.
+; The memory regions are described in config.bib.
+
+MODULES
+
+; The following are examples of drivers that you might find in a typical
+; platform.bib file.  There are two types of conditional statements that
+; determine whether the given module will be included by the build system.
+;
+; The CESYSGEN statements condition platform.bib based upon whether
+; the operating system component named in the conditional (such as
+; CE_MODULES_GIISR) is available in the current operating system
+; configuration - i.e. what has been selected in the catalog.  Correct
+; use of these conditionals ensures that the BSP will be buildable
+; regardless of which operating system components are selected.
+;
+; The CESYSGEN statements are filtered before the BSP builds by the
+; cefilter program which interprets them based upon the ceconfig.h
+; file generated to the $(SG_OUTPUT_ROOT) directory by the operating
+; system when components are selected and built.  These statements
+; are always commented out with ; and follow the format shown below.
+;
+; The second type of statements are IF statements that are interpreted
+; by the makeimg process, which is the last process the build system
+; executes.  These statements are used for customizing the BSP
+; dynamically.  Using this logic, it is possible to include
+; or exclude components by changing environment variables and
+; re-running makeimg.  Defaults for these environment variables
+; are set in the BSPTemplate.bat file.
+;
+; By contrast, the CESYSGEN statements are already set by the time
+; makeimg runs.
+;
+; The format for including a module in the image is as follows:
+; Name: the destination name the module will have on the device
+; Path: the source path to the module
+; Memory: the memory region (see config.bib) the module will be placed in
+; Type: flags for the module - see MSDN for a detailed description
+;
+; Platform.bib generally includes drivers for the platform.  Of particular
+; note, it decides whether the driver will be loaded in kernel or user
+; mode based on the presence of the "K" flag in the Type field.  Most
+; drivers will also need platform.reg entries describing their properties.
+;
+; Note the following drivers are samples from the operating system.
+; Most platforms use platform-specific drivers in addition to
+; drivers from the operating system.  The operating system uses its
+; own .bib files to include operating system modules, but platform.bib
+; is typically responsible for including all drivers (including
+; operating system samples).
+
+; Name             Path                                            Memory Type
+; --------------   ---------------------------------------------   ------ ----
+
+;------------- Display Driver -------------------------------------------------------------
+; @CESYSGEN IF CE_MODULES_DISPLAY
+; Display drivers are opt-in catalog items (mutually exclusive): BSP_VC4DISP=1
+; "Display: VideoCore IV (vc4disp)" or BSP_RASPIDISPLAY=1 "Display: basic
+; framebuffer (raspiBasic_ddi)". If both are set, vc4disp wins. With neither,
+; the image has no BSP display driver (headless, untested).
+IF BSP_NODISPLAY !
+
+IF BSP_VC4DISP
+    vc4disp.dll               $(_FLATRELEASEDIR)\vc4disp.dll            NK         SHMK
+ENDIF BSP_VC4DISP
+
+IF BSP_VC4DISP !
+IF BSP_RASPIDISPLAY
+    raspibasic_ddi.dll        $(_FLATRELEASEDIR)\raspibasic_ddi.dll     NK         SHMK
+ENDIF BSP_RASPIDISPLAY
+ENDIF BSP_VC4DISP !
+
+ELSE
+    ddi_nop.dll        $(_FLATRELEASEDIR)\ddi_nop.dll     NK         SHMK
+ENDIF BSP_NODISPLAY !
+; @CESYSGEN ENDIF CE_MODULES_DISPLAY
+;---------------------------------------------------------------------------------------
+
+
+
+; @CESYSGEN IF CE_MODULES_DEVICE
+; @CESYSGEN IF CE_MODULES_GIISR
+;giisr.dll          $(_FLATRELEASEDIR)\GIISR.dll                    NK     SHK
+; @CESYSGEN ENDIF CE_MODULES_GIISR
+
+; USB host controller driver (src\drivers\dwchci). Optional: set
+; BSP_USBHOST=1 (catalog item "USB host controller (DWC OTG)"). BSP_NOUSB=1
+; leaves it out too; that variable also drops the stock USB stack (common.bib).
+; USB Ethernet (src\drivers\smsc95xx): BSP_ETHERNET=1 (catalog item "USB
+; Ethernet (SMSC LAN95xx)"), needs BSP_USBHOST=1.
+; @CESYSGEN IF CE_MODULES_USBD
+IF BSP_NOUSB !
+IF BSP_USBHOST
+    dwchci.dll         $(_FLATRELEASEDIR)\dwchci.dll                   NK     SHK
+IF BSP_ETHERNET
+    smsc95xx.dll       $(_FLATRELEASEDIR)\smsc95xx.dll                 NK     SHK
+ENDIF BSP_ETHERNET
+ENDIF BSP_USBHOST
+IF BSP_USB_UHCI
+;uhci.dll           $(_FLATRELEASEDIR)\uhci.dll                     NK     SHK
+ENDIF BSP_USB_UHCI
+IF BSP_USB_EHCI
+;ehci.dll           $(_FLATRELEASEDIR)\ehci.dll                     NK     SHK
+ENDIF BSP_USB_EHCI
+ENDIF BSP_NOUSB !
+; @CESYSGEN ENDIF CE_MODULES_USBD
+
+; SD host controller driver (src\drivers\sdhcbcm): BCM2835 PDD over the CE
+; standard SD host MDD. Requires the SD stack in the OS design (sdbus.dll,
+; sdmemory.dll). Optional: set BSP_SDHOST=1 (catalog item "SD card host
+; controller (Arasan eMMC)").
+IF BSP_SDHOST
+    sdhcbcm.dll        $(_FLATRELEASEDIR)\sdhcbcm.dll                  NK     SHK
+ENDIF BSP_SDHOST
+
+; Audio: one of two drivers (catalog choose-one group "Device Drivers\Audio");
+; if both variables are set, the VideoCore driver wins. Both need the Waveform
+; Audio catalog item (waveapi.dll).
+; Analog only (src\drivers\pwmaudio), Pi 1 3.5 mm jack, for images without
+; VCHIQ: BSP_AUDIO=1 (catalog item "Audio: analog only (PWM, ...)").
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VCAUDIO !
+IF BSP_AUDIO
+    pwmaudio.dll       $(_FLATRELEASEDIR)\pwmaudio.dll                 NK     SHK
+ENDIF BSP_AUDIO
+ENDIF BSP_VCAUDIO !
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
+; VideoCore audio (src\drivers\vcaudio), HDMI + analog: PCM to the VideoCore
+; firmware's audio service over VCHIQ. BSP_VCAUDIO=1 (catalog item "Audio:
+; VideoCore (HDMI + analog)"); needs BSP_VCHIQ=1.
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VCAUDIO
+    vcaudio.dll        $(_FLATRELEASEDIR)\vcaudio.dll                  NK     SHK
+    ; Control panel applet "VideoCore Audio" (src\apps\vcaudiocpl): Auto /
+    ; Analog / HDMI. The control panel lists every \Windows\*.cpl.
+    vcaudiocpl.cpl     $(_FLATRELEASEDIR)\vcaudiocpl.cpl               NK     SH
+ENDIF BSP_VCAUDIO
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
+; VCHIQ (src\drivers\vchiq): message queue interface to the VideoCore
+; firmware, the transport for hardware video decode. Optional: set
+; BSP_VCHIQ=1 (catalog item "VideoCore VCHIQ interface").
+IF BSP_VCHIQ
+    vchiq.dll          $(_FLATRELEASEDIR)\vchiq.dll                    NK     SHK
+ENDIF BSP_VCHIQ
+
+; Consumer IR receiver (src\drivers\cir): IR receiver module on a GPIO
+; (default 18), edges timestamped by the OAL. Optional: set BSP_CIR=1 (catalog
+; item "Consumer IR receiver (GPIO)").
+IF BSP_CIR
+    cir.dll            $(_FLATRELEASEDIR)\cir.dll                      NK     SHK
+ENDIF BSP_CIR
+
+; DSI display touch screen and backlight through the VideoCore firmware
+; (src\drivers\dsitouch, src\drivers\dsibkl and the Brightness applet
+; src\apps\bklcpl). Catalog items "Touch screen: DSI display (firmware)"
+; (BSP_DSITOUCH) and "Backlight: DSI display (firmware)" (BSP_DSIBACKLIGHT).
+IF BSP_DSITOUCH
+    dsitouch.dll       $(_FLATRELEASEDIR)\dsitouch.dll                 NK     SHK
+ENDIF BSP_DSITOUCH
+IF BSP_DSIBACKLIGHT
+    dsibkl.dll         $(_FLATRELEASEDIR)\dsibkl.dll                   NK     SHK
+    bklcpl.cpl         $(_FLATRELEASEDIR)\bklcpl.cpl                   NK     SH
+ENDIF BSP_DSIBACKLIGHT
+
+; COM1 on UART0 (src\drivers\pl011ser). Optional: set BSP_UART_COM1=1 (catalog
+; item "UART0: serial port COM1"); left out if BSP_UART_KITL=1 is set too
+; (UART0 then stays KITL / debug log, as in the OAL).
+IF BSP_UART_COM1
+IF BSP_UART_KITL !
+    pl011ser.dll       $(_FLATRELEASEDIR)\pl011ser.dll                 NK     SHK
+ENDIF BSP_UART_KITL !
+ENDIF BSP_UART_COM1
+
+; @CESYSGEN ENDIF CE_MODULES_DEVICE
+
+; CPU idle monitor demo (src\apps\idlemon): shows CPU load, idle % and
+; GetIdleTime(). Optional: set BSP_IDLEMON=1 (catalog item "CPU Idle Monitor
+; (demo)") to include it.
+IF BSP_IDLEMON
+    idlemon.exe        $(_FLATRELEASEDIR)\idlemon.exe                  NK
+ENDIF BSP_IDLEMON
+
+; Shut Down dialog (src\apps\poweroff): Restart / Power off / Cancel.
+; Optional: set BSP_POWEROFF=1 (catalog item "Shut Down dialog
+; (poweroff.exe)") to include it. platform.dat puts a shortcut on the desktop.
+IF BSP_POWEROFF
+    poweroff.exe       $(_FLATRELEASEDIR)\poweroff.exe                 NK
+ENDIF BSP_POWEROFF
+
+; System information (src\apps\raspinfo, src\apps\raspinfocpl): tabbed dialog
+; plus the Control Panel icon that starts it. Optional: set BSP_RASPINFO=1
+; (catalog item "System information (raspinfo.exe, raspinfocpl.cpl)") to include
+; them. The control panel lists every \Windows\*.cpl.
+IF BSP_RASPINFO
+    raspinfo.exe       $(_FLATRELEASEDIR)\raspinfo.exe                 NK
+    raspinfok.dll      $(_FLATRELEASEDIR)\raspinfok.dll                NK  SHK
+    raspinfocpl.cpl    $(_FLATRELEASEDIR)\raspinfocpl.cpl              NK  SH
+ENDIF BSP_RASPINFO
+
+; GDI benchmark (src\apps\gdibench): times the display driver's fill, scroll,
+; text and blit paths. Optional: set BSP_GDIBENCH=1 (catalog item "GDI
+; benchmark (gdibench.exe)").
+IF BSP_GDIBENCH
+    gdibench.exe       $(_FLATRELEASEDIR)\gdibench.exe                 NK
+ENDIF BSP_GDIBENCH
+
+; Video overlay test (src\apps\ovltest): animates a YUV image on vc4disp's
+; hardware overlay plane. Optional: set BSP_OVLTEST=1 (catalog item "Video
+; overlay test (ovltest.exe)").
+IF BSP_OVLTEST
+    ovltest.exe        $(_FLATRELEASEDIR)\ovltest.exe                  NK
+ENDIF BSP_OVLTEST
+
+; OSD test (src\apps\osdtest): a fake OSD on vc4disp's UI plane over the
+; desktop and any video overlay. Optional: set BSP_OSDTEST=1 (catalog item
+; "OSD test (osdtest.exe)").
+IF BSP_OSDTEST
+    osdtest.exe        $(_FLATRELEASEDIR)\osdtest.exe                  NK
+ENDIF BSP_OSDTEST
+
+; Hardware video decode test (src\apps\vdectest): the VideoCore's MMAL video
+; decoder through vchiq.dll. Optional: set BSP_VDECTEST=1 (catalog item
+; "Hardware video decode test (vdectest.exe)"); needs BSP_VCHIQ=1.
+IF BSP_VDECTEST
+    vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
+ENDIF BSP_VDECTEST
+
+; IR receiver test (src\apps\irtest): shows the frames cir.dll captures.
+; Optional: set BSP_IRTEST=1 (catalog item "IR receiver test (irtest.exe)");
+; needs BSP_CIR=1.
+IF BSP_IRTEST
+    irtest.exe         $(_FLATRELEASEDIR)\irtest.exe                   NK
+ENDIF BSP_IRTEST
+
+; Serial port test (src\apps\sertest): echo and loopback test for COM ports.
+; Optional: set BSP_SERTEST=1 (catalog item "Serial port test (sertest.exe)").
+IF BSP_SERTEST
+    sertest.exe        $(_FLATRELEASEDIR)\sertest.exe                  NK
+ENDIF BSP_SERTEST
+
+; Memory test (src\apps\memtest): commits most of the free RAM and checks it
+; with address patterns. Catalog item "Memory test (memtest.exe)" (BSP_MEMTEST).
+IF BSP_MEMTEST
+    memtest.exe        $(_FLATRELEASEDIR)\memtest.exe                  NK
+ENDIF BSP_MEMTEST
+
+; Multi-core test (src\apps\cputest): processors, throughput, counters and a
+; cache-coherency ping-pong. Catalog item "Multi-core test (cputest.exe)"
+; (BSP_CPUTEST).
+IF BSP_CPUTEST
+    cputest.exe        $(_FLATRELEASEDIR)\cputest.exe                  NK
+ENDIF BSP_CPUTEST
+
+; Media Player (src\apps\ceplayer, CE 6 CEPlayer sample ported for WEC7).
+; Optional: set BSP_CEPLAYER=1 (catalog item "Media Player (ceplayer.exe)").
+; platform.dat puts shortcuts on the desktop and Programs; platform.reg
+; registers audio/video/playlist file associations.
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+    ceplayer.exe       $(_FLATRELEASEDIR)\ceplayer.exe                 NK
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+
+; DirectShow probe (src\dshow\dsprobe, src\dshow\dsprobeflt): test only, P0 of
+; the DirectShow plan. dsprobe.exe logs the graph DirectShow builds for a
+; file; dsprobeflt.dll is a logging sink filter registered with a very high
+; merit in platform.reg, so it takes every video/audio stream (nothing plays).
+; Optional: set BSP_DSPROBE=1 (catalog item "DirectShow probe (test only)").
+IF BSP_DSPROBE
+    dsprobe.exe        $(_FLATRELEASEDIR)\dsprobe.exe                  NK
+    dsprobeflt.dll     $(_FLATRELEASEDIR)\dsprobeflt.dll               NK
+ENDIF BSP_DSPROBE
+
+; dsprobe.exe alone (BSP_DSPROBE_EXE=1, catalog item "DirectShow graph probe
+; tool (dsprobe.exe only)"): logs the graph the normal filters build, without
+; the probe filter taking the streams. Skipped when BSP_DSPROBE already adds it.
+IF BSP_DSPROBE !
+IF BSP_DSPROBE_EXE
+    dsprobe.exe        $(_FLATRELEASEDIR)\dsprobe.exe                  NK
+ENDIF BSP_DSPROBE_EXE
+ENDIF BSP_DSPROBE !
+
+; VideoCore video decoder filter (src\dshow\vcvdec): DirectShow decoder for
+; H.264, MPEG-4 Part 2, H.263, MPEG-1/2 and VC-1 on the VideoCore. Optional:
+; set BSP_DSHOW_VCVDEC=1 (catalog item "VideoCore video decoder (DirectShow)");
+; needs BSP_VCHIQ=1; registered in platform.reg.
+IF BSP_DSHOW_VCVDEC
+    vcvdec.dll         $(_FLATRELEASEDIR)\vcvdec.dll                   NK
+ENDIF BSP_DSHOW_VCVDEC
+
+; VideoCore zero-copy overlay video renderer (src\dshow\vcvrend): displays
+; MEDIASUBTYPE_VC4_FRAME buffers from vcvdec.dll directly on vc4disp's HVS
+; overlay with colour-key cutout. Optional: set BSP_DSHOW_VCVREND=1 (catalog
+; item "VideoCore overlay video renderer (DirectShow)"); registered in
+; platform.reg.
+IF BSP_DSHOW_VCVREND
+    vcvrend.dll        $(_FLATRELEASEDIR)\vcvrend.dll                  NK
+ENDIF BSP_DSHOW_VCVREND
+
+; AAC audio decoder filter (src\dshow\aacdec, Fraunhofer FDK AAC library in
+; src\dshow\fdkaac). Optional: set BSP_DSHOW_AACDEC=1 (catalog item "AAC audio
+; decoder (DirectShow, fdk-aac)"); registered in platform.reg.
+IF BSP_DSHOW_AACDEC
+    aacdec.dll         $(_FLATRELEASEDIR)\aacdec.dll                   NK
+ENDIF BSP_DSHOW_AACDEC
+
+; DVD LPCM audio decoder filter (src\dshow\lpcmdec): DVD-Video LPCM from the
+; MPEG-2 demultiplexer (.vob) to PCM. Optional: set BSP_DSHOW_LPCM=1 (catalog
+; item "DVD LPCM audio decoder (DirectShow)"); registered in platform.reg.
+IF BSP_DSHOW_LPCM
+    lpcmdec.dll        $(_FLATRELEASEDIR)\lpcmdec.dll                  NK
+ENDIF BSP_DSHOW_LPCM
+
+; Audio test (src\apps\audiotest): waveOut tones and PlaySound. Optional:
+; set BSP_AUDIOTEST=1 (catalog item "Audio test (audiotest.exe)").
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_AUDIOTEST
+    audiotest.exe      $(_FLATRELEASEDIR)\audiotest.exe                NK
+ENDIF BSP_AUDIOTEST
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
+; Volume tray icon (src\apps\voltray): speaker icon in the taskbar, click for
+; a volume slider and Mute. Optional: set BSP_VOLTRAY=1 (catalog item "Volume
+; tray icon (voltray.exe)"). platform.dat starts it from \Windows\Startup (no
+; desktop shortcut).
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VOLTRAY
+    voltray.exe        $(_FLATRELEASEDIR)\voltray.exe                  NK
+ENDIF BSP_VOLTRAY
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+
+; Modules loaded from the SD card instead of the image (catalog item "Load
+; optional modules from the SD card", BSP_SDOFFLOAD=1, which needs
+; BSP_SDROOT=1). With it set, PostFmergeBib.bat (sdoffload.ps1) removes each
+; MODULES entry named on a "; SDOFFLOAD <name>" line below from ce.bib before
+; romimage, and mksdcard.ps1 copies the module into the sdcard\Windows build
+; folder; with the card as root it then appears in \Windows. These lines are
+; comments, so without the item they change nothing. Editing them changes
+; this file, so makeimg rebuilds ce.bib and the list takes effect.
+; Rules for a module on this list: nothing may need it before the SD card is
+; mounted (early in boot phase 2), and none of the boot-phase-1 drivers may
+; import it. Measured from a boot log: none of these load during boot.
+; A module not in the image (catalog item not selected) is skipped with a
+; warning, so the list may name optional components.
+; IE7 / internet stack (pulled in as dependencies, about 4.1 MB):
+; SDOFFLOAD ieframe.dll
+; SDOFFLOAD wininet.dll
+; SDOFFLOAD urlmon.dll
+; SDOFFLOAD mlang.dll
+; SDOFFLOAD wininetui.dll
+; IE7 browser (catalog item Internet Explorer 7, about 11 MB; mshtml alone is
+; 8.6 MB). PE import check: only these browser modules import each other and
+; the stack above; nothing else in the image imports them.
+; SDOFFLOAD mshtml.dll
+; SDOFFLOAD mshtmled.dll
+; SDOFFLOAD msls31.dll
+; SDOFFLOAD imgutil.dll
+; SDOFFLOAD pngfilt.dll
+; SDOFFLOAD iesample.exe
+; SDOFFLOAD inetcpl.cpl
+; Network and dial-up tools (about 0.5 MB):
+; SDOFFLOAD connmc.exe
+; SDOFFLOAD rnaapp.exe
+; SDOFFLOAD ping.exe
+; SDOFFLOAD ipconfig.exe
+; SDOFFLOAD route.exe
+; SDOFFLOAD netstat.exe
+; SDOFFLOAD net.exe
+; SDOFFLOAD tracert.exe
+; SDOFFLOAD ndisconfig.exe
+; SDOFFLOAD ipv6.exe
+
+; The FILES section describes any files that stored in the image but not
+; fixed-up for execution by romimage.exe.  Applications in the FILES section
+; will be fixed-up at run-time.
+;
+
+; The format is the same as the MODULES section.
+FILES
+;   Name        Path                                                                            Memory Flags
+;   ----------  ------------------------------------------------------------------------------    -----------
+    font.bmp    $(_FLATRELEASEDIR)\BootConsoleFont.8.bmp		  NK	U
+; Boot splash (src\Common\VidConDebugOut\bootsplash.cpp). Must stay U (uncompressed).
+    splash.bmp  $(_FLATRELEASEDIR)\splash_logo.24.bmp		  NK	U
+    splashsm.bmp $(_FLATRELEASEDIR)\windowsce_rect.bmp		  NK	U
+    ldbar.bmp   $(_FLATRELEASEDIR)\loading_bar.bmp		  NK	U
+    ldfill.bmp  $(_FLATRELEASEDIR)\loading_bar_fill.bmp		  NK	U
+IF BSP_POWEROFF
+    poweroff.lnk $(_FLATRELEASEDIR)\poweroff.lnk		  NK	SH
+ENDIF BSP_POWEROFF
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+    ceplayer.lnk $(_FLATRELEASEDIR)\ceplayer.lnk		  NK	SH
+ENDIF BSP_CEPLAYER
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+; @CESYSGEN IF CE_MODULES_WAVEAPI
+IF BSP_NOAUDIO !
+IF BSP_VOLTRAY
+    voltray.lnk $(_FLATRELEASEDIR)\voltray.lnk		  NK	SH
+ENDIF BSP_VOLTRAY
+ENDIF BSP_NOAUDIO !
+; @CESYSGEN ENDIF CE_MODULES_WAVEAPI
+

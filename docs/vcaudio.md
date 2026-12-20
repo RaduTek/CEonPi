@@ -125,9 +125,9 @@ applications -> waveapi.dll + software mixer (44.1 kHz 16-bit stereo, open/close
 
 Files: `src\drivers\vcaudio` (`wavepdd.cpp`, `auds.h/.cpp`, `tvsv.h/.cpp`, `vcaudio.def`), the
 control panel applet `src\apps\vcaudiocpl` (`CPlApplet`, one dialog, writes `Destination`),
-`src\INC\vcaudiodefs.h` (AUDS wire format), OAL `src\INC\bsp_cfg.h` and `src\oal\oallib\intr.c`
+`src\sharedinc\vcaudiodefs.h` (AUDS wire format), OAL `src\sharedinc\bsp_cfg.h` and `src\oal\oallib\intr.c`
 (`SYSINTR_VCAUDIO`, accepted as a software SysIntr). Both services are reached through vchiq.dll's
-user-mode interface `VCQ1:` (`src\INC\vchiqapi.h`), which also works from a driver.
+user-mode interface `VCQ1:` (`src\sharedinc\vchiqapi.h`), which also works from a driver.
 
 ### Structure: pwmaudio's, with a clock thread in place of the DMA interrupt
 
@@ -181,7 +181,7 @@ in flight) -> `g_cs` (stream state, ring) -> auds.cpp. The clock thread never ta
 
 ### The firmware's audio service ('AUDS')
 
-Wire format in `src\INC\vcaudiodefs.h`, from Raspberry Pi userland `vc_vchi_audioserv_defs.h`
+Wire format in `src\sharedinc\vcaudiodefs.h`, from Raspberry Pi userland `vc_vchi_audioserv_defs.h`
 (BSD); behaviour from FreeBSD `bcm2835_audio.c` (BSD). The Linux driver (GPL) was only read.
 
 | Message | Direction | Answer | Use |

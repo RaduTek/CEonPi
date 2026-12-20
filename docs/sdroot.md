@@ -33,7 +33,7 @@ and load from there.
 nothing finds the files; `sdoffload.ps1` refuses the combination).
 
 - **The list** is the `; SDOFFLOAD <name>` comment lines at the end of the MODULES section in
-  `raspi2\files\platform.bib`. Editing it changes a `.bib` input, so makeimg rebuilds `ce.bib`.
+  `platform\raspi1\files\platform.bib`. Editing it changes a `.bib` input, so makeimg rebuilds `ce.bib`.
   First list (about 4.6 MB of the 24.6 MB Checked image): the IE7/internet stack (`ieframe`,
   `wininet`, `urlmon`, `mlang`, `wininetui`; dependencies of selected catalog items) and the
   network command-line tools (`connmc`, `rnaapp`, `ping`, `ipconfig`, `route`, `netstat`, `net`,
@@ -100,13 +100,16 @@ drops the RAM file system (`fsysram`), which reserves about 15% of RAM (`FSRAMPE
 - `kernel.img` does not shrink (the RAM FS is not in the image); the gain is RAM and a boot that is
   guaranteed to wait for the card.
 - Do not select ROM-only without `BSP_SDROOT=1`: there is then no bootable volume for the hives.
+- The hives belong to one BSP. A card that holds both `kernel.img` (raspi1) and `kernel7.img`
+  (raspi2) would give both the same `\Windows\Registry`: use one card per BSP, or delete
+  `\Windows\Registry` when moving a card to the other board (not tried).
 - Build: tick ROM-only File System, **Sysgen** (the `@CESYSGEN` conditions in `platform.reg` and
   `config.bib` are filtered by the BSP build), then Make Run-Time Image. The OAL changed, so check
   `nk.map` for `OALIoCtlHalGetHiveCleanFlag`.
 - Still unverified: where `initobj.dat` goes without a RAM FS (`mksdcard.ps1` already puts its
   items on the card).
 
-## How it works (`raspi2\files\platform.reg`, `IF BSP_SDROOT`)
+## How it works (`platform\raspi1\files\platform.reg`, `IF BSP_SDROOT`)
 The card must be mounted before the shell starts, so the SD drivers load in **boot phase 1**:
 - `init\BootVars` `"Flags"=dword:3`: storage manager (1) and device manager (2) start in boot phase
   1. The device manager loads drivers from the boot hive, signals `SYSTEM/BootPhase1`, waits for
@@ -124,6 +127,14 @@ The card must be mounted before the shell starts, so the SD drivers load in **bo
 - `SDHCBcm` and `SDBusDriver` get `"Flags"=dword:1000` (`DEVFLAGS_BOOTPHASE_1`, the same pattern as
   `ccfgsvc`): loaded in phase 1 only. Without it the device manager loads a second instance in phase
   2, because its duplicate check (`DeviceContent::IsThisDeviceUnique`) only compares device names.
+- **Use `BSP_SDROOT` with the Hive-based Registry.** Boot phase 1 exists only with hives. With
+  the RAM-based Registry the device manager silently skipped the `Flags`=0x1000 drivers (verified
+  2026-12-05: no `SDHC:` line, no error, no root volume, GWES found no fonts in `\Windows`, no
+  desktop). `platform.reg` now sets those `Flags` only under `@CESYSGEN IF FILESYS_FSREGHIVE`,
+  so with the RAM-based Registry the drivers load in the normal device manager pass; whether the
+  card is then mounted before GWES needs it is untested. (A `#error` in the `@CESYSGEN ELSE`
+  branch, as `common.reg` does, would break makeimg whenever the unfiltered BSP `platform.reg`
+  reaches the release dir.)
 - `Profiles\SDMemory` / `Profiles\SDHCMemory`: `MountAsRoot=1`, `AutoFormat=0`, `AutoPart=0`.
 - SD memory class keys: `"Removable"=dword:0` (read by `sdmemmain.cpp`, default 1). A removable
   volume reports `CE_VOLUME_ATTRIBUTE_REMOVABLE`; the shell (`shcore` `PathIsRemovableDevice`)

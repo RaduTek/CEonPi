@@ -1,6 +1,6 @@
 @echo off
 setlocal enabledelayedexpansion
-set "BASE=..\RaspiCE\RaspiCE\RelDir"
+set "BASE=..\projects\RaspiCE\RaspiCE\RelDir"
 set "DRV=D:"
 
 if not exist "%BASE%\" (
@@ -17,6 +17,18 @@ if not exist %DRV%\ (
 
 echo Helper script for copying WEC7 build to SD card (%DRV%)
 echo.
+echo Select BSP:
+choice /c 12 /n /m "[1] raspi1 (Pi 1, Zero) or [2] raspi2 (Pi 2, 3)? "
+if errorlevel 2 (
+    set "BSP=raspi2_ARMV7"
+    set "KERNEL=kernel7.img"
+) else (
+    set "BSP=raspi1_ARMV6"
+    set "KERNEL=kernel.img"
+)
+echo Selected: %BSP%
+echo.
+
 echo Select build variant:
 choice /c CDR /n /m "[C]hecked, [D]ebug or [R]elease? "
 if errorlevel 3 (
@@ -26,7 +38,7 @@ if errorlevel 3 (
 ) else (
     set "CFG=Checked"
 )
-set "SRC=%BASE%\raspi2_ARMV6_%CFG%\sdcard"
+set "SRC=%BASE%\%BSP%_%CFG%\sdcard"
 echo Selected: %CFG%
 echo.
 
@@ -81,7 +93,12 @@ if defined MISSING (
     )
 )
 
-dir "%SRC%\kernel.img"
+if not exist "%SRC%\%KERNEL%" (
+    echo %KERNEL% not found in %SRC%. Was the image made?
+    pause
+    exit /b 1
+)
+dir "%SRC%\%KERNEL%"
 
 echo.
 if "%MODE%"=="FRESH" (

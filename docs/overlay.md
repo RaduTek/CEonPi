@@ -6,7 +6,7 @@ hardware-scaled YUV video picture, an application's own ARGB user interface (an 
 video. The planes are composited by the display hardware at no CPU cost.
 
 This page is for **application writers**: which interface to use, the driver's private API
-(`src/INC/vc4ovl.h`) with examples, and the rules that keep the picture correct. Driver internals
+(`src/sharedinc/vc4ovl.h`) with examples, and the rules that keep the picture correct. Driver internals
 and the measurements behind them are in `CLAUDE.md` ("Display driver: vc4disp").
 
 ## Planes and stacking order
@@ -40,7 +40,7 @@ UI plane is reachable only through the private escape below.
 ## Enabling it
 
 - Catalog item **Display: VideoCore IV (vc4disp)** (`BSP_VC4DISP`; adds DirectDraw, `SYSGEN_DDRAW`).
-- Registry `HKLM\Drivers\Display\vc4disp\Config` (defaults in `raspi2/files/platform.reg`):
+- Registry `HKLM\Drivers\Display\vc4disp\Config` (defaults in `platform/raspi1/files/platform.reg`):
   - `Overlay` = 1: answer the escape (video overlay and UI plane). 0 = the escape is unknown.
   - `Cutout` = 1: destination colour key (DirectDraw and escape). Costs a screen-sized ARGB buffer
     (3.6 MB at 720p, 8 MB at 1080p) while keyed video is shown.
@@ -126,7 +126,7 @@ Compatibility: requests from apps built against older headers (without `dwAlpha`
 ### External buffers (frames the app owns)
 
 For frames the driver did not allocate, typically a VideoCore hardware decoder's output buffers
-from `vchiq.dll` (`VCQ1:` `IOCTL_VCHIQ_MEM_ALLOC`, see `src\INC\vchiqapi.h`):
+from `vchiq.dll` (`VCQ1:` `IOCTL_VCHIQ_MEM_ALLOC`, see `src\sharedinc\vchiqapi.h`):
 
 - `CREATE` with `VC4OVL_FLAG_EXTERNAL`: `dwFourCC` (YV12 or I420; only "planar 4:2:0" matters),
   `dwWidth`/`dwHeight` = the frame as laid out in memory (a 1080p decoder frame is 1920x1088),
