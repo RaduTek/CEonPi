@@ -171,6 +171,10 @@ extern VCHIQ_STATUS_T vchiq_bulk_transmit_handle(VCHIQ_SERVICE_HANDLE_T service,
 extern VCHIQ_STATUS_T vchiq_bulk_receive_handle(VCHIQ_SERVICE_HANDLE_T service,
 	VCHI_MEM_HANDLE_T handle, void *offset, unsigned int size,
 	void *userdata, VCHIQ_BULK_MODE_T mode);
+/* CEonPi: vchiq_open_service with the client id to announce (a process id) */
+extern VCHIQ_STATUS_T vchiq_open_service_as(VCHIQ_INSTANCE_T instance,
+	const VCHIQ_SERVICE_PARAMS_T *params, VCHIQ_SERVICE_HANDLE_T *pservice,
+	int client_id);
 extern int   vchiq_get_client_id(VCHIQ_SERVICE_HANDLE_T service);
 extern void *vchiq_get_service_userdata(VCHIQ_SERVICE_HANDLE_T service);
 extern int   vchiq_get_service_fourcc(VCHIQ_SERVICE_HANDLE_T service);

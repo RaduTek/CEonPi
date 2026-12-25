@@ -1,7 +1,7 @@
 //
 // CEonPi BSP: OpenGL ES firmware probe (gltest.exe).
 //
-//   gltest [-n loops]
+//   gltest [-n loops] [-nobulk] [-stuck]
 //
 // Talks to the OpenGL ES / EGL server inside the VideoCore firmware through
 // vchiq.dll (VCQ1:), with hand-made messages and without a GL library:
@@ -11,7 +11,12 @@
 //   3. creates a GLES 2.0 context and a 16x16 off-screen surface, clears it
 //      to two colours in turn and reads the pixels back (1024 bytes, small
 //      enough to come as a message instead of a bulk transfer);
-//   4. deletes both and compares the free GPU memory.
+//   4. unless -nobulk: writes test patterns into surfaces of several sizes
+//      with bulk transfers, reads them back with bulk transfers from an
+//      unaligned buffer, compares every byte and measures the speed;
+//      With -stuck instead: asks for a bulk transfer that never comes, to
+//      test the driver's timeout and the cleanup when the handle closes;
+//   5. deletes everything and compares the free GPU memory.
 //
 // Step 3 is repeated "loops" times (default 1). Exit code 0 = all passed.
 //
@@ -35,6 +40,8 @@
 #define EGLINTDESTROYSURFACE_ID     0x4004
 #define EGLINTDESTROYGL_ID          0x4005
 #define EGLINTMAKECURRENT_ID        0x4008
+#define EGLINTGETCOLORDATA_ID       0x400D
+#define EGLINTSETCOLORDATA_ID       0x400E
 #define GLCLEAR_ID                  0x7006
 #define GLCLEARCOLOR_ID             0x7007
 #define GLFINISH_ID                 0x701B
@@ -290,6 +297,30 @@ static BOOL ClearAndCheck(DWORD hGl, float r, float g, float b, BOOL fVerbose)
     return nBad == 0 && dwError == 0;
 }
 
+// Off-screen surface; pSurf: length (12), width, height, surface id
+static BOOL CreateSurface(DWORD hGl, DWORD cx, DWORD cy, DWORD *pSurf)
+{
+    DWORD msg[15];
+
+    msg[0] = EGLINTCREATESURFACE_ID;
+    msg[1] = PLATFORM_WIN_NONE;
+    msg[2] = 1;                     // buffers
+    msg[3] = cx;
+    msg[4] = cy;
+    msg[5] = FORMAT_ABGR_8888;
+    msg[6] = FORMAT_INVALID;        // no depth/stencil
+    msg[7] = FORMAT_INVALID;        // no mask
+    msg[8] = FORMAT_INVALID;        // no multisampling
+    msg[9] = 0;                     // largest pbuffer
+    msg[10] = 0;                    // mipmap texture
+    msg[11] = 0;                    // depth bits
+    msg[12] = 0;                    // stencil bits
+    msg[13] = KHRN_NO_SEMAPHORE;
+    msg[14] = SURFACE_PBUFFER;
+    return Send(hGl, msg, sizeof(msg)) &&
+        Recv(hGl, pSurf, 4 * sizeof(DWORD), L"create surface");
+}
+
 static BOOL TestGl(DWORD hGl, BOOL fVerbose)
 {
     DWORD msg[16], surf[4], dwContext = 0, dwResult = 0;
@@ -303,24 +334,7 @@ static BOOL TestGl(DWORD hGl, BOOL fVerbose)
     msg[2] = EGL_CONTEXT_GLES20;
     if (!CallResult(hGl, msg, 3, &dwContext, L"create context")) return FALSE;
 
-    msg[0] = EGLINTCREATESURFACE_ID;
-    msg[1] = PLATFORM_WIN_NONE;
-    msg[2] = 1;                     // buffers
-    msg[3] = SURFACE_SIZE;
-    msg[4] = SURFACE_SIZE;
-    msg[5] = FORMAT_ABGR_8888;
-    msg[6] = FORMAT_INVALID;        // no depth/stencil
-    msg[7] = FORMAT_INVALID;        // no mask
-    msg[8] = FORMAT_INVALID;        // no multisampling
-    msg[9] = 0;                     // largest pbuffer
-    msg[10] = 0;                    // mipmap texture
-    msg[11] = 0;                    // depth bits
-    msg[12] = 0;                    // stencil bits
-    msg[13] = KHRN_NO_SEMAPHORE;
-    msg[14] = SURFACE_PBUFFER;
-    // Answer: length (12), then width, height, surface id
-    if (!Send(hGl, msg, 15 * 4) || !Recv(hGl, surf, sizeof(surf), L"create surface"))
-        return FALSE;
+    if (!CreateSurface(hGl, SURFACE_SIZE, SURFACE_SIZE, surf)) return FALSE;
     if (fVerbose) {
         Log(L"GLES 2.0 context %u, surface %u (%ux%u)\r\n", dwContext, surf[3],
             surf[1], surf[2]);
@@ -344,18 +358,170 @@ static BOOL TestGl(DWORD hGl, BOOL fVerbose)
     return fOk;
 }
 
+//------------------------------------------------------------------------------
+// Bulk transfers
+//
+
+static BOOL Bulk(DWORD hService, DWORD dwCode, void *pv, DWORD cb, LPCWSTR pszWhat)
+{
+    VCHIQ_BULK_IN in;
+    DWORD cbRet = 0;
+
+    in.hService = hService;
+    in.dwTimeoutMs = TIMEOUT_MS;
+    in.pvData = pv;
+    in.cbData = cb;
+    if (!DeviceIoControl(g_hDev, dwCode, &in, sizeof(in), NULL, 0, &cbRet, NULL)) {
+        Log(L"%s of %u bytes failed (error %u)\r\n", pszWhat, cb, GetLastError());
+        return FALSE;
+    }
+    return TRUE;
+}
+
+// Writes and reads a cx x cy surface nRounds times, each with a new pattern
+static BOOL TestBulkSize(DWORD hGl, DWORD cx, DWORD cy, int nRounds)
+{
+    DWORD msg[8], surf[4], cb = cx * cy * 4, cbAnswer, dwResult, i, nBad = 0;
+    DWORD dwSeed = 0x12345678 ^ (cx << 16) ^ cy;
+    LARGE_INTEGER t0, t1, t2, freq;
+    __int64 tSend = 0, tRecv = 0;
+    BYTE *pOut, *pInBase, *pIn;
+    BOOL fOk = FALSE;
+    int n;
+
+    pOut = (BYTE *)malloc(cb);
+    pInBase = (BYTE *)malloc(cb + 64);
+    if (pOut == NULL || pInBase == NULL) {
+        Log(L"out of memory\r\n");
+        free(pOut);
+        free(pInBase);
+        return FALSE;
+    }
+    pIn = pInBase + 5;              // deliberately unaligned
+    QueryPerformanceFrequency(&freq);
+
+    if (!CreateSurface(hGl, cx, cy, surf) || surf[3] == 0) {
+        Log(L"%ux%u: no surface\r\n", cx, cy);
+        goto done;
+    }
+    for (n = 0; n < nRounds; n++) {
+        for (i = 0; i < cb; i++) {
+            dwSeed = dwSeed * 1664525 + 1013904223;
+            pOut[i] = (BYTE)(dwSeed >> 24);
+        }
+        memset(pInBase, 0xCD, cb + 64);
+
+        msg[0] = EGLINTSETCOLORDATA_ID;
+        msg[1] = surf[3];
+        msg[2] = FORMAT_ABGR_8888;  // raster order
+        msg[3] = cx;
+        msg[4] = cy;
+        msg[5] = cx * 4;            // stride
+        msg[6] = 0;                 // first line
+        msg[7] = cb;
+        QueryPerformanceCounter(&t0);
+        if (!Send(hGl, msg, 8 * 4) ||
+            !Bulk(hGl, IOCTL_VCHIQ_BULK_SEND, pOut, cb, L"bulk send")) goto done;
+        QueryPerformanceCounter(&t1);
+
+        msg[0] = EGLINTGETCOLORDATA_ID;
+        cbAnswer = 0;
+        if (!CallResult(hGl, msg, 7, &cbAnswer, L"get color data length")) goto done;
+        if (cbAnswer != cb) {
+            Log(L"get color data: length %u, expected %u\r\n", cbAnswer, cb);
+            goto done;
+        }
+        if (!Bulk(hGl, IOCTL_VCHIQ_BULK_RECV, pIn, cb, L"bulk receive")) goto done;
+        QueryPerformanceCounter(&t2);
+        tSend += t1.QuadPart - t0.QuadPart;
+        tRecv += t2.QuadPart - t1.QuadPart;
+
+        for (i = 0; i < cb; i++) {
+            if (pIn[i] != pOut[i]) {
+                if (nBad == 0) {
+                    Log(L"%ux%u round %d: byte %u is %02x, expected %02x\r\n", cx, cy, n,
+                        i, pIn[i], pOut[i]);
+                }
+                nBad++;
+            }
+        }
+        // Nothing outside the buffer may have been touched
+        for (i = 0; i < 64; i++) {
+            if (pInBase[i < 5 ? i : cb + i] != 0xCD) nBad++;
+        }
+    }
+    msg[0] = EGLINTDESTROYSURFACE_ID;
+    msg[1] = surf[3];
+    if (!CallResult(hGl, msg, 2, &dwResult, L"destroy surface")) goto done;
+    if (tSend < 1) tSend = 1;
+    if (tRecv < 1) tRecv = 1;
+    Log(L"bulk %ux%u (%u bytes) x%d: %u wrong bytes; send %u KB/s, receive %u KB/s\r\n",
+        cx, cy, cb, nRounds, nBad,
+        (DWORD)((__int64)cb * nRounds * freq.QuadPart / 1024 / tSend),
+        (DWORD)((__int64)cb * nRounds * freq.QuadPart / 1024 / tRecv));
+    fOk = (nBad == 0);
+
+done:
+    free(pOut);
+    free(pInBase);
+    return fOk;
+}
+
+static BOOL TestBulk(DWORD hGl)
+{
+    // Above 2032 bytes (smaller data goes as messages); odd sizes end inside
+    // a cache line; 512x512 is 1 MB, the most the GL client sends at once
+    static const struct { DWORD cx, cy; int nRounds; } s_tests[] = {
+        { 32, 16, 20 }, { 33, 17, 20 }, { 61, 37, 20 }, { 255, 3, 20 },
+        { 256, 256, 20 }, { 511, 129, 10 }, { 512, 512, 10 },
+    };
+    int i;
+
+    for (i = 0; i < sizeof(s_tests) / sizeof(s_tests[0]); i++) {
+        if (!TestBulkSize(hGl, s_tests[i].cx, s_tests[i].cy, s_tests[i].nRounds))
+            return FALSE;
+    }
+    return TRUE;
+}
+
+// The first receive must time out, the next must be refused
+static BOOL TestStuck(DWORD hGl)
+{
+    static BYTE buf[4096];
+    VCHIQ_BULK_IN in;
+    DWORD cb = 0, dwError1 = 0, dwError2 = 0, dwStart = GetTickCount(), dwMs;
+
+    in.hService = hGl;
+    in.dwTimeoutMs = 1000;
+    in.pvData = buf;
+    in.cbData = sizeof(buf);
+    if (!DeviceIoControl(g_hDev, IOCTL_VCHIQ_BULK_RECV, &in, sizeof(in), NULL, 0, &cb,
+        NULL)) dwError1 = GetLastError();
+    dwMs = GetTickCount() - dwStart;
+    if (!DeviceIoControl(g_hDev, IOCTL_VCHIQ_BULK_RECV, &in, sizeof(in), NULL, 0, &cb,
+        NULL)) dwError2 = GetLastError();
+    Log(L"stuck receive: error %u after %u ms (expected %u), next: error %u "
+        L"(expected %u)\r\n", dwError1, dwMs, ERROR_TIMEOUT, dwError2, ERROR_BUSY);
+    return dwError1 == ERROR_TIMEOUT && dwError2 == ERROR_BUSY;
+}
+
 int wmain(int argc, WCHAR *argv[])
 {
     DWORD hKhan, hKhrn, hKhhn, hDisp, dwStart, dwMs;
     int nLoops = 1, i, nFailed = 0;
     char szBefore[64], szAfter[64];
-    BOOL fOk = TRUE;
+    BOOL fOk = TRUE, fBulk = TRUE, fStuck = FALSE;
 
     for (i = 1; i < argc; i++) {
         if (wcscmp(argv[i], L"-n") == 0 && i + 1 < argc) {
             nLoops = _wtoi(argv[++i]);
+        } else if (wcscmp(argv[i], L"-nobulk") == 0) {
+            fBulk = FALSE;
+        } else if (wcscmp(argv[i], L"-stuck") == 0) {
+            fBulk = FALSE;
+            fStuck = TRUE;
         } else {
-            wprintf(L"usage: gltest [-n loops]\r\n");
+            wprintf(L"usage: gltest [-n loops] [-nobulk] [-stuck]\r\n");
             return 2;
         }
     }
@@ -388,6 +554,8 @@ int wmain(int argc, WCHAR *argv[])
         dwMs = GetTickCount() - dwStart;
         Log(L"OpenGL ES: %d of %d loops run, %d failed, %u ms\r\n",
             (i < nLoops) ? i + 1 : nLoops, nLoops, nFailed, dwMs);
+        if (nFailed == 0 && fBulk && !TestBulk(hKhrn)) fOk = FALSE;
+        if (nFailed == 0 && fStuck && !TestStuck(hKhrn)) fOk = FALSE;
     }
     GpuMemory(L"after", szAfter, sizeof(szAfter));
 

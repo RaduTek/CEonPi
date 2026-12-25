@@ -21,6 +21,13 @@
 //                  message stays queued; *pdwActualOut = its size),
 //                  ERROR_HANDLE_EOF (the VideoCore closed the service and
 //                  the queue is empty).
+//   BULK_SEND      VCHIQ_BULK_IN: sends cbData bytes at pvData as one bulk
+//                  transfer; the service on the VideoCore must expect one of
+//                  that size. Returns when the VideoCore has taken them.
+//                  Errors: ERROR_TIMEOUT, ERROR_HANDLE_EOF (service closed),
+//                  ERROR_OPERATION_ABORTED. After a timeout the service takes
+//                  no more bulk transfers (ERROR_BUSY): close it.
+//   BULK_RECV      The same in the other direction. No alignment is needed.
 //   MEM_ALLOC      DWORD cbSize -> VCHIQ_MEM_INFO. Physically contiguous,
 //                  zeroed, mapped UNCACHED into the caller, and imported
 //                  into the VideoCore: dwVcHandle is what MMAL zero-copy
@@ -48,9 +55,15 @@
 #define IOCTL_VCHIQ_MEM_ALLOC       VCHIQ_IOCTL(5)
 #define IOCTL_VCHIQ_MEM_FREE        VCHIQ_IOCTL(6)
 #define IOCTL_VCHIQ_MEM_STATS       VCHIQ_IOCTL(7)
+#define IOCTL_VCHIQ_BULK_SEND       VCHIQ_IOCTL(8)
+#define IOCTL_VCHIQ_BULK_RECV       VCHIQ_IOCTL(9)
 
 // VCHIQ_SLOT_SIZE - sizeof(VCHIQ_HEADER_T)
 #define VCHIQ_MAX_MSG_BYTES         4088
+
+// One bulk transfer; the longest wait for it (longer timeouts are cut)
+#define VCHIQ_MAX_BULK_BYTES        (4 * 1024 * 1024)
+#define VCHIQ_MAX_BULK_WAIT_MS      30000
 
 #define VCHIQ_FOURCC(a, b, c, d) \
     (((DWORD)(BYTE)(a) << 24) | ((DWORD)(BYTE)(b) << 16) | \
@@ -71,6 +84,13 @@ typedef struct {
     DWORD hService;
     DWORD dwTimeoutMs;      // 0 = poll, INFINITE allowed
 } VCHIQ_MSG_RECV_IN;
+
+typedef struct {
+    DWORD hService;
+    DWORD dwTimeoutMs;
+    void *pvData;           // read by BULK_SEND, written by BULK_RECV
+    DWORD cbData;           // 1..VCHIQ_MAX_BULK_BYTES
+} VCHIQ_BULK_IN;
 
 typedef struct {
     DWORD dwId;             // for MEM_FREE
