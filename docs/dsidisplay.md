@@ -107,7 +107,10 @@ the Brightness applet.
   first test had no tchproxy at all. tchproxy's entries are behind
   `CE_MODULES_TOUCH`, so images without the touch item have none. An image that
   gets Touch Screen from another component (the Display control panel selects
-  it) without this item would run tchproxy with no touch driver.
+  it) without this item runs tchproxy with no touch driver, and GWES then waits
+  120 s for one with the boot splash on the screen (seen on the Pi 1). raspi1's
+  `platform.reg` therefore sets `HKLM\System\GWE\TouchProxy`
+  `DriverLoadTimeoutMs` to 0 without the item; raspi2's does not yet.
 - The power manager sends the backlight no D0 at boot (the MDD already starts
   in D0), so `PddInit` applies the saved level itself; otherwise the backlight
   stays at the firmware's full level until the next change.

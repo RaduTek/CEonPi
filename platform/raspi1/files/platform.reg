@@ -552,6 +552,12 @@ IF BSP_DSITOUCH
    ; up, 2 = also every raw sample.
    "LogTouches"=dword:1
 ENDIF BSP_DSITOUCH
+IF BSP_DSITOUCH !
+; Touch Screen (tchproxy) can be in the image without a touch driver. GWES
+; would then wait 2 minutes for one, with the boot splash on the screen.
+[HKEY_LOCAL_MACHINE\System\GWE\TouchProxy]
+   "DriverLoadTimeoutMs"=dword:0
+ENDIF BSP_DSITOUCH !
 
 IF BSP_DSIBACKLIGHT
 [HKEY_LOCAL_MACHINE\Drivers\BuiltIn\Backlight]
