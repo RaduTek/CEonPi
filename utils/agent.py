@@ -45,10 +45,19 @@ class AgentError(Exception):
     """No agent, or it refused."""
 
 
+class NotPaired(AgentError):
+    """The agent has no key yet."""
+
+
+class NoSuchProgram(AgentError):
+    """The program to run is not on the Pi."""
+
+
 def _reply(f, address):
     text = f.readline(300).decode("utf-8", errors="replace").strip()
     if text != "OK" and not text.startswith("OK "):
-        raise AgentError("%s: %s" % (address, text or "no answer"))
+        kind = NoSuchProgram if "start the program (error 2)" in text else AgentError
+        raise kind("%s: %s" % (address, text or "no answer"))
     return text[3:]
 
 
@@ -84,7 +93,7 @@ def _connection(address, make_line, timeout, reply_timeout=None):
 def _with_key(address, key, text):
     def line(paired):
         if not paired:
-            raise AgentError("%s: the agent has no key yet: bench.py pair" % address)
+            raise NotPaired("%s: the agent has no key yet: bench.py pair" % address)
         return "%s %s" % (key, text)
     return line
 
@@ -171,11 +180,23 @@ def png(width, height, pixels):
             chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
 
 
-def screenshot(address, key):
-    """The desktop as a PNG file."""
+def capture(address, key):
+    """The desktop: width, height, pixels as png() takes them."""
     with _connection(address, _with_key(address, key, "screenshot"), 20) as (_, f, answer):
         v = {name: int(value) for name, value in _values(answer).items()}
-        return png(v["width"], v["height"], _read(f, v["size"], address))
+        return v["width"], v["height"], _read(f, v["size"], address)
+
+
+def is_blank(width, height, pixels):
+    """True if the whole picture has one colour."""
+    stride = (width * 3 + 3) & ~3
+    row = pixels[:3] * width
+    return all(pixels[y * stride:y * stride + width * 3] == row for y in range(height))
+
+
+def screenshot(address, key):
+    """The desktop as a PNG file."""
+    return png(*capture(address, key))
 
 
 def parse_chord(text):

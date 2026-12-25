@@ -3,6 +3,7 @@
 
 Usage: python bench.py boot raspi2 Release      network boot, log and verdict
        python bench.py boot raspi2 Release --sd the image on the SD card
+       python bench.py test raspi2 Release [--build bsp]   build, boot, run tests
        python bench.py on | off | cycle | status    the smart plug
        python bench.py info | restart | pair        the test agent on the Pi
        python bench.py run [--timeout S] PROGRAM [ARGUMENTS]     output, exit code
@@ -14,6 +15,10 @@ Usage: python bench.py boot raspi2 Release      network boot, log and verdict
 to temp/runs/<time>-<bsp>-<config>/: uart.log (seconds since power on in front
 of each line), run.log, result.json. Exit code 0 = passed, 1 = failed, 2 = the
 bench itself did not work. The Pi stays on afterwards.
+
+"test" does the same and then, still watching the UART, checks the desktop, runs
+test programs through the test agent and takes a screenshot (tests.log and
+screenshot.png in the same folder).
 
 Switching off is a plain power cut. When a Pi answers ping, boot, off and cycle
 first shut CE down through the test agent and wait for the halt in the UART
@@ -38,12 +43,17 @@ import time
 sys.dont_write_bytecode = True      # no __pycache__ in the repo
 import agent
 import netboot
+import vmbuild
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                      os.pardir))
 PLUG_TIMEOUT_S = 15
 HALT_TIMEOUT_S = 60
 HALT_LINE = b"OEMPowerOff: halt"     # power.c; the reset cuts the rest off
+AGENT_TIMEOUT_S = 60
+DESKTOP_TIMEOUT_S = 90
+# Programs of "test": they return 0 only if they found no error
+TEST_PROGRAMS = ("cputest -s 1", "memtest 64 -p 1")
 FORCE_HELP = "cut the power even if a Pi still answers ping"
 
 
@@ -213,6 +223,106 @@ class BootCheck:
         return out
 
 
+# -------------------------------------------------------------------- tests
+
+class TestFailed(Exception):
+    pass
+
+
+class Tests(threading.Thread):
+    """Tests on the running system, through the test agent. A thread: the main
+    thread keeps following the UART. results: (name, passed/failed/skipped,
+    seconds, text)."""
+
+    def __init__(self, run, config, args):
+        super().__init__(daemon=True)
+        self.run_log, self.config, self.args = run, config, args
+        self.key = setting(config, "agent", "key")
+        self.results = []
+        self.finished = False
+        self.address = None
+
+    def run(self):
+        try:
+            if not self.step("agent", self.wait_for_agent):
+                return              # nothing else can work
+            self.step("desktop", self.wait_for_desktop)
+            for line in TEST_PROGRAMS:
+                self.step(line, lambda: self.program(line, True))
+            for line in self.args.run or ():
+                self.step(line, lambda: self.program(line, False))
+            self.step("screenshot", self.screenshot)
+        finally:
+            self.finished = True
+
+    def step(self, name, function):
+        start = time.monotonic()
+        try:
+            state, text = "passed", function()
+            if text is None:
+                state, text = "skipped", "not in this image"
+        except (TestFailed, agent.AgentError, BenchError, OSError) as e:
+            state, text = "failed", str(e)
+        except Exception as e:      # a bug here must not look like a pass
+            state, text = "failed", "bench.py: %r" % e
+        seconds = round(time.monotonic() - start, 1)
+        self.results.append((name, state, seconds, text))
+        self.run_log.log("test %s: %s (%.1f s) %s" % (name, state.upper(), seconds, text))
+        return state == "passed"
+
+    def wait_for_agent(self):
+        end = time.monotonic() + AGENT_TIMEOUT_S
+        while True:
+            try:
+                self.address = netboot.last_client or the_pi(self.config)
+                try:
+                    agent.info(self.address, self.key)
+                    return "answers"
+                except agent.NotPaired:     # new card or registry reset
+                    agent.pair(self.address, self.key)
+                    return "paired"
+            except (agent.AgentError, BenchError):
+                if time.monotonic() > end:
+                    raise
+            time.sleep(1)
+
+    def wait_for_desktop(self):
+        end = time.monotonic() + DESKTOP_TIMEOUT_S
+        while True:
+            values = agent.info(self.address, self.key)
+            if values["desktop"] == "1":
+                return "up, uptime %.0f s" % (int(values["uptime_ms"]) / 1000)
+            if time.monotonic() > end:
+                raise TestFailed("no taskbar after %d s" % DESKTOP_TIMEOUT_S)
+            time.sleep(1)
+
+    def program(self, line, may_be_missing):
+        try:
+            r = agent.run(self.address, self.key, line, self.args.test_timeout)
+        except agent.NoSuchProgram:
+            if may_be_missing:
+                return None
+            raise TestFailed("there is no such program on the Pi")
+        with open(os.path.join(self.run_log.folder, "tests.log"), "a", encoding="utf-8") as f:
+            f.write("=== %s: exit code %d%s, %.1f s\n%s%s\n" % (
+                line, r.exit, " (TIMEOUT)" if r.timeout else "", r.ms / 1000, r.out, r.err))
+        lines = (r.out + r.err).split("\n")
+        last = next((x.strip() for x in reversed(lines) if x.strip()), "no output")
+        if r.timeout:
+            raise TestFailed("not finished after %d s, last line: %s"
+                             % (self.args.test_timeout, last))
+        if r.exit != 0:
+            raise TestFailed("exit code %d, last line: %s" % (r.exit, last))
+        return last
+
+    def screenshot(self):
+        picture = agent.capture(self.address, self.key)
+        agent.save(os.path.join(self.run_log.folder, "screenshot.png"), agent.png(*picture))
+        if agent.is_blank(*picture):
+            raise TestFailed("the screen has only one colour")
+        return "%dx%d" % picture[:2]
+
+
 # --------------------------------------------------------------------- boot
 
 def ping(address):
@@ -250,7 +360,20 @@ class Run:
         self.uart.flush()
 
 
-def boot(args, config):
+def build(args):
+    """Builds in the VM. Returns False if the build failed."""
+    start = time.monotonic()
+    passed, message, jobdir = vmbuild.run(args.build, args.bsp, args.config)
+    print("build %s: %s, %d s %s" % (args.build, "PASSED" if passed else "FAILED",
+                                     time.monotonic() - start, message))
+    if not passed:
+        for line in vmbuild.error_lines(jobdir):
+            print("  " + line[:300])
+        print("log: %s" % os.path.join(jobdir, "build.log"))
+    return passed
+
+
+def boot(args, config, with_tests=False):
     root = os.path.join(netboot.RELDIR, "%s_%s_%s" % (
         args.bsp, netboot.CPU[args.bsp], args.config), "sdcard")
     if not args.sd and not os.path.isfile(os.path.join(root, "start.elf")):
@@ -266,9 +389,10 @@ def boot(args, config):
 
     # Everything that can fail on the PC comes before the power is touched.
     with open_port(config) as port:
-        run = Run(os.path.join(REPO, "temp", "runs", "%s-%s-%s%s" % (
+        run = Run(os.path.join(REPO, "temp", "runs", "%s-%s-%s%s%s" % (
             time.strftime("%Y%m%d-%H%M%S"), args.bsp, args.config,
-            "-sd" if args.sd else "")))
+            "-sd" if args.sd else "", "-test" if with_tests else "")))
+        tests = Tests(run, config, args) if with_tests else None
         if not args.sd:
             netboot.log = run.log
             ip = config.get("netboot", "ip", fallback="") or netboot.default_ip()
@@ -296,9 +420,15 @@ def boot(args, config):
         run.log("power on")
 
         check = BootCheck(want_ping=not args.sd)
-        follow(run, port, check, args)
+        follow(run, port, check, args, tests)
 
     problems = check.problems()
+    results = list(tests.results) if tests else []
+    problems += ["test %s: %s" % (name, text) for name, state, _, text in results
+                 if state == "failed"]
+    if tests and not tests.finished:
+        problems.append("the tests were not run" if not results else
+                        "the tests did not finish")
     result = {
         "passed": not problems,
         "problems": problems,
@@ -308,6 +438,8 @@ def boot(args, config):
         "bsp": args.bsp, "config": args.config,
         "boot": "sd" if args.sd else "network",
     }
+    if tests:
+        result["tests"] = [dict(zip(("name", "result", "seconds", "text"), r)) for r in results]
     with open(os.path.join(run.folder, "result.json"), "w", encoding="ascii") as f:
         json.dump(result, f, indent=2)
     for line in check.errors:
@@ -318,13 +450,17 @@ def boot(args, config):
         run.log("last UART line: " + (check.last_line or "(nothing received)"))
     run.log("%s, stages %s" % ("FAILED" if problems else "PASSED",
                                result["stage_seconds"]))
+    if tests:
+        run.log("tests: " + ", ".join("%d %s" % (sum(r[1] == s for r in results), s)
+                                      for s in ("passed", "failed", "skipped")))
     run.log("files in %s" % run.folder)
     return 1 if problems else 0
 
 
-def follow(run, port, check, args):
-    """Reads the UART until all stages are there (plus --settle), a crash, or
-    the timeout."""
+def follow(run, port, check, args, tests=None):
+    """Reads the UART until all stages are there and the tests are done (plus
+    --settle), a crash, a restart during the tests, or the timeout."""
+    restarts = 0                # before the tests
     pending = b""
     last_rx = time.monotonic()
     end = None                  # when to stop, once that is known
@@ -370,8 +506,18 @@ def follow(run, port, check, args):
             if check.crash:
                 run.log("crash seen, capturing 5 s more")
                 end = now + 5
+            elif tests and tests.ident and check.restarts > restarts:
+                run.log("the kernel started again, capturing 5 s more")
+                end = now + 5
+            elif tests and not tests.ident and not check.missing():
+                run.log("all stages reached, starting the tests")
+                restarts = check.restarts
+                tests.start()
+            elif tests and tests.ident and not tests.finished:
+                pass                # every test has its own time limit
             elif not check.missing():
-                run.log("all stages reached, watching %d s more" % args.settle)
+                run.log("%s, watching %d s more" % (
+                    "tests done" if tests else "all stages reached", args.settle))
                 end = now + args.settle
             elif run.now() > args.timeout:
                 run.log("timeout after %d s" % args.timeout)
@@ -483,16 +629,7 @@ def add_agent_parsers(sub):
     p.add_argument("y", type=int)
 
 
-def main():
-    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    sub = ap.add_subparsers(dest="command", required=True)
-    add_agent_parsers(sub)
-    agent_commands = set(sub.choices)
-    for name in ("on", "off", "cycle", "status"):
-        p = sub.add_parser(name)
-        if name in ("off", "cycle"):
-            p.add_argument("--force", action="store_true", help=FORCE_HELP)
-    b = sub.add_parser("boot")
+def add_boot_arguments(b):
     b.add_argument("bsp", choices=("raspi1", "raspi2"))
     b.add_argument("config", choices=("Release", "Checked", "Debug"))
     b.add_argument("--force", action="store_true", help=FORCE_HELP)
@@ -508,12 +645,36 @@ def main():
                    help="seconds from power on until CE must be up (default 180)")
     b.add_argument("--settle", type=int, default=10,
                    help="seconds to keep watching after that (default 10)")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = ap.add_subparsers(dest="command", required=True)
+    add_agent_parsers(sub)
+    agent_commands = set(sub.choices)
+    for name in ("on", "off", "cycle", "status"):
+        p = sub.add_parser(name)
+        if name in ("off", "cycle"):
+            p.add_argument("--force", action="store_true", help=FORCE_HELP)
+    add_boot_arguments(sub.add_parser("boot", help="boot an image and watch it come up"))
+    t = sub.add_parser("test", help="boot an image and run tests on it")
+    add_boot_arguments(t)
+    t.add_argument("--build", choices=("bsp", "full", "makeimg"),
+                   help="build in the VM first (full after catalog changes)")
+    t.add_argument("--run", action="append", metavar="COMMAND",
+                   help="one more test program with its arguments; repeatable")
+    t.add_argument("--test-timeout", type=int, default=120,
+                   help="seconds for each test program (default 120)")
     args = ap.parse_args()
 
     try:
         config = load_config()
         if args.command == "boot":
             return boot(args, config)
+        if args.command == "test":
+            if args.build and not build(args):
+                return 1
+            return boot(args, config, with_tests=True)
         if args.command in agent_commands:
             return agent_command(args, config)
         plug = Plug(config)
@@ -530,7 +691,7 @@ def main():
         else:
             plug.set(True)
         return 0
-    except (BenchError, agent.AgentError, OSError) as e:
+    except (BenchError, agent.AgentError, vmbuild.VmError, OSError) as e:
         print("bench: %s" % e, file=sys.stderr)
         return 2
 

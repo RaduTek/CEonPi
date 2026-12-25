@@ -9,7 +9,7 @@ UART log is enough.
 | 1 | Network boot (`utils/netboot.py`) | working on a Pi 3 B (Checked and Release; USB and Ethernet work in CE) |
 | 2 | Power cycling and UART log capture (`utils/bench.py`) | working on a Pi 3 B and a Pi 1 B (Release, network boot) |
 | 3 | Command-line build in the VM (`utils/vmbuild.py`) | working (full build of raspi1 Release, then booted) |
-| 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | agent and registry reset working on a Pi 3 B; startup test option planned |
+| 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | agent, registry reset and `bench.py test` working on a Pi 3 B; startup test option planned |
 | 5 | HDMI capture card | planned |
 
 The planned loop, as one script on the PC:
@@ -116,7 +116,7 @@ git): `uart.log` with the seconds since power on, `run.log` and `result.json`.
   `pi_addresses` answers ping, `boot`, `off` and `cycle` first shut CE down through the test agent
   and wait for `OEMPowerOff: halt` on the UART. Without an agent or without that line they refuse
   (exit code 2) and the power stays on; `--force` cuts it anyway, for a hung system. A CE without
-  network is not noticed. This can be automated once there is an agent on the Pi.
+  network is not noticed.
 - The Pi stays on after a run.
 - The plug runs ESPHome and is controlled through its own API, not Home Assistant: a Home Assistant
   token gives access to the whole home, the plug's key only to the plug.
@@ -126,6 +126,25 @@ Setup: `pip install pyserial aioesphomeapi`, then copy `utils/bench.conf.example
 address, the Pis' addresses and the TFTP window (also the defaults of `netboot.py`), serial port, smart plug, and for
 later steps the build VM and the capture card. It is not in git, because it contains the plug's API
 key; never commit it.
+
+## Build, boot and test in one command
+
+    python utils\bench.py test raspi2 Release --build bsp
+    python utils\bench.py test raspi2 Release --run "memtest 200 -p 3" --test-timeout 300
+
+`test` takes the options of `boot`. `--build bsp`, `full` or `makeimg` builds in the VM first and
+stops there if that fails; without it the last image is used. Once CE is up it waits for the test
+agent (pairing with it if it has no key, as after `--reset-registry`) and for the desktop, runs
+`cputest -s 1` and `memtest 64 -p 1`, then the `--run` commands, and takes a screenshot.
+
+- A program passes with exit code 0 within `--test-timeout` (default 120 s). The two standard ones
+  are skipped if the image does not have them; a missing `--run` program fails.
+- The UART is watched all the time: a crash or a restart of the kernel during a test ends the run.
+- The screenshot only fails if it has a single colour. Look at it to judge the desktop.
+- The run's folder also gets `tests.log` (output of the programs) and `screenshot.png`, and
+  `result.json` lists every test. Exit code: 0 passed, 1 build, boot or a test failed, 2 the bench
+  itself did not work.
+- About 2 minutes with a BSP build on a Pi 3 B.
 
 ## Options for one boot (`cmdline.txt`)
 
