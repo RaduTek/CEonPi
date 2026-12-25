@@ -33,10 +33,9 @@ build a new one and power cycle.
 
 ### Prepare the card (once)
 1. Format it as FAT32 (choose FAT32 explicitly; for a 2 GB card Windows suggests FAT).
-2. Copy the `sdcard` folder without the files that come over the network. In a command prompt in
-   the repo root, with `E:` as the card:
-
-       robocopy projects\RaspiCE\RaspiCE\RelDir\raspi2_ARMV7_Release\sdcard E:\ /E /XF kernel*.img start*.elf fixup*.dat config.txt
+2. Run `utils\flash_sdcard.bat` (the card must be drive `D:`) and choose `Network` when it asks where
+   the Pi loads the kernel from. It copies the `sdcard` folder without the files that come over the
+   network, and deletes `start*.elf`, `fixup*.dat` and `kernel*.img` from a card that booted by itself.
 
 3. Check that the card root has `bootcode.bin` and a `Windows` folder, and no `start.elf`.
 
