@@ -11,6 +11,10 @@
 //   info       uptime, whether the desktop is up, build date
 //   shutdown   SetSystemPowerState(POWER_STATE_SUSPEND): halts the board
 //   restart    SetSystemPowerState(POWER_STATE_RESET), else IOCTL_HAL_REBOOT
+//   run, start, get, put, screenshot, keys, mouse    see agentcmd.cpp
+//
+// Each connection has its own thread: a test that hangs in "run" does not
+// keep the PC from restarting the board.
 //
 // The key: an agent without one accepts "PAIR <key>" once and keeps it in the
 // registry; until then it does nothing else. The connection is not encrypted:
@@ -32,6 +36,7 @@
 #include <string.h>
 #include <pm.h>
 #include <pkfuncs.h>
+#include "testagent.h"
 
 #define AGENT_CAPTION       TEXT("Test agent")
 #define AGENT_PORT          5710
@@ -40,13 +45,15 @@
 #define AGENT_KEY_VALUE     TEXT("Key")
 #define KEY_MIN             16
 #define KEY_MAX             64
-#define LINE_MAX_CHARS      200     // longest line from the PC
 #define LINE_TIMEOUT_MS     5000    // time the PC has to send it
 #define RETRY_MS            2000
+#define MAX_CLIENTS         8
 
 enum AGENT_ACTION { ACTION_NONE, ACTION_SHUTDOWN, ACTION_RESTART };
 
 static char g_szKey[KEY_MAX + 1];   // empty = not paired
+static LONG g_lClients;             // open connections
+CRITICAL_SECTION g_csAgent;
 
 // ---------------------------------------------------------------------------
 // IsValidKey: 16 to 64 letters and digits
@@ -140,21 +147,41 @@ static LONG InstallAutostart(void)
 }
 
 // ---------------------------------------------------------------------------
-// SendText / RecvLine
+// SendData / SendText / RecvData / RecvLine
 //
-static void SendText(SOCKET s, const char *psz)
+BOOL SendData(SOCKET s, const void *pv, DWORD cb)
 {
-    int cb = (int)strlen(psz);
+    const char *pch = (const char *)pv;
     int n;
 
     while (cb > 0)
     {
-        n = send(s, psz, cb, 0);
+        n = send(s, pch, min(cb, 65536), 0);
         if (n <= 0)
-            return;
-        psz += n;
+            return FALSE;
+        pch += n;
         cb -= n;
     }
+    return TRUE;
+}
+
+void SendText(SOCKET s, const char *psz)
+{
+    SendData(s, psz, (DWORD)strlen(psz));
+}
+
+int RecvData(SOCKET s, void *pv, int cb, DWORD dwTimeoutMs)
+{
+    fd_set fds;
+    struct timeval tv;
+
+    FD_ZERO(&fds);
+    FD_SET(s, &fds);
+    tv.tv_sec = dwTimeoutMs / 1000;
+    tv.tv_usec = (dwTimeoutMs % 1000) * 1000;
+    if (select(0, &fds, NULL, NULL, &tv) <= 0)
+        return -1;
+    return recv(s, (char *)pv, cb, 0);
 }
 
 // Reads one line without its CR LF. FALSE: too long, too slow or closed.
@@ -164,21 +191,13 @@ static BOOL RecvLine(SOCKET s, char *psz, int cchMax)
     DWORD dwUsed;
     int cch = 0;
     char ch;
-    fd_set fds;
-    struct timeval tv;
 
     for (;;)
     {
         dwUsed = GetTickCount() - dwStart;
         if (dwUsed >= LINE_TIMEOUT_MS)
             return FALSE;
-        FD_ZERO(&fds);
-        FD_SET(s, &fds);
-        tv.tv_sec = (LINE_TIMEOUT_MS - dwUsed) / 1000;
-        tv.tv_usec = ((LINE_TIMEOUT_MS - dwUsed) % 1000) * 1000;
-        if (select(0, &fds, NULL, NULL, &tv) <= 0)
-            return FALSE;
-        if (recv(s, &ch, 1, 0) != 1)
+        if (RecvData(s, &ch, 1, LINE_TIMEOUT_MS - dwUsed) != 1)
             return FALSE;
         if (ch == '\n')
         {
@@ -216,8 +235,11 @@ static AGENT_ACTION HandleClient(SOCKET s)
 
     if (g_szKey[0] == 0)
     {
+        EnterCriticalSection(&g_csAgent);
         if (strcmp(szLine, "PAIR") != 0)
             SendText(s, "ERR not paired\r\n");
+        else if (g_szKey[0] != 0)
+            SendText(s, "ERR already paired\r\n");
         else if (!IsValidKey(pszCmd))
             SendText(s, "ERR the key must be 16 to 64 letters and digits\r\n");
         else if (!SaveKey(pszCmd))
@@ -227,6 +249,7 @@ static AGENT_ACTION HandleClient(SOCKET s)
             RETAILMSG(1, (TEXT("testagent: paired\r\n")));
             SendText(s, "OK paired\r\n");
         }
+        LeaveCriticalSection(&g_csAgent);
         return ACTION_NONE;
     }
 
@@ -257,7 +280,8 @@ static AGENT_ACTION HandleClient(SOCKET s)
         SendText(s, "OK restarting\r\n");
         return ACTION_RESTART;
     }
-    SendText(s, "ERR unknown command\r\n");
+    if (!RunCommand(s, pszCmd))
+        SendText(s, "ERR unknown command\r\n");
     return ACTION_NONE;
 }
 
@@ -286,6 +310,28 @@ static void RunAction(AGENT_ACTION action)
 }
 
 // ---------------------------------------------------------------------------
+// ClientThread: one connection, then the power action it asked for
+//
+static DWORD WINAPI ClientThread(LPVOID pvParam)
+{
+    SOCKET s = (SOCKET)pvParam;
+    struct linger ling;
+    AGENT_ACTION action;
+
+    action = HandleClient(s);
+    // Send what is queued, then close
+    ling.l_onoff = 1;
+    ling.l_linger = 2;
+    setsockopt(s, SOL_SOCKET, SO_LINGER, (const char *)&ling, sizeof(ling));
+    shutdown(s, SD_SEND);
+    closesocket(s);
+    InterlockedDecrement(&g_lClients);
+    if (action != ACTION_NONE)
+        RunAction(action);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
 // ServerThread: listens for ever. The network may come up long after us, and
 // the listening socket is made again if it fails.
 //
@@ -294,8 +340,7 @@ static DWORD WINAPI ServerThread(LPVOID pvParam)
     WSADATA wsa;
     SOCKET sListen, s;
     struct sockaddr_in addr;
-    struct linger ling;
-    AGENT_ACTION action;
+    HANDLE hThread;
 
     while (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
         Sleep(RETRY_MS);
@@ -316,15 +361,16 @@ static DWORD WINAPI ServerThread(LPVOID pvParam)
                     g_szKey[0] ? TEXT("paired") : TEXT("not paired")));
                 while ((s = accept(sListen, NULL, NULL)) != INVALID_SOCKET)
                 {
-                    action = HandleClient(s);
-                    // Send what is queued, then close
-                    ling.l_onoff = 1;
-                    ling.l_linger = 2;
-                    setsockopt(s, SOL_SOCKET, SO_LINGER, (const char *)&ling, sizeof(ling));
-                    shutdown(s, SD_SEND);
-                    closesocket(s);
-                    if (action != ACTION_NONE)
-                        RunAction(action);
+                    hThread = NULL;
+                    if (InterlockedIncrement(&g_lClients) <= MAX_CLIENTS)
+                        hThread = CreateThread(NULL, 0, ClientThread, (LPVOID)s, 0, NULL);
+                    if (hThread)
+                        CloseHandle(hThread);
+                    else
+                    {
+                        InterlockedDecrement(&g_lClients);
+                        closesocket(s);
+                    }
                 }
             }
             closesocket(sListen);
@@ -352,6 +398,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR pszCmdLi
     hThread = NULL;
     if (!fRunning)
     {
+        InitializeCriticalSection(&g_csAgent);
         LoadKey();
         hThread = CreateThread(NULL, 0, ServerThread, NULL, 0, NULL);
     }

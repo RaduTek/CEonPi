@@ -9,7 +9,7 @@ UART log is enough.
 | 1 | Network boot (`utils/netboot.py`) | working on a Pi 3 B (Checked and Release; USB and Ethernet work in CE) |
 | 2 | Power cycling and UART log capture (`utils/bench.py`) | working on a Pi 3 B and a Pi 1 B (Release, network boot) |
 | 3 | Command-line build in the VM (`utils/vmbuild.py`) | working (full build of raspi1 Release, then booted) |
-| 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | agent (info, shutdown, restart) and registry reset working on a Pi 3 B; the rest planned |
+| 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | agent and registry reset working on a Pi 3 B; startup test option planned |
 | 5 | HDMI capture card | planned |
 
 The planned loop, as one script on the PC:
@@ -155,6 +155,29 @@ source `src\apps\testagent`. Once per SD card, with CE running:
 Then `bench.py info` (uptime, `desktop=1` once the taskbar exists), `restart`, and the clean
 shutdown in `boot`, `off` and `cycle` work.
 
+    python utils\bench.py run --timeout 120 memtest 100 -p 2
+    python utils\bench.py start idlemon
+    python utils\bench.py put build\my.exe \Temp\my.exe
+    python utils\bench.py get "\Temp\result.txt" [local file]
+    python utils\bench.py screenshot [file.png]
+    python utils\bench.py keys ctrl+esc r enter
+    python utils\bench.py type "some text"
+    python utils\bench.py mouse click 40 1010
+
+- `run` waits, shows stdout and stderr (sent when the program ends), and returns 0 only for exit
+  code 0 without a timeout (default 60 s). The program is ended at the timeout or on Ctrl+C. **What
+  the program has not flushed by then is lost** (CE's C library buffers output to a file); the UART
+  log has what it wrote with `RETAILMSG`. `cmd /c dir \Temp` works too.
+- `put` and `run` test a newly built program without a new image. A program that is running cannot
+  be replaced (error 32), and programs inside the image cannot be read with `get` or `copy`.
+- `screenshot` shows what GDI sees: no video overlay planes and no hardware cursor. Default folder
+  `temp/screenshots`; about 1.5 s at 1920x1080.
+- `keys` presses combinations one after the other (names in `utils/agent.py`), `type` uses the US
+  layout. Both go to the window that has the focus. `mouse` takes `move`, `click`, `double`,
+  `right`, `down` or `up`, and pixels.
+- Commands work side by side, so `restart` gets through while a program hangs in `run`; `run`
+  notices the lost connection within about 30 s.
+- From Git Bash set `MSYS_NO_PATHCONV=1`, or it rewrites arguments such as `/c`.
 - TCP port 5710, one command per connection (`utils/agent.py`). The key is in
   `HKLM\Software\CEonPi\TestAgent`; deleting `\Windows\Registry` on the card removes it: pair again.
 - **Not encrypted, and whoever pairs first owns the agent:** trusted networks and test images only.
@@ -188,11 +211,10 @@ only pass if the kernel image in `sdcard` is new.
 ## Planned parts
 
 ### Remote control and per-boot options
-- More agent commands: run programs, copy files, send keys and mouse, take screenshots. CE's telnet and FTP servers cannot send input or take screenshots.
 - A `ce.` option that names a startup test, which works without Ethernet in CE.
 
 ### Screen capture
-- Agent screenshots for the desktop. They miss the video overlay planes, so those, the boot splash
+- Agent screenshots miss the video overlay planes, so those, the boot splash
   and hangs need the AverMedia HDMI capture card. Its 1 s delay does not matter for stills.
 - The card is an AVerMedia GL310 (C835), Windows only. In a first test ffmpeg found only its audio
   pin and got no picture.

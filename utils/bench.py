@@ -5,6 +5,10 @@ Usage: python bench.py boot raspi2 Release      network boot, log and verdict
        python bench.py boot raspi2 Release --sd the image on the SD card
        python bench.py on | off | cycle | status    the smart plug
        python bench.py info | restart | pair        the test agent on the Pi
+       python bench.py run [--timeout S] PROGRAM [ARGUMENTS]     output, exit code
+       python bench.py start PROGRAM [ARGUMENTS]
+       python bench.py get REMOTE [LOCAL] | put LOCAL REMOTE | screenshot [FILE]
+       python bench.py keys ctrl+esc ... | type TEXT | mouse click X Y
 
 "boot" serves the image (netboot.py), captures the UART and writes everything
 to temp/runs/<time>-<bsp>-<config>/: uart.log (seconds since power on in front
@@ -403,10 +407,88 @@ def load_config():
         raise BenchError("%s: %s" % (netboot.CONF, e))
 
 
+def agent_command(args, config):
+    """The commands that need only the test agent. Returns the exit code."""
+    pi = the_pi(config), setting(config, "agent", "key")
+    if args.command == "pair":
+        print(agent.pair(*pi))
+    elif args.command == "run":
+        r = agent.run(*pi, program_line(args.program), args.timeout)
+        sys.stdout.write(r.out)
+        sys.stdout.flush()
+        sys.stderr.write(r.err)
+        print("[%s after %.1f s]" % ("TIMEOUT, ended" if r.timeout else "exit code %d" % r.exit,
+                                     r.ms / 1000), file=sys.stderr)
+        return 1 if r.timeout or r.exit else 0
+    elif args.command == "start":
+        print(agent.start(*pi, program_line(args.program)))
+    elif args.command == "get":
+        local = args.local or args.remote.replace("/", "\\").rsplit("\\", 1)[-1]
+        data = agent.get(*pi, args.remote)
+        agent.save(local, data)
+        print("%s: %d bytes" % (local, len(data)))
+    elif args.command == "put":
+        with open(args.local, "rb") as f:
+            data = f.read()
+        print("%d bytes written" % agent.put(*pi, data, args.remote))
+    elif args.command == "screenshot":
+        path = args.file
+        if not path:
+            folder = os.path.join(REPO, "temp", "screenshots")
+            os.makedirs(folder, exist_ok=True)
+            path = os.path.join(folder, time.strftime("%Y%m%d-%H%M%S.png"))
+        agent.save(path, agent.screenshot(*pi))
+        print(path)
+    elif args.command == "keys":
+        agent.keys(*pi, [agent.parse_chord(chord) for chord in args.chords])
+    elif args.command == "type":
+        agent.keys(*pi, agent.text_chords(args.text))
+    elif args.command == "mouse":
+        agent.mouse(*pi, args.action, args.x, args.y)
+    else:
+        print(agent.command(*pi, args.command))
+    return 0
+
+
+def program_line(words):
+    if not words:
+        raise BenchError("no program given")
+    return subprocess.list2cmdline(words)
+
+
+def add_agent_parsers(sub):
+    for name in ("info", "restart", "pair"):
+        sub.add_parser(name)
+    p = sub.add_parser("run", help="run a program on the Pi and show its output")
+    p.add_argument("--timeout", type=int, default=60,
+                   help="seconds until the program is ended (default 60)")
+    p.add_argument("program", nargs=argparse.REMAINDER)
+    p = sub.add_parser("start", help="start a program on the Pi, do not wait")
+    p.add_argument("program", nargs=argparse.REMAINDER)
+    p = sub.add_parser("get", help="copy a file from the Pi")
+    p.add_argument("remote")
+    p.add_argument("local", nargs="?")
+    p = sub.add_parser("put", help="copy a file to the Pi")
+    p.add_argument("local")
+    p.add_argument("remote", help="full path with the file name")
+    p = sub.add_parser("screenshot", help="save the desktop as a PNG (default: temp/screenshots)")
+    p.add_argument("file", nargs="?")
+    p = sub.add_parser("keys", help="press keys, such as: ctrl+esc r enter")
+    p.add_argument("chords", nargs="+")
+    p = sub.add_parser("type", help="type a text (US keyboard layout)")
+    p.add_argument("text")
+    p = sub.add_parser("mouse")
+    p.add_argument("action", choices=("move", "click", "double", "right", "down", "up"))
+    p.add_argument("x", type=int)
+    p.add_argument("y", type=int)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    for name in ("on", "off", "cycle", "status", "info", "restart", "pair"):
+    add_agent_parsers(sub)
+    agent_commands = set(sub.choices)
+    for name in ("on", "off", "cycle", "status"):
         p = sub.add_parser(name)
         if name in ("off", "cycle"):
             p.add_argument("--force", action="store_true", help=FORCE_HELP)
@@ -432,13 +514,8 @@ def main():
         config = load_config()
         if args.command == "boot":
             return boot(args, config)
-        if args.command in ("info", "restart", "pair"):
-            address, key = the_pi(config), setting(config, "agent", "key")
-            if args.command == "pair":
-                print(agent.pair(address, key))
-            else:
-                print(agent.command(address, key, args.command))
-            return 0
+        if args.command in agent_commands:
+            return agent_command(args, config)
         plug = Plug(config)
         if args.command == "status":
             print("on" if plug.is_on() else "off")
@@ -453,7 +530,7 @@ def main():
         else:
             plug.set(True)
         return 0
-    except (BenchError, agent.AgentError) as e:
+    except (BenchError, agent.AgentError, OSError) as e:
         print("bench: %s" % e, file=sys.stderr)
         return 2
 

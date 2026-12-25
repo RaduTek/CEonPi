@@ -257,7 +257,9 @@ controller so keyboards, mice and USB Ethernet work.
   card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
 - `python utils\bench.py boot raspi2 Release` power cycles the Pi, serves the image, logs the UART to
   `temp/runs` and gives a verdict. It first shuts a running CE down through `testagent.exe`
-  (`BSP_TESTAGENT`; `bench.py info|restart|pair`). `--reset-registry` for that boot (`cmdline.txt`
+  (`BSP_TESTAGENT`; `bench.py info|restart|pair|run|start|get|put|screenshot|keys|type|mouse`; from
+  Git Bash with `MSYS_NO_PATHCONV=1`). `put` + `run` try a new exe without a new image.
+  `--reset-registry` for that boot (`cmdline.txt`
   option `ce.resetreg`, OAL `cmdline.c`) after `platform.reg` changes. Settings in
   `utils/bench.conf` (gitignored, holds the plug's key: never commit or print it).
 - `python utils\vmbuild.py full raspi1 Release` builds in the VM while the user has
