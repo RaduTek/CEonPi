@@ -8,7 +8,7 @@ UART log is enough.
 |---|---|---|
 | 1 | Network boot (`utils/netboot.py`) | working on a Pi 3 B (Checked and Release; USB and Ethernet work in CE) |
 | 2 | Power cycling and UART log capture (`utils/bench.py`) | working on a Pi 3 B and a Pi 1 B (Release, network boot) |
-| 3 | Command-line build in the VM | planned |
+| 3 | Command-line build in the VM (`utils/vmbuild.py`) | working (full build of raspi1 Release, then booted) |
 | 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | planned |
 | 5 | HDMI capture card | planned |
 
@@ -78,7 +78,7 @@ Linux run it as root. The Pi and the PC must be on the same network, both by cab
 - The firmware leaves the USB root port enabled and the on-board hub (LAN9514) in use. After the
   driver's core reset D- stays high, so the hub is taken for a low speed device
   (`HPRT0=0x00041405`) and no USB device works. The OAL (`ResetUsedUsbHub` in `init.c`) resets the
-  chip through its `LAN_RUN` line, on the Pi 3 B only (verified; log line `[OAL] USB hub reset
+  chip through its `LAN_RUN` line, on the Pi 3 B only; the Pi 1 B works without it (verified; log line `[OAL] USB hub reset
   (LAN_RUN) ok`). A boot from the card skips this. What did not help: switching USB
   off and on through the firmware (the controller's registers keep their values), and waiting up
   to 200 ms for the lines to go idle.
@@ -94,8 +94,7 @@ Linux run it as root. The Pi and the PC must be on the same network, both by cab
   ARP during a transfer; if `bootcode.bin` does the same, a static ARP entry on the PC helps.
 
 ### Not known yet
-- Pi 1 Model B: the boot, USB and Ethernet work without the hub reset, which the OAL does on the
-  Pi 3 B only. Tested with an image that predates the reset code.
+- `vmbuild.py` jobs `bsp`, `dir` and `makeimg` in the real VM (only `env` and `full` have run there).
 
 ## Power cycle, UART log and verdict
 
@@ -125,14 +124,33 @@ address, the Pis' addresses and the TFTP window (also the defaults of `netboot.p
 later steps the build VM and the capture card. It is not in git, because it contains the plug's API
 key; never commit it.
 
-## Planned parts
+## Build in the VM
 
-### Build in the VM
-- A script in the VM watches a job folder in the shared working tree and runs a fixed list of
-  jobs: full build, BSP only, one directory, makeimg. No remote login into the VM is needed.
-- `blddemo` and `makeimg` need the environment Platform Builder sets; `makeimg_diag.out` in each
-  release dir lists it.
-- Visual Studio must not build the same configuration at the same time.
+In the VM, start `utils\vmbuild.bat` and leave its window open. Then, on the PC:
+
+    python utils\vmbuild.py full raspi1 Release         like Build Solution (blddemo -q)
+    python utils\vmbuild.py bsp raspi1 Release          like Build Current BSP (blddemo -qbsp)
+    python utils\vmbuild.py dir raspi1 Release src/oal --clean --image
+    python utils\vmbuild.py makeimg raspi1 Release
+    python utils\vmbuild.py env raspi1 Release          only sets up the environment
+    python utils\vmbuild.py status
+
+`--clean` rebuilds everything (`full`, `dir`); `--image` runs makeimg after `dir`. Exit code: 0
+built, 1 failed (the error lines are printed), 2 no answer from the VM. `full`, `bsp` and `makeimg`
+only pass if the kernel image in `sdcard` is new.
+
+- The worker (`vmbuild.ps1`, PowerShell 2.0) takes jobs from `temp/build` of the shared working tree
+  and answers there, one folder per job: `build.log`, `result.txt`, `job.bat`, `env.txt`. No login
+  into the VM and no open port is needed. It runs a fixed list of jobs and checks every value;
+  still, whoever can write to the share can change what gets built.
+- The environment comes from Platform Builder's `pbxmlutils /getbuildenv`, so catalog items and build
+  options are those of the saved `RaspiCE.pbxml`. Save the OS design in the IDE first.
+- Do not build in the IDE at the same time: both use `C:\WINCE700\build.log` and the same output
+  folders. The worker refuses a job while it sees another build.
+- `bsp` stops after a SYSGEN or catalog change (`BLDDEMO_NO_AUTOCLEAN`), because it would leave the
+  public part of `cesysgen` missing; run `full`.
+
+## Planned parts
 
 ### Remote control and per-boot options
 - `testagent.exe` on the Pi, over TCP: run programs, copy files, send keys and mouse, take

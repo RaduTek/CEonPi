@@ -10,8 +10,9 @@ booting this BSP, then write a USB host controller driver for the Synopsys Desig
 controller so keyboards, mice and USB Ethernet work.
 
 ## How we work (important)
-- Coding agent runs on the host PC in a git clone of this repo. It can read and edit files but
-  **cannot build or run anything inside the build VM**.
+- Coding agent runs on the host PC in a git clone of this repo. It can read and edit files; in the
+  build VM it can only run the fixed build jobs of `utils\vmbuild.py` (see "Network boot and test
+  automation").
 - The build happens in a Windows 7 VM (Platform Builder 7 + Visual Studio 2008 SP1) at
   `C:\WINCE700`. The repo is cloned in the VM at `C:\Dev\CEonPi`; each `platform\<name>` folder
   is junctioned into `C:\WINCE700\platform` (`mklink /J C:\WINCE700\platform\raspi1
@@ -257,6 +258,9 @@ controller so keyboards, mice and USB Ethernet work.
 - `python utils\bench.py boot raspi2 Release` power cycles the Pi, serves the image, logs the UART to
   `temp/runs` and gives a verdict. It cuts the power: CE must be shut down first. Settings in
   `utils/bench.conf` (gitignored, holds the plug's key: never commit or print it).
+- `python utils\vmbuild.py full raspi1 Release` builds in the VM while the user has
+  `utils\vmbuild.bat` running there (`status` tells); also `bsp`, `dir <folder>`, `makeimg`. Ask
+  before building if the user may be using the IDE.
 - Traps: no DHCP option 43 on the router (the Pi then asks the router for the files); after a
   network boot the LAN9514 needs a hardware reset or USB is dead (OAL `ResetUsedUsbHub`, Pi 3 B
   only). `OALLogSerial` cuts lines at 128 characters.
