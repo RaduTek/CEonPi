@@ -201,8 +201,11 @@ class Recorder:
             for name in files:
                 with open(name, "rb") as f:
                     shutil.copyfileobj(f, out)
-        _, err = _ffmpeg(["-probesize", "500M", "-analyzeduration", "600M", "-i", joined,
-                          "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", path])
+        for sound in (["-map", "0:a:0?"], []):  # without, if no piece has usable sound
+            _, err = _ffmpeg(["-probesize", "500M", "-analyzeduration", "600M", "-i", joined,
+                              "-map", "0:v:0"] + sound + ["-c", "copy", path])
+            if os.path.isfile(path) and os.path.getsize(path):
+                break
         if not os.path.isfile(path) or os.path.getsize(path) < 0.8 * sum(map(os.path.getsize,
                                                                               files)):
             raise CaptureError("cannot join the segments, they stay in %s: %s"
