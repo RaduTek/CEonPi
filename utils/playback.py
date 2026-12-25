@@ -28,7 +28,8 @@ MIN_GOOD = 0.9              # part of the pictures that match on their own ...
 GOOD_PICTURE = 0.6          # ... which means at least this correlation
 MIN_SOUND = 0.5
 SILENCE = 30                # average level (of 32768)
-MAX_OFF_SYNC_S = 0.4        # 0.25 is normal on the bench (docs/automation.md)
+CARD_DELAY_MS = 260         # the capture setup records the sound this late (docs/automation.md)
+MAX_OFF_SYNC_MS = 150
 
 
 class PlaybackError(Exception):
@@ -151,9 +152,9 @@ def compare(recording, clip, box, started):
         if i >= 0 and i + len(heard) <= len(wanted):
             best = max(best, (_dot(heard, _normal(wanted[i:i + len(heard)])), delta))
     result["sound"] = round(best[0], 3)
-    result["sound_ahead_ms"] = best[1] * 1000 // ENVELOPE_HZ
+    result["sound_ahead_ms"] = best[1] * 1000 // ENVELOPE_HZ + CARD_DELAY_MS
     if best[0] < MIN_SOUND:
         raise PlaybackError("the sound is not the clip's (match %.2f; picture is good)" % best[0])
-    if abs(best[1]) > MAX_OFF_SYNC_S * ENVELOPE_HZ:
+    if abs(result["sound_ahead_ms"]) > MAX_OFF_SYNC_MS:
         raise PlaybackError("sound and picture are %d ms apart" % result["sound_ahead_ms"])
     return result

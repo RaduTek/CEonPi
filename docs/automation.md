@@ -268,14 +268,15 @@ and that test is skipped.
 Plays 20 s of a video (H.264 and AAC in MP4) with `ceplayer` on the Pi and compares the HDMI output
 with the file: 15 s of pictures (5 per second) and the loudness of the sound. `play` uses the running
 system and takes 40 s. It fails when the picture is not the clip's or stands still, without sound,
-with other sound, or when the two are more than 400 ms apart. The folder in `temp/runs` gets
+with other sound, or when the two are more than 150 ms apart (after the correction below). The folder in `temp/runs` gets
 `clip.mp4` (the excerpt, cut without encoding again), `player.png` (agent screenshot), `play.png`
 (HDMI) and `video.ts`.
 
 - `playback.py` finds the player's picture by vcvrend's colour key in the agent's screenshot: the
   video itself is on an overlay plane, which only the capture card sees.
-- The sound is measured about 250 ms behind the picture, every time (Pi 3 B). Whether the Pi or the
-  capture card causes it is not known; a monitor with speakers would tell.
+- Trap: recordings have the sound 220 to 270 ms behind the picture (640x480 and 1080p clips). It
+  comes from the capture setup, not from the Pi: a sync test clip played in sync on an HDMI monitor
+  with speakers. `playback.py` subtracts it (`CARD_DELAY_MS`); do not judge sync from `video.ts`.
 - Use a clip with movement and changes in loudness, or there is nothing to compare.
 - Trap: ffmpeg cuts at the key frame before the start and hides the rest with an edit list. Picture
   and sound start about equally early, so this does not shift them.
