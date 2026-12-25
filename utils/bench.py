@@ -11,6 +11,7 @@ Usage: python bench.py boot raspi2 Release      network boot, log and verdict
        python bench.py get REMOTE [LOCAL] | put LOCAL REMOTE | screenshot [FILE]
        python bench.py keys ctrl+esc ... | type TEXT | mouse click X Y
        python bench.py capture [FILE] [--seconds N]    HDMI capture card
+       python bench.py play FILE    play a video on the Pi, check picture and sound
 
 "boot" serves the image (netboot.py), captures the UART and writes everything
 to temp/runs/<time>-<bsp>-<config>/: uart.log (seconds since power on in front
@@ -49,6 +50,7 @@ sys.dont_write_bytecode = True      # no __pycache__ in the repo
 import agent
 import capture
 import netboot
+import playback
 import vmbuild
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -62,6 +64,8 @@ DESKTOP_TIMEOUT_S = 90
 TEST_PROGRAMS = ("cputest -s 1", "memtest 64 -p 1")
 LIVE_TIMEOUT_S = 5
 LIVE_CHANGE = 0.003         # the Start menu is 0.8 % of a 1920x1080 screen
+PLAY_SECONDS = 20           # length of the excerpt that is played
+PLAY_REMOTE = "\\Temp\\bench.mp4"
 FORCE_HELP = "cut the power even if a Pi still answers ping"
 
 
@@ -266,6 +270,8 @@ class Tests(threading.Thread):
                 self.step(line, lambda: self.program(line, False))
             self.step("screenshot", self.screenshot)
             self.step("video", self.video)
+            if self.args.play:
+                self.step("play", self.play)
         finally:
             self.finished = True
 
@@ -275,7 +281,8 @@ class Tests(threading.Thread):
             state, text = "passed", function()
         except TestSkipped as e:
             state, text = "skipped", str(e)
-        except (TestFailed, agent.AgentError, capture.CaptureError, BenchError, OSError) as e:
+        except (TestFailed, agent.AgentError, capture.CaptureError, playback.PlaybackError,
+                BenchError, OSError) as e:
             state, text = "failed", str(e)
         except Exception as e:      # a bug here must not look like a pass
             state, text = "failed", "bench.py: %r" % e
@@ -360,6 +367,42 @@ class Tests(threading.Thread):
                 recorder.restart()
                 recorder.wait_picture(newer_than=now)
         raise TestFailed("the HDMI picture does not change when the Start menu opens")
+
+    def play(self):
+        if not self.recorder:
+            raise TestFailed("--play needs the capture card")
+        return play_clip(self.address, self.key, self.recorder, self.run_log.folder)
+
+
+def play_clip(address, key, recorder, folder):
+    """Plays <folder>/clip.mp4 in ceplayer and compares the HDMI output with
+    it. Returns a text with the values; raises PlaybackError and others."""
+    clip = os.path.join(folder, "clip.mp4")
+    with open(clip, "rb") as f:
+        agent.put(address, key, f.read(), PLAY_REMOTE)
+    # All of the playback in one segment of the recording
+    now = time.monotonic()
+    recorder.restart()
+    recorder.wait_picture(newer_than=now)
+    segment, segment_start = recorder.segments[-1]
+    started = time.monotonic()
+    agent.start(address, key, "ceplayer " + PLAY_REMOTE)
+    try:
+        time.sleep(playback.LEAD_S)
+        picture = agent.capture(address, key)
+        agent.save(os.path.join(folder, "player.png"), agent.png(*picture))
+        box = playback.find_video(*picture)
+        if not box:
+            raise playback.PlaybackError("no video in the player's window (player.png)")
+        time.sleep(max(0, started + PLAY_SECONDS + 1 - time.monotonic()))
+        recorder.still(os.path.join(folder, "play.png"))
+    finally:
+        agent.keys(address, key, [agent.parse_chord("alt+f4")])
+    if recorder.segments[-1][0] != segment:
+        raise capture.CaptureError("the capture was interrupted during the playback")
+    r = playback.compare(segment, clip, box, started - segment_start)
+    return "%.0f s, picture match %.2f, sound match %.2f, sound %+d ms from the picture" % (
+        r["seconds"], r["picture"], r["sound"], -r["sound_ahead_ms"])
 
 
 # --------------------------------------------------------------------- boot
@@ -463,6 +506,26 @@ def capture_command(args, config):
     return 0
 
 
+def play_command(args, config):
+    pi = the_pi(config), setting(config, "agent", "key")
+    folder = os.path.join(REPO, "temp", "runs", time.strftime("%Y%m%d-%H%M%S-play"))
+    os.makedirs(folder)
+    playback.excerpt(args.file, os.path.join(folder, "clip.mp4"), PLAY_SECONDS, args.start)
+    recorder = capture.Recorder(setting(config, "capture", "device"),
+                                os.path.join(folder, "video-parts"), lambda text: None)
+    recorder.start()
+    try:
+        recorder.wait_picture()
+        text, code = "PASSED: " + play_clip(*pi, recorder, folder), 0
+    except playback.PlaybackError as e:
+        text, code = "FAILED: %s" % e, 1
+    finally:
+        recorder.stop()
+    recorder.finish(os.path.join(folder, "video.ts"))
+    print("%s\nfiles in %s" % (text, folder))
+    return code
+
+
 def boot(args, config, with_tests=False):
     root = os.path.join(netboot.RELDIR, "%s_%s_%s" % (
         args.bsp, netboot.CPU[args.bsp], args.config), "sdcard")
@@ -483,6 +546,8 @@ def boot(args, config, with_tests=False):
             time.strftime("%Y%m%d-%H%M%S"), args.bsp, args.config,
             "-sd" if args.sd else "", "-test" if with_tests else "")))
         tests = Tests(run, config, args) if with_tests else None
+        if tests and args.play:
+            playback.excerpt(args.play, os.path.join(run.folder, "clip.mp4"), PLAY_SECONDS)
         if not args.sd:
             netboot.log = run.log
             ip = config.get("netboot", "ip", fallback="") or netboot.default_ip()
@@ -758,6 +823,9 @@ def main():
     p = sub.add_parser("capture", help="a still or a clip from the HDMI capture card")
     p.add_argument("file", nargs="?", help="default: a new file in temp/screenshots")
     p.add_argument("--seconds", type=int, help="record a clip (.ts) instead of a still")
+    p = sub.add_parser("play", help="play a part of a video on the Pi and compare the HDMI output")
+    p.add_argument("file")
+    p.add_argument("--start", type=float, help="seconds into the file (default: a third)")
     for name in ("on", "off", "cycle", "status"):
         p = sub.add_parser(name)
         if name in ("off", "cycle"):
@@ -769,6 +837,8 @@ def main():
                    help="build in the VM first (full after catalog changes)")
     t.add_argument("--run", action="append", metavar="COMMAND",
                    help="one more test program with its arguments; repeatable")
+    t.add_argument("--play", metavar="FILE",
+                   help="also play a part of this video and check picture and sound")
     t.add_argument("--test-timeout", type=int, default=120,
                    help="seconds for each test program (default 120)")
     args = ap.parse_args()
@@ -783,6 +853,8 @@ def main():
             return boot(args, config, with_tests=True)
         if args.command == "capture":
             return capture_command(args, config)
+        if args.command == "play":
+            return play_command(args, config)
         if args.command in agent_commands:
             return agent_command(args, config)
         plug = Plug(config)
