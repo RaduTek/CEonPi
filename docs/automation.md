@@ -1,179 +1,179 @@
 # Automated build and test
 
-Goal: one command on the PC builds the image, boots it on the Pi, runs a test and collects the
-logs and screenshots, with no SD card shuffling. KITL is not used: it slows the boot, and the
-UART log is enough.
+One command on the PC builds an image in the VM, boots it on the Pi over the network, runs tests
+and collects the logs, screenshots and HDMI video of the run:
 
-| Step | Part | Status |
-|---|---|---|
-| 1 | Network boot (`utils/netboot.py`) | working on a Pi 3 B (Checked and Release; USB and Ethernet work in CE) |
-| 2 | Power cycling and UART log capture (`utils/bench.py`) | working on a Pi 3 B and a Pi 1 B (Release, network boot) |
-| 3 | Command-line build in the VM (`utils/vmbuild.py`) | working (full build of raspi1 Release, then booted) |
-| 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | agent, registry reset and `bench.py test` working on a Pi 3 B; startup test option planned |
-| 5 | HDMI capture card | working on a Pi 3 B |
+    python utils\bench.py test raspi2 Release --build bsp
 
-The planned loop, as one script on the PC:
+## The flow
 
-1. Build in the VM; stop on errors.
-2. Shut CE down cleanly if it is running, then switch the plug off.
-3. Start a new UART log and switch the plug on.
-4. The Pi loads the firmware and kernel from the PC.
-5. Wait for a log marker, run the test, take screenshots, keep everything in one folder per run.
+1. **Build:** `vmbuild.py` hands the job to a worker in the build VM. A failed build ends the run.
+2. **Shut down:** a CE that is still running is shut down cleanly through the test agent.
+3. **Power cycle:** a smart plug switches the Pi off and on. UART log and HDMI recording start.
+4. **Network boot:** the Pi loads the firmware and kernel from the build's `sdcard` folder on the
+   PC. The SD card stays in the Pi, as the root of the CE file system (`docs/sdroot.md`).
+5. **Boot check:** the kernel starts, the display driver loads, the USB hub comes up at high speed
+   and CE answers ping.
+6. **Tests:** `testagent.exe` on the Pi runs the test programs and takes a screenshot; the capture
+   card shows whether the HDMI picture is live.
+7. **Verdict:** passed or failed, with everything in one folder in `temp/runs`. The Pi stays on.
 
-The PC side is Python and should run on Linux as well as Windows; only the capture card needs
-Windows. Linux is untested. Sound, touch, IR, plugging in USB devices and judging video
-smoothness still need a person.
+| File in `utils` | Job |
+|---|---|
+| `bench.py` | the command to use: power, boot, tests, remote control |
+| `bench.conf` | settings of this bench (not in git) |
+| `vmbuild.py`, `vmbuild.bat` | build in the VM: PC side, VM side |
+| `netboot.py` | network boot server; `bench.py` has it built in |
+| `agent.py`, `capture.py`, `hdmicap.cs`, `playback.py` | parts of `bench.py`: test agent, HDMI recording, playback test |
 
-## Network boot
+KITL is not used: it slows the boot, and the UART log is enough. Touch, IR, plugging in USB devices
+and judging how smooth a video looks still need a person.
 
-The SD card stays in the Pi. It holds `bootcode.bin` but no `start.elf`, so the boot code goes on
-to USB and Ethernet, and loads `start.elf`, `config.txt` and the kernel over TFTP. The card is
-still the root of the CE file system (`docs/sdroot.md`). A bad kernel cannot lock the board out:
-build a new one and power cycle.
+## Everyday use
 
-### Prepare the card (once)
+| Task | Command |
+|---|---|
+| Changed BSP code | `python utils\bench.py test raspi2 Release --build bsp` |
+| Changed catalog items or OS components | `python utils\bench.py test raspi2 Release --build full` |
+| Changed `platform.reg` | add `--reset-registry` to the command |
+| Test the last image again | `python utils\bench.py test raspi2 Release` |
+| Only see whether it boots | `python utils\bench.py boot raspi2 Release` |
+| Try a new program without a new image | `bench.py put`, then `bench.py run` |
+| Use the Pi from the PC | `bench.py screenshot`, `keys`, `type`, `mouse`, `run` |
+
+Before a run:
+
+- `utils\vmbuild.bat` runs in the VM (only for `--build`), and nobody builds in the IDE.
+- Terminals, `serlog.py`, `netboot.py` and OBS are closed: they hold the serial port, the network
+  boot ports or the capture card.
+
+After a run, look in its folder in `temp/runs` (not in git):
+
+| File | Content |
+|---|---|
+| `result.json` | verdict, boot stages and every test |
+| `run.log` | what the bench did |
+| `uart.log` | UART output with the seconds since power on |
+| `tests.log` | output of the test programs |
+| `screenshot.png` | the desktop, from the test agent |
+| `overview.png`, `video.ts` | HDMI output from power on: a picture every 2 s, and the recording |
+
+Exit code: 0 passed, 1 the build, the boot or a test failed, 2 the bench itself did not work.
+
+## Setup
+
+### PC
+1. `pip install pyserial aioesphomeapi`. The capture card also needs Windows, its driver and ffmpeg
+   in the PATH.
+2. Copy `utils/bench.conf.example` to `utils/bench.conf` and fill it in: this PC's address, the Pis'
+   addresses, serial port, smart plug, agent key, capture card. **Never commit it**: it contains the
+   plug's API key.
+3. Open the firewall, in an administrator PowerShell:
+
+       New-NetFirewallRule -DisplayName "CEonPi netboot" -Direction Inbound -Protocol UDP -LocalPort 67,69 -RemoteAddress Any -Profile Private -Action Allow
+
+   `RemoteAddress` must allow any address: the Pi's DHCP request comes from `0.0.0.0`. A block rule
+   for `python.exe` (created by answering Cancel when Windows asked) wins over this one; delete it.
+
+The tools are written to run on Linux too, except for the capture card; this is untested. Network
+boot needs root there.
+
+### Network
+The Pi and the PC must be on the same network, both by cable or bridged. The router keeps giving the
+Pi its address. If the router announces a PXE server of its own, override that for the Pi. On
+OpenWrt: a static lease with a tag for each Pi's MAC address, and a PXE entry matching the tag with
+this PC as server address and `66,<PC address>` as DHCP option. **Do not add option 43
+(`Raspberry Pi Boot`) on the router**: the Pi then asks the router for the files.
+
+### Hardware
+- UART0 of the Pi to a serial adapter on the PC (115200 8N1; the image needs `BSP_UART_KITL`).
+- The Pi's power supply on a smart plug with ESPHome. The bench uses the plug's own API.
+- Optional: an HDMI capture card. Supported is the AVerMedia Live Gamer Portable Lite (GL310). Without
+  it the video tests are skipped.
+
+### SD card
 1. Format it as FAT32 (choose FAT32 explicitly; for a 2 GB card Windows suggests FAT).
 2. Run `utils\flash_sdcard.bat` (the card must be drive `D:`) and choose `Network` when it asks where
-   the Pi loads the kernel from. It copies the `sdcard` folder without the files that come over the
-   network, and deletes `start*.elf`, `fixup*.dat` and `kernel*.img` from a card that booted by itself.
+   the Pi loads the kernel from. The card then has `bootcode.bin` but no `start.elf`, which makes the
+   Pi 1 B and Pi 3 B boot from the network.
 
-3. Check that the card root has `bootcode.bin` and a `Windows` folder, and no `start.elf`.
+To boot from the card again, run the script with `SD card`.
 
-To boot from this card without the network, copy the whole `sdcard` folder to it as usual.
+### Test agent
+1. Select the catalog item "Test agent (testagent.exe)" (`BSP_TESTAGENT`, Applications\Testing).
+2. If the card already holds a registry from an image without the agent, boot once with
+   `--reset-registry`.
+3. `python utils\bench.py pair`, with CE running, gives the agent the key from `bench.conf`. `test`
+   does this by itself when the agent has no key.
 
-### Open the firewall (once, Windows)
-In an administrator PowerShell:
+**The connection is not encrypted, and whoever pairs first owns the agent**: use it only on trusted
+networks and in test images.
 
-    New-NetFirewallRule -DisplayName "CEonPi netboot" -Direction Inbound -Protocol UDP -LocalPort 67,69 -RemoteAddress Any -Profile Private -Action Allow
-
-`RemoteAddress` must allow any address: the Pi's DHCP request comes from `0.0.0.0`. If Windows
-asked about Python earlier and the answer was Cancel, it created a block rule for `python.exe`;
-a block rule wins, so delete it. To undo: `Remove-NetFirewallRule -DisplayName "CEonPi netboot"`.
-
-### Router with another PXE server
-If the router announces a PXE server for the whole network, override that for the Pi. On OpenWrt:
-a static lease for each Pi's MAC address with a tag (without it a Pi 1 asked nine times, 43 s,
-before it took this PC's answer), and a PXE entry matching the tag with this PC as server address and
-`66,<PC address>` as DHCP option. **Do not add option 43 (`Raspberry Pi Boot`) on the router**:
-the boot code then loads from the machine that sent the offer (the router) and ignores option 66.
-
-### Use
-    python utils\netboot.py raspi2 Release --window 16
-
-Leave it running and power cycle the Pi. It serves the `sdcard` folder of that build and picks up
-a new image by itself. `--ip` selects the network interface, `--root` serves another folder. On
-Linux run it as root. The Pi and the PC must be on the same network, both by cable or bridged.
-
-### How it works
-- The router still gives the Pi its address. `netboot.py` is a proxy DHCP server: it answers only
-  requests with a Raspberry Pi MAC address and the vendor class `PXEClient`, and offers no address.
-  DHCP requests from CE itself are logged and ignored.
-- The boot code asks for `<serial number>/start.elf` first; the prefix is dropped, so every board
-  gets the same files. `not found` lines are normal for optional files.
-- It often asks for a file, stops after learning its size, and asks again (`size query`).
-- The boot code only takes 512-byte blocks and needs about 1.9 ms for each (measured on a Pi 3 B):
-  0.22 MB/s, 186 s for the 41 MB Release kernel. `--window N` sends N blocks ahead, so the next one
-  is already waiting at the Pi: with 16, 20 s (2 MB/s). The default is 1, standard TFTP.
-- The firmware leaves the USB root port enabled and the on-board hub (LAN9514) in use. After the
-  driver's core reset D- stays high, so the hub is taken for a low speed device
-  (`HPRT0=0x00041405`) and no USB device works. The OAL (`ResetUsedUsbHub` in `init.c`) resets the
-  chip through its `LAN_RUN` line, on the Pi 3 B only; the Pi 1 B works without it (verified; log line `[OAL] USB hub reset
-  (LAN_RUN) ok`). A boot from the card skips this. What did not help: switching USB
-  off and on through the firmware (the controller's registers keep their values), and waiting up
-  to 200 ms for the lines to go idle.
-- Files are served from memory, so a running build can replace them.
-
-### If it does not boot
-- **No `DHCP:` line:** firewall, or the Pi does not reach Ethernet boot (is there a `start.elf` on
-  the card?). When CE is running, its own DHCP request must show up as `not a network boot`; if it
-  does not, the problem is on the PC or network side.
-- **`DHCP:` without `TFTP:`:** the reply does not arrive, or the Pi chose another server's offer.
-  Capture with Wireshark (`ether host <Pi MAC>`): the Pi's ARP request names the server it chose.
-- **`TFTP: ... timeout`:** note the file and block. The Pi's boot ROM is documented not to answer
-  ARP during a transfer; if `bootcode.bin` does the same, a static ARP entry on the PC helps.
-
-### Not known yet
-- The `vmbuild.py` job `makeimg` in the real VM (the others have run there), and `ce.resetreg=all`.
-- Pi 1 Model B: after a registry reset the agent did not answer within 2 minutes; the desktop is
-  also slow to appear there. Not investigated.
-
-## Power cycle, UART log and verdict
+## Boot and power
 
     python utils\bench.py boot raspi2 Release
     python utils\bench.py on | off | cycle | status
 
-`boot` switches the smart plug off, waits 6 s (the power supply's capacitors), switches it on,
-serves the image itself (no separate `netboot.py`) and records the UART. `--sd` boots from the card
-instead. It passes when the kernel starts, the display driver loads, the USB hub comes up at high
-speed and (network boot only) CE answers ping, and then watches 10 s more for a crash. Exit code: 0
-passed, 1 failed, 2 the bench itself did not work. Every run gets a folder in `temp/runs` (not in
-git): `uart.log` with the seconds since power on, `run.log` and `result.json`.
+- `boot` does steps 2 to 5 of the flow and then watches 10 s more for a crash (`--settle`). CE must be
+  up 180 s after power on (`--timeout`).
+- `--sd` boots from the SD card instead of the network; ping is then not checked.
+- **The card is CE's root file system, so the power is not cut while CE runs.** When an address in
+  `pi_addresses` answers ping, `boot`, `test`, `off` and `cycle` shut CE down first and wait for
+  `OEMPowerOff: halt` on the UART. If that fails they stop with exit code 2 and leave the power on.
+  `--force` cuts it anyway, for a hung system. A CE without network is not noticed.
 
-- `serlog.py`, `netboot.py` and terminals must be closed: they hold the serial port and UDP 67/69.
-  This is checked before the power is touched.
-- **Switching off is a plain power cut**, and the card is CE's root file system. When an address in
-  `pi_addresses` answers ping, `boot`, `off` and `cycle` first shut CE down through the test agent
-  and wait for `OEMPowerOff: halt` on the UART. Without an agent or without that line they refuse
-  (exit code 2) and the power stays on; `--force` cuts it anyway, for a hung system. A CE without
-  network is not noticed.
-- The Pi stays on after a run.
-- The plug runs ESPHome and is controlled through its own API, not Home Assistant: a Home Assistant
-  token gives access to the whole home, the plug's key only to the plug.
-
-Setup: `pip install pyserial aioesphomeapi`, then copy `utils/bench.conf.example` to
-`utils/bench.conf` and fill it in. It holds every setting that depends on the bench: this PC's
-address, the Pis' addresses and the TFTP window (also the defaults of `netboot.py`), serial port, smart plug, and for
-later steps the build VM and the capture card. It is not in git, because it contains the plug's API
-key; never commit it.
-
-## Build, boot and test in one command
-
-    python utils\bench.py test raspi2 Release --build bsp
-    python utils\bench.py test raspi2 Release --run "memtest 200 -p 3" --test-timeout 300
-
-`test` takes the options of `boot`. `--build bsp`, `full` or `makeimg` builds in the VM first and
-stops there if that fails; without it the last image is used. Once CE is up it waits for the test
-agent (pairing with it if it has no key, as after `--reset-registry`) and for the desktop, runs
-`cputest -s 1` and `memtest 64 -p 1`, then the `--run` commands, takes a screenshot and checks the
-HDMI output with the capture card.
-
-- A program passes with exit code 0 within `--test-timeout` (default 120 s). The two standard ones
-  are skipped if the image does not have them; a missing `--run` program fails.
-- The UART is watched all the time: a crash or a restart of the kernel during a test ends the run.
-- The screenshot only fails if it has a single colour. Look at it to judge the desktop.
-- The run's folder also gets `tests.log` (output of the programs) and `screenshot.png`, and
-  `result.json` lists every test. Exit code: 0 passed, 1 build, boot or a test failed, 2 the bench
-  itself did not work.
-- About 2 minutes with a BSP build on a Pi 3 B.
-
-## Options for one boot (`cmdline.txt`)
+### Options for one boot
 
     python utils\bench.py boot raspi1 Release --reset-registry [system|all]
     python utils\bench.py boot raspi1 Release --cmdline "ce.xyz=1"
 
-The bench serves a `cmdline.txt` for this boot only; `netboot.py` has `--cmdline` too. The firmware
-hands it to the OAL (`cmdline.c`, property tag `0x00050001`), which logs its length and every option
-that starts with `ce.`. On an SD card the file works the same, but at every boot until it is removed.
+The bench serves a `cmdline.txt` for this boot only (network boot, not with `--sd`). The OAL (`cmdline.c`) reads it and logs every
+option that starts with `ce.`. On an SD card the file works too, but at every boot until it is removed.
 
-- `ce.resetreg=system` (the default of `--reset-registry`): CE deletes the system hive and starts
-  from the image's registry, so `platform.reg` changes apply. All settings under HKLM are lost, also
-  the test agent's key: `bench.py pair` again.
-- `ce.resetreg=all`: the user hives too. **CE then also deletes the user profile folders with all
-  their files** (Microsoft's documentation of `IOCTL_HAL_GET_HIVE_CLEAN_FLAG`).
+- `--reset-registry` (`ce.resetreg=system`): CE starts from the image's registry, so `platform.reg`
+  changes apply. All settings under HKLM are lost, also the test agent's key.
+- `--reset-registry all` (`ce.resetreg=all`, untested): the user hives too. **CE then also deletes the
+  user profile folders with all their files** (Microsoft's documentation of
+  `IOCTL_HAL_GET_HIVE_CLEAN_FLAG`).
 
-## Test agent on the Pi
+## Tests
 
-Catalog item "Test agent (testagent.exe)" (`BSP_TESTAGENT`, Applications\Testing, off by default),
-source `src\apps\testagent`. Once per SD card, with CE running:
+    python utils\bench.py test raspi2 Release --run "memtest 200 -p 3" --test-timeout 300
 
-1. Only if the card already holds a registry, which does not take new entries from `platform.reg`:
-   boot once with `--reset-registry`, or run `testagent` (Start > Run), which adds itself to
-   `HKLM\init`.
-2. `python utils\bench.py pair` gives it the key from `bench.conf`.
+`test` takes the options of `boot`. Without `--build` it uses the last image. The tests, in order:
 
-Then `bench.py info` (uptime, `desktop=1` once the taskbar exists), `restart`, and the clean
-shutdown in `boot`, `off` and `cycle` work.
+| Test | Passes when |
+|---|---|
+| agent, desktop | the agent answers and the taskbar exists |
+| `cputest -s 1`, `memtest 64 -p 1` | exit code 0; skipped if not in the image |
+| `--run "program args"` (repeatable) | exit code 0 within `--test-timeout` (default 120 s) |
+| screenshot | it has more than one colour; look at it to judge the desktop |
+| video | the Start menu, opened by the test, appears in the HDMI picture |
+| `--play FILE` | see below |
 
+A crash or a restart of the kernel, seen on the UART, ends the run.
+
+### Playback test
+
+    python utils\bench.py test raspi2 Release --play FILE
+    python utils\bench.py play FILE [--start S]
+
+Plays 20 s of a video (H.264 and AAC in MP4) with `ceplayer` on the Pi and compares picture and sound
+of the HDMI output with the file. `play` uses the running system. It fails when the picture is not
+the clip's or stands still, when the sound is missing or different, or when the two are more than
+150 ms apart. Use a clip with movement and changes in loudness.
+
+The folder in `temp/runs` gets `clip.mp4` (the part that was played), `player.png` (agent screenshot),
+`play.png` (HDMI) and `video.ts`. Do not judge the sync from `video.ts`: the capture setup records the
+sound about 260 ms late, which the test subtracts.
+
+Open problem: on the Pi 1 B this test fails with a 640x480 clip. The picture stalls for 1.6 s in the
+first 5 s and then runs behind; the cause is not known.
+
+## Remote control
+
+    python utils\bench.py info
+    python utils\bench.py restart
     python utils\bench.py run --timeout 120 memtest 100 -p 2
     python utils\bench.py start idlemon
     python utils\bench.py put build\my.exe \Temp\my.exe
@@ -182,24 +182,19 @@ shutdown in `boot`, `off` and `cycle` work.
     python utils\bench.py keys ctrl+esc r enter
     python utils\bench.py type "some text"
     python utils\bench.py mouse click 40 1010
+    python utils\bench.py capture [file.png]
+    python utils\bench.py capture --seconds 10 [file.ts]
 
-- `run` waits, shows stdout and stderr (sent when the program ends), and returns 0 only for exit
-  code 0 without a timeout (default 60 s). The program is ended at the timeout or on Ctrl+C. **What
-  the program has not flushed by then is lost** (CE's C library buffers output to a file); the UART
-  log has what it wrote with `RETAILMSG`. `cmd /c dir \Temp` works too.
-- `put` and `run` test a newly built program without a new image. A program that is running cannot
-  be replaced (error 32), and programs inside the image cannot be read with `get` or `copy`.
-- `screenshot` shows what GDI sees: no video overlay planes and no hardware cursor. Default folder
-  `temp/screenshots`; about 1.5 s at 1920x1080.
-- `keys` presses combinations one after the other (names in `utils/agent.py`), `type` uses the US
-  layout. Both go to the window that has the focus. `mouse` takes `move`, `click`, `double`,
-  `right`, `down` or `up`, and pixels.
-- Commands work side by side, so `restart` gets through while a program hangs in `run`; `run`
-  notices the lost connection within about 30 s.
-- From Git Bash set `MSYS_NO_PATHCONV=1`, or it rewrites arguments such as `/c`.
-- TCP port 5710, one command per connection (`utils/agent.py`). The key is in
-  `HKLM\Software\CEonPi\TestAgent`; deleting `\Windows\Registry` on the card removes it: pair again.
-- **Not encrypted, and whoever pairs first owns the agent:** trusted networks and test images only.
+- `run` waits for the program, shows its output when it ends, and returns 0 only for exit code 0. At
+  the timeout (default 60 s) or on Ctrl+C the program is ended, and **output it has not flushed is
+  lost**. `start` does not wait.
+- `put` cannot replace a running program (error 32), and `get` cannot read programs inside the image.
+- `screenshot` shows what GDI sees: no video overlay and no hardware cursor. `capture` takes the HDMI
+  output, which also shows firmware screens, the boot splash, video and a hung system. Both save to
+  `temp/screenshots` by default.
+- `keys` and `type` (US layout) go to the window that has the focus; key names are in `utils/agent.py`.
+  `mouse` takes `move`, `click`, `double`, `right`, `down` or `up`, and pixels.
+- From Git Bash set `MSYS_NO_PATHCONV=1`, or it rewrites arguments such as `/c` and `\Temp`.
 
 ## Build in the VM
 
@@ -212,75 +207,68 @@ In the VM, start `utils\vmbuild.bat` and leave its window open. Then, on the PC:
     python utils\vmbuild.py env raspi1 Release          only sets up the environment
     python utils\vmbuild.py status
 
-`--clean` rebuilds everything (`full`, `dir`); `--image` runs makeimg after `dir`. Exit code: 0
-built, 1 failed (the error lines are printed), 2 no answer from the VM. `full`, `bsp` and `makeimg`
-only pass if the kernel image in `sdcard` is new.
+- `bsp` takes about 40 s, `full` about 5 minutes. After a catalog or SYSGEN change `bsp` stops with an
+  error; run `full`.
+- `--clean` rebuilds everything (`full`, `dir`); `--image` runs makeimg after `dir`.
+- **Save the OS design in the IDE first**: catalog items and build options come from the saved
+  `RaspiCE.pbxml`.
+- **Do not build in the IDE at the same time**: both use the same output folders. The worker refuses a
+  job while it sees another build.
+- Exit code: 0 built, 1 failed (the error lines are printed), 2 no answer from the VM. The logs are in
+  `temp/build`, one folder per job.
 
-- The worker (`vmbuild.ps1`, PowerShell 2.0) takes jobs from `temp/build` of the shared working tree
-  and answers there, one folder per job: `build.log`, `result.txt`, `job.bat`, `env.txt`. No login
-  into the VM and no open port is needed. It runs a fixed list of jobs and checks every value;
-  still, whoever can write to the share can change what gets built.
-- The environment comes from Platform Builder's `pbxmlutils /getbuildenv`, so catalog items and build
-  options are those of the saved `RaspiCE.pbxml`. Save the OS design in the IDE first.
-- Do not build in the IDE at the same time: both use `C:\WINCE700\build.log` and the same output
-  folders. The worker refuses a job while it sees another build.
-- `bsp` stops after a SYSGEN or catalog change (`BLDDEMO_NO_AUTOCLEAN`), because it would leave the
-  public part of `cesysgen` missing; run `full`.
+## Network boot without the bench
 
-## HDMI capture card
+    python utils\netboot.py raspi2 Release --window 16
 
-    python utils\bench.py capture [file.png]
-    python utils\bench.py capture --seconds 10 [file.ts]
+Serves the image and records nothing. Leave it running and power cycle the Pi by hand; it picks up a new
+image by itself. `--ip` selects the network interface, `--root` serves another folder, `--cmdline`
+sets the options for `cmdline.txt`.
 
-With `[capture] device` set in `bench.conf`, `boot` and `test` record the HDMI output from power on.
-The run's folder gets `video.ts` and `overview.png`, a picture every 2 s labelled with the seconds
-since power on. `test` also opens the Start menu and looks for it in the video (test "video"), so a
-frozen picture is not taken for a good one. Without the card, or with `--no-video`, the run goes on
-and that test is skipped.
+## If it does not boot
 
-- It shows what the agent's screenshots cannot: firmware screens, boot splash, video overlay planes,
-  the picture of a hung system.
-- Needs Windows, ffmpeg in the PATH and the card's driver. `hdmicap.cs` (recorder) is compiled at the
-  first use with the .NET Framework's C# compiler into `temp/capture`; `capture.py` does the rest.
-- Only one program can use the card: close OBS.
-- The card is an AVerMedia Live Gamer Portable Lite (GL310, USB 07ca:c835): 1920x1080 at 30 fps,
-  1280x720 and 1024x768 at 60 fps, H.264 and AAC.
-  ffmpeg cannot open its video: the DirectShow graph must be built by hand from the card's crossbar,
-  capture and encoder filters. The encoder gives an MPEG transport stream.
-- Trap: without the crossbar's audio output connected too, the capture filter does not start
-  (`0x8007048F`, every time).
-- Trap: the stream stops when the signal goes away and may stay stopped, or freeze, after it is back.
-  The recorder therefore restarts the capture (0.8 s without video) when the signal returns, when no
-  data came for 2 s, and when the UART log shows the kernel and the display driver starting.
-- Trap: a restart must build the graph again. After only Stop and Run the card keeps the resolution
-  it had before, or gives no data (seen after a change from 1920x1080 to 1280x720).
-- After a resolution change the first second or two after the signal comes can still have the old size
-  and decoding errors.
-- The signal comes about 9 s after power on, goes and returns for good after about 17 s; between
-  these the recording has gaps.
+- **No `DHCP:` line:** the firewall, or a `start.elf` on the card. The DHCP request of a running CE must
+  show up as `not a network boot`; if it does not, the problem is on the PC or network side.
+- **`DHCP:` without `TFTP:`:** the reply does not arrive, or the Pi chose another server's offer. In
+  Wireshark (`ether host <Pi MAC>`) the Pi's ARP request names the server it chose.
+- **`TFTP: ... not found` and `size query`:** normal, the firmware looks for optional files and asks for
+  sizes first.
 
-## Playback test
+## How it works
 
-    python utils\bench.py play FILE [--start S]
-    python utils\bench.py test raspi2 Release --play FILE
+### Network boot
+- `netboot.py` is a proxy DHCP server: it answers only requests with a Raspberry Pi MAC address and the
+  vendor class `PXEClient`, and offers no address. The files then go over TFTP. The Pi puts its serial
+  number in front of the file names; it is dropped, so every board gets the same files.
+- The Pi's boot code takes only 512-byte blocks, about 1.9 ms each. `--window N` sends N blocks ahead:
+  the 41 MB kernel takes 20 s with 16 instead of 186 s with 1 (standard TFTP).
+- After a network boot the Pi 3 B's USB hub (LAN9514) is still in use from the firmware and no USB
+  device works. The OAL therefore resets it (`ResetUsedUsbHub` in `init.c`, log line
+  `[OAL] USB hub reset (LAN_RUN) ok`). The Pi 1 B does not need this.
 
-Plays 20 s of a video (H.264 and AAC in MP4) with `ceplayer` on the Pi and compares the HDMI output
-with the file: 15 s of pictures (5 per second) and the loudness of the sound. `play` uses the running
-system and takes 40 s. It fails when the picture is not the clip's or stands still, without sound,
-with other sound, or when the two are more than 150 ms apart (after the correction below). The folder in `temp/runs` gets
-`clip.mp4` (the excerpt, cut without encoding again), `player.png` (agent screenshot), `play.png`
-(HDMI) and `video.ts`.
+### Test agent
+Source `src\apps\testagent`. TCP port 5710, one command per connection, so `restart` gets through while
+a program hangs in `run`. The key is in `HKLM\Software\CEonPi\TestAgent`.
 
-- `playback.py` finds the player's picture by vcvrend's colour key in the agent's screenshot: the
-  video itself is on an overlay plane, which only the capture card sees.
-- Trap: recordings have the sound 220 to 270 ms behind the picture (640x480 and 1080p clips). It
-  comes from the capture setup, not from the Pi: a sync test clip played in sync on an HDMI monitor
-  with speakers. `playback.py` subtracts it (`CARD_DELAY_MS`); do not judge sync from `video.ts`.
-- Use a clip with movement and changes in loudness, or there is nothing to compare.
-- Trap: ffmpeg cuts at the key frame before the start and hides the rest with an edit list. Picture
-  and sound start about equally early, so this does not shift them.
+### Build worker
+`vmbuild.ps1` (PowerShell 2.0) takes jobs from `temp/build` of the shared working tree and answers there,
+so it needs no login and no open port. It runs only the fixed list of jobs, in the environment that
+Platform Builder's `pbxmlutils /getbuildenv` gives. Whoever can write to the share can change what gets
+built.
 
-## Planned parts
+### HDMI capture
+`hdmicap.cs` records the card's MPEG transport stream (H.264 and AAC); it is compiled at the first use
+into `temp/capture`. Traps for changes to it:
 
-### Remote control and per-boot options
-- A `ce.` option that names a startup test, which works without Ethernet in CE.
+- ffmpeg cannot open the card's video. The DirectShow graph is built by hand from the crossbar, capture
+  and encoder filters, and does not start unless the crossbar's audio output is connected too
+  (`0x8007048F`).
+- The stream can stop or freeze when the signal goes away or changes, which happens at every boot. The
+  recorder restarts the capture when the signal returns, after 2 s without data, and when the kernel or
+  the display driver starts. Each restart must build a new graph: Stop and Run keeps the old resolution.
+  The recording has gaps there, and the first seconds after them can have decoding errors.
+
+### Playback test
+The video is on an overlay plane, which the agent's screenshot does not show: `playback.py` finds the
+player there by vcvrend's colour key and takes the picture itself from the capture card. The sound delay
+of the capture setup is `CARD_DELAY_MS`.

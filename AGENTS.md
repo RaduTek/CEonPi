@@ -251,8 +251,8 @@ controller so keyboards, mice and USB Ethernet work.
   interrupt-IN channels must be halted turned to OUT; KITL costs ~30 ms per line, never log per
   transfer.
 
-## Network boot and test automation - in progress (network boot and `bench.py` work on a Pi 3 B and a Pi 1 B)
-- **Read `docs/automation.md`** (setup, and the plan for power, UART, VM build, remote control).
+## Network boot and test automation - working on a Pi 3 B and a Pi 1 B
+- **Read `docs/automation.md`** (the flow, everyday commands, setup, reference).
   `python utils\netboot.py raspi2 Checked --window 16` serves the build's `sdcard` folder; the Pi's
   card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
 - **`python utils\bench.py test raspi2 Release --build bsp`** builds, boots and runs `cputest`,
