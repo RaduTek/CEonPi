@@ -10,6 +10,7 @@ Usage: python bench.py boot raspi2 Release      network boot, log and verdict
        python bench.py start PROGRAM [ARGUMENTS]
        python bench.py get REMOTE [LOCAL] | put LOCAL REMOTE | screenshot [FILE]
        python bench.py keys ctrl+esc ... | type TEXT | mouse click X Y
+       python bench.py capture [FILE] [--seconds N]    HDMI capture card
 
 "boot" serves the image (netboot.py), captures the UART and writes everything
 to temp/runs/<time>-<bsp>-<config>/: uart.log (seconds since power on in front
@@ -19,6 +20,9 @@ bench itself did not work. The Pi stays on afterwards.
 "test" does the same and then, still watching the UART, checks the desktop, runs
 test programs through the test agent and takes a screenshot (tests.log and
 screenshot.png in the same folder).
+
+With a capture card both also record the HDMI output from power on: video.ts, and
+overview.png with a picture every 2 seconds.
 
 Switching off is a plain power cut. When a Pi answers ping, boot, off and cycle
 first shut CE down through the test agent and wait for the halt in the UART
@@ -35,6 +39,7 @@ import configparser
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -42,6 +47,7 @@ import time
 
 sys.dont_write_bytecode = True      # no __pycache__ in the repo
 import agent
+import capture
 import netboot
 import vmbuild
 
@@ -54,6 +60,8 @@ AGENT_TIMEOUT_S = 60
 DESKTOP_TIMEOUT_S = 90
 # Programs of "test": they return 0 only if they found no error
 TEST_PROGRAMS = ("cputest -s 1", "memtest 64 -p 1")
+LIVE_TIMEOUT_S = 5
+LIVE_CHANGE = 0.003         # the Start menu is 0.8 % of a 1920x1080 screen
 FORCE_HELP = "cut the power even if a Pi still answers ping"
 
 
@@ -229,6 +237,10 @@ class TestFailed(Exception):
     pass
 
 
+class TestSkipped(Exception):
+    pass
+
+
 class Tests(threading.Thread):
     """Tests on the running system, through the test agent. A thread: the main
     thread keeps following the UART. results: (name, passed/failed/skipped,
@@ -237,6 +249,7 @@ class Tests(threading.Thread):
     def __init__(self, run, config, args):
         super().__init__(daemon=True)
         self.run_log, self.config, self.args = run, config, args
+        self.recorder = None        # set by boot()
         self.key = setting(config, "agent", "key")
         self.results = []
         self.finished = False
@@ -252,6 +265,7 @@ class Tests(threading.Thread):
             for line in self.args.run or ():
                 self.step(line, lambda: self.program(line, False))
             self.step("screenshot", self.screenshot)
+            self.step("video", self.video)
         finally:
             self.finished = True
 
@@ -259,9 +273,9 @@ class Tests(threading.Thread):
         start = time.monotonic()
         try:
             state, text = "passed", function()
-            if text is None:
-                state, text = "skipped", "not in this image"
-        except (TestFailed, agent.AgentError, BenchError, OSError) as e:
+        except TestSkipped as e:
+            state, text = "skipped", str(e)
+        except (TestFailed, agent.AgentError, capture.CaptureError, BenchError, OSError) as e:
             state, text = "failed", str(e)
         except Exception as e:      # a bug here must not look like a pass
             state, text = "failed", "bench.py: %r" % e
@@ -301,7 +315,7 @@ class Tests(threading.Thread):
             r = agent.run(self.address, self.key, line, self.args.test_timeout)
         except agent.NoSuchProgram:
             if may_be_missing:
-                return None
+                raise TestSkipped("not in this image")
             raise TestFailed("there is no such program on the Pi")
         with open(os.path.join(self.run_log.folder, "tests.log"), "a", encoding="utf-8") as f:
             f.write("=== %s: exit code %d%s, %.1f s\n%s%s\n" % (
@@ -321,6 +335,31 @@ class Tests(threading.Thread):
         if agent.is_blank(*picture):
             raise TestFailed("the screen has only one colour")
         return "%dx%d" % picture[:2]
+
+    def video(self):
+        """The HDMI output follows the desktop: opens the Start menu and looks
+        for it in the video. A frozen capture gets one restart."""
+        recorder = self.recorder
+        if not recorder:
+            raise TestSkipped("no video capture")
+        esc = [agent.parse_chord("esc")]
+        for attempt in range(2):
+            before = recorder.wait_picture()
+            agent.keys(self.address, self.key, [agent.parse_chord("ctrl+esc")])
+            end = time.monotonic() + LIVE_TIMEOUT_S
+            part = 0
+            while part < LIVE_CHANGE and time.monotonic() < end:
+                time.sleep(0.3)
+                part = capture.changed(before, recorder.small())
+            agent.keys(self.address, self.key, esc)
+            if part >= LIVE_CHANGE:
+                return "live" + (", was frozen until a restart of the capture" if attempt else "")
+            if not attempt:
+                self.run_log.log("video: frozen, restarting the capture")
+                now = time.monotonic()
+                recorder.restart()
+                recorder.wait_picture(newer_than=now)
+        raise TestFailed("the HDMI picture does not change when the Start menu opens")
 
 
 # --------------------------------------------------------------------- boot
@@ -373,6 +412,57 @@ def build(args):
     return passed
 
 
+def start_recorder(run, config, args):
+    """The running Recorder, or None: the bench works without video too."""
+    device = config.get("capture", "device", fallback="").strip()
+    if args.no_video or not device:
+        return None
+    try:
+        recorder = capture.Recorder(device, os.path.join(run.folder, "video-parts"), run.log)
+        recorder.start()
+        return recorder
+    except (capture.CaptureError, OSError) as e:
+        run.log("no video: %s" % e)
+        return None
+
+
+def finish_recorder(run, recorder, zero):
+    recorder.stop()
+    for name, make in (("overview.png", lambda path: recorder.overview(path, zero)),
+                       ("video.ts", recorder.finish)):
+        try:
+            make(os.path.join(run.folder, name))
+        except (capture.CaptureError, OSError) as e:
+            run.log("no %s: %s" % (name, e))
+
+
+def capture_command(args, config):
+    """A still or a clip from the capture card, without touching the Pi."""
+    if args.seconds and args.file and not args.file.lower().endswith(".ts"):
+        raise BenchError("a clip is saved as .ts")
+    folder = os.path.join(REPO, "temp", "screenshots")
+    os.makedirs(folder, exist_ok=True)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    path = args.file or os.path.join(folder, stamp + (".ts" if args.seconds else "-hdmi.png"))
+    recorder = capture.Recorder(setting(config, "capture", "device"),
+                                os.path.join(folder, stamp + "-parts"), lambda text: None)
+    recorder.start()
+    try:
+        recorder.wait_picture()
+        if args.seconds:
+            time.sleep(args.seconds)
+        else:
+            recorder.still(path)
+    finally:
+        recorder.stop()
+        if not args.seconds:
+            shutil.rmtree(recorder.folder, ignore_errors=True)
+    if args.seconds:
+        recorder.finish(path)
+    print(path)
+    return 0
+
+
 def boot(args, config, with_tests=False):
     root = os.path.join(netboot.RELDIR, "%s_%s_%s" % (
         args.bsp, netboot.CPU[args.bsp], args.config), "sdcard")
@@ -413,14 +503,22 @@ def boot(args, config, with_tests=False):
             run.log("power off")
             plug.set(False)
         run.log("waiting %d s" % off_seconds)
-        time.sleep(off_seconds)
-        port.reset_input_buffer()
-        run.zero = time.monotonic()
-        plug.set(True)
-        run.log("power on")
+        off_until = time.monotonic() + off_seconds
+        recorder = start_recorder(run, config, args)
+        try:
+            time.sleep(max(0, off_until - time.monotonic()))
+            port.reset_input_buffer()
+            run.zero = time.monotonic()
+            plug.set(True)
+            run.log("power on")
 
-        check = BootCheck(want_ping=not args.sd)
-        follow(run, port, check, args, tests)
+            check = BootCheck(want_ping=not args.sd)
+            if tests:
+                tests.recorder = recorder
+            follow(run, port, check, args, tests, recorder)
+        finally:
+            if recorder:
+                finish_recorder(run, recorder, run.zero)
 
     problems = check.problems()
     results = list(tests.results) if tests else []
@@ -457,7 +555,7 @@ def boot(args, config, with_tests=False):
     return 1 if problems else 0
 
 
-def follow(run, port, check, args, tests=None):
+def follow(run, port, check, args, tests=None, recorder=None):
     """Reads the UART until all stages are there and the tests are done (plus
     --settle), a crash, a restart during the tests, or the timeout."""
     restarts = 0                # before the tests
@@ -488,6 +586,9 @@ def follow(run, port, check, args, tests=None):
         check.feed(t, line)
         for stage in sorted(set(check.times) - before - {"ping"}):
             run.log("stage: " + stage)
+            # The card can freeze when the picture changes (docs/automation.md)
+            if recorder and stage in ("kernel", "display"):
+                recorder.restart()
 
     while True:
         data = port.read(4096)
@@ -639,6 +740,8 @@ def add_boot_arguments(b):
                    help="start with the image's registry: the system part, or all, which also "
                         "deletes the user profile folders")
     b.add_argument("--cmdline", help="options for cmdline.txt at this boot")
+    b.add_argument("--no-video", action="store_true",
+                   help="do not record with the capture card")
     b.add_argument("--window", type=int, choices=range(1, 17), metavar="N",
                    help="TFTP blocks sent ahead (default: bench.conf)")
     b.add_argument("--timeout", type=int, default=180,
@@ -652,6 +755,9 @@ def main():
     sub = ap.add_subparsers(dest="command", required=True)
     add_agent_parsers(sub)
     agent_commands = set(sub.choices)
+    p = sub.add_parser("capture", help="a still or a clip from the HDMI capture card")
+    p.add_argument("file", nargs="?", help="default: a new file in temp/screenshots")
+    p.add_argument("--seconds", type=int, help="record a clip (.ts) instead of a still")
     for name in ("on", "off", "cycle", "status"):
         p = sub.add_parser(name)
         if name in ("off", "cycle"):
@@ -675,6 +781,8 @@ def main():
             if args.build and not build(args):
                 return 1
             return boot(args, config, with_tests=True)
+        if args.command == "capture":
+            return capture_command(args, config)
         if args.command in agent_commands:
             return agent_command(args, config)
         plug = Plug(config)
@@ -691,7 +799,8 @@ def main():
         else:
             plug.set(True)
         return 0
-    except (BenchError, agent.AgentError, vmbuild.VmError, OSError) as e:
+    except (BenchError, agent.AgentError, vmbuild.VmError, capture.CaptureError,
+            OSError) as e:
         print("bench: %s" % e, file=sys.stderr)
         return 2
 

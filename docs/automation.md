@@ -10,7 +10,7 @@ UART log is enough.
 | 2 | Power cycling and UART log capture (`utils/bench.py`) | working on a Pi 3 B and a Pi 1 B (Release, network boot) |
 | 3 | Command-line build in the VM (`utils/vmbuild.py`) | working (full build of raspi1 Release, then booted) |
 | 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | agent, registry reset and `bench.py test` working on a Pi 3 B; startup test option planned |
-| 5 | HDMI capture card | planned |
+| 5 | HDMI capture card | working on a Pi 3 B |
 
 The planned loop, as one script on the PC:
 
@@ -135,7 +135,8 @@ key; never commit it.
 `test` takes the options of `boot`. `--build bsp`, `full` or `makeimg` builds in the VM first and
 stops there if that fails; without it the last image is used. Once CE is up it waits for the test
 agent (pairing with it if it has no key, as after `--reset-registry`) and for the desktop, runs
-`cputest -s 1` and `memtest 64 -p 1`, then the `--run` commands, and takes a screenshot.
+`cputest -s 1` and `memtest 64 -p 1`, then the `--run` commands, takes a screenshot and checks the
+HDMI output with the capture card.
 
 - A program passes with exit code 0 within `--test-timeout` (default 120 s). The two standard ones
   are skipped if the image does not have them; a missing `--run` program fails.
@@ -227,13 +228,39 @@ only pass if the kernel image in `sdcard` is new.
 - `bsp` stops after a SYSGEN or catalog change (`BLDDEMO_NO_AUTOCLEAN`), because it would leave the
   public part of `cesysgen` missing; run `full`.
 
+## HDMI capture card
+
+    python utils\bench.py capture [file.png]
+    python utils\bench.py capture --seconds 10 [file.ts]
+
+With `[capture] device` set in `bench.conf`, `boot` and `test` record the HDMI output from power on.
+The run's folder gets `video.ts` and `overview.png`, a picture every 2 s labelled with the seconds
+since power on. `test` also opens the Start menu and looks for it in the video (test "video"), so a
+frozen picture is not taken for a good one. Without the card, or with `--no-video`, the run goes on
+and that test is skipped.
+
+- It shows what the agent's screenshots cannot: firmware screens, boot splash, video overlay planes,
+  the picture of a hung system.
+- Needs Windows, ffmpeg in the PATH and the card's driver. `hdmicap.cs` (recorder) is compiled at the
+  first use with the .NET Framework's C# compiler into `temp/capture`; `capture.py` does the rest.
+- Only one program can use the card: close OBS.
+- The card is an AVerMedia Live Gamer Portable Lite (GL310, USB 07ca:c835): 1920x1080 at 30 fps,
+  1280x720 and 1024x768 at 60 fps, H.264 and AAC.
+  ffmpeg cannot open its video: the DirectShow graph must be built by hand from the card's crossbar,
+  capture and encoder filters. The encoder gives an MPEG transport stream.
+- Trap: without the crossbar's audio output connected too, the capture filter does not start
+  (`0x8007048F`, every time).
+- Trap: the stream stops when the signal goes away and may stay stopped, or freeze, after it is back.
+  The recorder therefore restarts the capture (0.8 s without video) when the signal returns, when no
+  data came for 2 s, and when the UART log shows the kernel and the display driver starting.
+- Trap: a restart must build the graph again. After only Stop and Run the card keeps the resolution
+  it had before, or gives no data (seen after a change from 1920x1080 to 1280x720).
+- After a resolution change the first second or two after the signal comes can still have the old size
+  and decoding errors.
+- The signal comes about 9 s after power on, goes and returns for good after about 17 s; between
+  these the recording has gaps.
+
 ## Planned parts
 
 ### Remote control and per-boot options
 - A `ce.` option that names a startup test, which works without Ethernet in CE.
-
-### Screen capture
-- Agent screenshots miss the video overlay planes, so those, the boot splash
-  and hangs need the AverMedia HDMI capture card. Its 1 s delay does not matter for stills.
-- The card is an AVerMedia GL310 (C835), Windows only. In a first test ffmpeg found only its audio
-  pin and got no picture.

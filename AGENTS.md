@@ -256,7 +256,8 @@ controller so keyboards, mice and USB Ethernet work.
   `python utils\netboot.py raspi2 Checked --window 16` serves the build's `sdcard` folder; the Pi's
   card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
 - **`python utils\bench.py test raspi2 Release --build bsp`** builds, boots and runs `cputest`,
-  `memtest`, `--run "program args"` and a screenshot (2 min, exit code 0 = passed).
+  `memtest`, `--run "program args"` and a screenshot (2 min, exit code 0 = passed). The run's folder
+  has `overview.png`: the HDMI output from power on, from the capture card (OBS must be closed).
 - `python utils\bench.py boot raspi2 Release` power cycles the Pi, serves the image, logs the UART to
   `temp/runs` and gives a verdict. It first shuts a running CE down through `testagent.exe`
   (`BSP_TESTAGENT`; `bench.py info|restart|pair|run|start|get|put|screenshot|keys|type|mouse`; from

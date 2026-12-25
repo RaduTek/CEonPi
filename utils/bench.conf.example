@@ -27,12 +27,13 @@ off_seconds = 6
 # "bench.py pair" gives it to a Pi once per SD card
 key =
 
+[capture]
+# Part of the DirectShow name of the HDMI capture card (AVerMedia Live Gamer
+# Portable Lite: AVerMedia C835); empty = no video
+device =
+
 # Not used yet:
 
 [vm]
 # Build VM, for RDP and the shared folder
 host =
-
-[capture]
-# DirectShow name of the HDMI capture card
-device =
