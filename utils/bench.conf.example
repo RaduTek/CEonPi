@@ -22,6 +22,11 @@ key =
 # How long the power stays off, so that the supply's capacitors run empty
 off_seconds = 6
 
+[agent]
+# Key of the test agent on the Pis, 16 to 64 letters and digits of your choice;
+# "bench.py pair" gives it to a Pi once per SD card
+key =
+
 # Not used yet:
 
 [vm]

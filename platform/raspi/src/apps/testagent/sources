@@ -1,0 +1,18 @@
+# Test agent (src\apps\testagent, testagent.exe).
+#
+# TCP server for the test bench on the PC (utils\bench.py): info, shutdown,
+# restart; see testagent.cpp and docs\automation.md. Included in the image
+# only when BSP_TESTAGENT=1 (catalog item "Test agent (testagent.exe)"),
+# which also adds Winsock (cebasecesysgen.bat).
+
+TARGETNAME=testagent
+TARGETTYPE=PROGRAM
+EXEENTRY=WinMainCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ws2.lib \
+
+SOURCES= \
+    testagent.cpp

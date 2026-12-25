@@ -44,6 +44,7 @@
     <BspItemId>Item:CEonPi:SerTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:MemTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:CpuTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:TestAgent:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:AudioTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UartCom1:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:Cir:raspi2</BspItemId>
@@ -293,6 +294,17 @@
     <SourceCode>
       <Title>MEMORY TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\MEMTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:TestAgent:raspi2">
+    <Title>Test agent (testagent.exe)</Title>
+    <Description>Lets the test bench on a PC (utils\bench.py) ask for the state of the system, shut it down and restart it over the network (TCP port 5710). Protected by a key that the first PC to pair sets, but not encrypted: for test images on a trusted network only. Starts with the system; if the SD card already holds a registry, run testagent.exe once. Needs a network driver. Sets BSP_TESTAGENT=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_TESTAGENT</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>TEST AGENT SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\TESTAGENT</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:CpuTest:raspi2">

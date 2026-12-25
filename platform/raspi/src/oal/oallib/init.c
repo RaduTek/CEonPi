@@ -167,6 +167,8 @@ extern BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords);
 void OALMpInit(void);
 // led.c
 void OALLedInit(void);
+// cmdline.c
+void OALCmdLineInit(void);
 // ioctl.c: codes of the last property answer
 extern DWORD g_adwPropLastAnswer[3];
 static void ResetUsedUsbHub(void);
@@ -510,6 +512,9 @@ void OEMInit(void)
 		else
 			OALLogSerial(TEXT("[OAL] ***ERROR*** PowerUp USB returned %d\r\n"), rc);
 	}
+
+	// Options from cmdline.txt (cmdline.c)
+	OALCmdLineInit();
 
 	// Run the ARM at its maximum clock (the firmware starts it at the minimum).
 	SetArmClockMax();

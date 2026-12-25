@@ -1037,3 +1037,12 @@ ENDIF BSP_CEPLAYER
 [HKEY_CURRENT_USER\ControlPanel\Volume]
    "Key"=dword:0
    "Screen"=dword:0
+
+; Test agent (src\apps\testagent, BSP_TESTAGENT=1): started after the device
+; manager (20) and GWES (30). A registry already on the SD card does not get
+; this; run testagent.exe there once.
+IF BSP_TESTAGENT
+[HKEY_LOCAL_MACHINE\init]
+   "Launch90"="testagent.exe"
+   "Depend90"=hex:14,00,1e,00
+ENDIF BSP_TESTAGENT

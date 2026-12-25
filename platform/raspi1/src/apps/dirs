@@ -19,5 +19,6 @@ DIRS= \
     sertest \
     memtest \
     cputest \
+    testagent \
     ceplayer \
 

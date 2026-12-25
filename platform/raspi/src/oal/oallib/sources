@@ -81,6 +81,7 @@ SOURCES= \
     pcsample.c \
     mp.c \
     led.c \
+    cmdline.c \
 
 # The CPU startup code (StartUp, RaspiCpuWaitForInterrupt) is per BSP:
 # src\oal\startup in each BSP builds oal_startup.lib.

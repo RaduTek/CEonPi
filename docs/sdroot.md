@@ -95,8 +95,8 @@ drops the RAM file system (`fsysram`), which reserves about 15% of RAM (`FSRAMPE
   with a "clean memory configuration" every time; that is about RAM and must not wipe the card.
 - **Registry changes in a new image:** existing hives on the card win over the registry in a new
   `kernel.img`. After a `platform.reg` (or catalog) change, delete `\Windows\Registry` on the card
-  so the new defaults apply; `mksdcard.ps1` reminds you. Deleting it is also the way to reset the
-  registry.
+  so the new defaults apply; `mksdcard.ps1` reminds you. `ce.resetreg` in `cmdline.txt` does the
+  same without a PC (`docs/automation.md`).
 - `kernel.img` does not shrink (the RAM FS is not in the image); the gain is RAM and a boot that is
   guaranteed to wait for the card.
 - Do not select ROM-only without `BSP_SDROOT=1`: there is then no bootable volume for the hives.

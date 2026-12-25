@@ -9,7 +9,7 @@ UART log is enough.
 | 1 | Network boot (`utils/netboot.py`) | working on a Pi 3 B (Checked and Release; USB and Ethernet work in CE) |
 | 2 | Power cycling and UART log capture (`utils/bench.py`) | working on a Pi 3 B and a Pi 1 B (Release, network boot) |
 | 3 | Command-line build in the VM (`utils/vmbuild.py`) | working (full build of raspi1 Release, then booted) |
-| 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | planned |
+| 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | agent (info, shutdown, restart) and registry reset working on a Pi 3 B; the rest planned |
 | 5 | HDMI capture card | planned |
 
 The planned loop, as one script on the PC:
@@ -94,7 +94,9 @@ Linux run it as root. The Pi and the PC must be on the same network, both by cab
   ARP during a transfer; if `bootcode.bin` does the same, a static ARP entry on the PC helps.
 
 ### Not known yet
-- `vmbuild.py` jobs `bsp`, `dir` and `makeimg` in the real VM (only `env` and `full` have run there).
+- The `vmbuild.py` job `makeimg` in the real VM (the others have run there), and `ce.resetreg=all`.
+- Pi 1 Model B: after a registry reset the agent did not answer within 2 minutes; the desktop is
+  also slow to appear there. Not investigated.
 
 ## Power cycle, UART log and verdict
 
@@ -110,10 +112,11 @@ git): `uart.log` with the seconds since power on, `run.log` and `result.json`.
 
 - `serlog.py`, `netboot.py` and terminals must be closed: they hold the serial port and UDP 67/69.
   This is checked before the power is touched.
-- **Switching off is a plain power cut.** Shut CE down first when it is running; the card is its
-  root file system. `boot`, `off` and `cycle` refuse (exit code 2) while an address in
-  `pi_addresses` answers ping; `--force` overrides that for a hung system. A CE without network is
-  not noticed. This can be automated once there is an agent on the Pi.
+- **Switching off is a plain power cut**, and the card is CE's root file system. When an address in
+  `pi_addresses` answers ping, `boot`, `off` and `cycle` first shut CE down through the test agent
+  and wait for `OEMPowerOff: halt` on the UART. Without an agent or without that line they refuse
+  (exit code 2) and the power stays on; `--force` cuts it anyway, for a hung system. A CE without
+  network is not noticed. This can be automated once there is an agent on the Pi.
 - The Pi stays on after a run.
 - The plug runs ESPHome and is controlled through its own API, not Home Assistant: a Home Assistant
   token gives access to the whole home, the plug's key only to the plug.
@@ -123,6 +126,38 @@ Setup: `pip install pyserial aioesphomeapi`, then copy `utils/bench.conf.example
 address, the Pis' addresses and the TFTP window (also the defaults of `netboot.py`), serial port, smart plug, and for
 later steps the build VM and the capture card. It is not in git, because it contains the plug's API
 key; never commit it.
+
+## Options for one boot (`cmdline.txt`)
+
+    python utils\bench.py boot raspi1 Release --reset-registry [system|all]
+    python utils\bench.py boot raspi1 Release --cmdline "ce.xyz=1"
+
+The bench serves a `cmdline.txt` for this boot only; `netboot.py` has `--cmdline` too. The firmware
+hands it to the OAL (`cmdline.c`, property tag `0x00050001`), which logs its length and every option
+that starts with `ce.`. On an SD card the file works the same, but at every boot until it is removed.
+
+- `ce.resetreg=system` (the default of `--reset-registry`): CE deletes the system hive and starts
+  from the image's registry, so `platform.reg` changes apply. All settings under HKLM are lost, also
+  the test agent's key: `bench.py pair` again.
+- `ce.resetreg=all`: the user hives too. **CE then also deletes the user profile folders with all
+  their files** (Microsoft's documentation of `IOCTL_HAL_GET_HIVE_CLEAN_FLAG`).
+
+## Test agent on the Pi
+
+Catalog item "Test agent (testagent.exe)" (`BSP_TESTAGENT`, Applications\Testing, off by default),
+source `src\apps\testagent`. Once per SD card, with CE running:
+
+1. Only if the card already holds a registry, which does not take new entries from `platform.reg`:
+   boot once with `--reset-registry`, or run `testagent` (Start > Run), which adds itself to
+   `HKLM\init`.
+2. `python utils\bench.py pair` gives it the key from `bench.conf`.
+
+Then `bench.py info` (uptime, `desktop=1` once the taskbar exists), `restart`, and the clean
+shutdown in `boot`, `off` and `cycle` work.
+
+- TCP port 5710, one command per connection (`utils/agent.py`). The key is in
+  `HKLM\Software\CEonPi\TestAgent`; deleting `\Windows\Registry` on the card removes it: pair again.
+- **Not encrypted, and whoever pairs first owns the agent:** trusted networks and test images only.
 
 ## Build in the VM
 
@@ -153,12 +188,8 @@ only pass if the kernel image in `sdcard` is new.
 ## Planned parts
 
 ### Remote control and per-boot options
-- `testagent.exe` on the Pi, over TCP: run programs, copy files, send keys and mouse, take
-  screenshots, shut down. CE's telnet and FTP servers cannot send input or take screenshots.
-- `cmdline.txt`, written for each boot by the PC and read by the OAL through the firmware (property
-  tag to be tested): names a startup test, which works without Ethernet in CE, and asks for a
-  registry reset. The OAL answers "keep hives" today, so old hives on the card hide
-  `platform.reg` changes.
+- More agent commands: run programs, copy files, send keys and mouse, take screenshots. CE's telnet and FTP servers cannot send input or take screenshots.
+- A `ce.` option that names a startup test, which works without Ethernet in CE.
 
 ### Screen capture
 - Agent screenshots for the desktop. They miss the video overlay planes, so those, the boot splash

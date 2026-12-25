@@ -256,10 +256,13 @@ controller so keyboards, mice and USB Ethernet work.
   `python utils\netboot.py raspi2 Checked --window 16` serves the build's `sdcard` folder; the Pi's
   card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
 - `python utils\bench.py boot raspi2 Release` power cycles the Pi, serves the image, logs the UART to
-  `temp/runs` and gives a verdict. It cuts the power: CE must be shut down first. Settings in
+  `temp/runs` and gives a verdict. It first shuts a running CE down through `testagent.exe`
+  (`BSP_TESTAGENT`; `bench.py info|restart|pair`). `--reset-registry` for that boot (`cmdline.txt`
+  option `ce.resetreg`, OAL `cmdline.c`) after `platform.reg` changes. Settings in
   `utils/bench.conf` (gitignored, holds the plug's key: never commit or print it).
 - `python utils\vmbuild.py full raspi1 Release` builds in the VM while the user has
-  `utils\vmbuild.bat` running there (`status` tells); also `bsp`, `dir <folder>`, `makeimg`. Ask
+  `utils\vmbuild.bat` running there (`status` tells); also `bsp`, `dir <folder>`, `makeimg`. Use
+  `bsp` (36 s, `full` takes 5 min) unless catalog items or OS components changed. Ask
   before building if the user may be using the IDE.
 - Traps: no DHCP option 43 on the router (the Pi then asks the router for the files); after a
   network boot the LAN9514 needs a hardware reset or USB is dead (OAL `ResetUsedUsbHub`, Pi 3 B

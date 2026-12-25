@@ -93,6 +93,9 @@ if "%BSP_SERTEST%"=="1" set SYSGEN_CONSOLE=1
 if "%BSP_MEMTEST%"=="1" set SYSGEN_CONSOLE=1
 if "%BSP_CPUTEST%"=="1" set SYSGEN_CONSOLE=1
 
+@REM "Test agent (testagent.exe)": Winsock
+if "%BSP_TESTAGENT%"=="1" set SYSGEN_WINSOCK=1
+
 @REM "System information (raspinfo.exe, raspinfocpl.cpl)": Common Controls (tab
 @REM control), Control Panel
 if "%BSP_RASPINFO%"=="1" set SYSGEN_COMMCTRL=1

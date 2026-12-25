@@ -271,6 +271,12 @@ IF BSP_CPUTEST
     cputest.exe        $(_FLATRELEASEDIR)\cputest.exe                  NK
 ENDIF BSP_CPUTEST
 
+; Test agent (src\apps\testagent): remote control for the test bench.
+; Catalog item "Test agent (testagent.exe)" (BSP_TESTAGENT).
+IF BSP_TESTAGENT
+    testagent.exe      $(_FLATRELEASEDIR)\testagent.exe                NK
+ENDIF BSP_TESTAGENT
+
 ; Media Player (src\apps\ceplayer, CE 6 CEPlayer sample ported for WEC7).
 ; Optional: set BSP_CEPLAYER=1 (catalog item "Media Player (ceplayer.exe)").
 ; platform.dat puts shortcuts on the desktop and Programs; platform.reg

@@ -159,18 +159,23 @@ class FileStore:
     def __init__(self, root):
         self.root = os.path.realpath(root)
         self.cache = {}
+        self.extra = {}         # files that are not in the folder: name -> bytes
         self.lock = threading.Lock()
 
     def resolve(self, name):
         # The boot code first asks for <serial number>/start.elf. The prefix is
         # dropped: every board gets the same folder.
         name = re.sub(r"^[0-9a-fA-F]{8}/", "", name.replace("\\", "/").lstrip("/"))
+        if name in self.extra:
+            return name
         path = os.path.realpath(os.path.join(self.root, name))
         if not path.startswith(self.root + os.sep) or not os.path.isfile(path):
             return None
         return path
 
     def read(self, path):
+        if path in self.extra:
+            return self.extra[path]
         with self.lock:
             st = os.stat(path)
             key = (st.st_mtime_ns, st.st_size)
@@ -393,6 +398,7 @@ def main():
     ap.add_argument("--ip", help="address of this PC on the Pi's network")
     ap.add_argument("--window", type=int, default=conf_window, choices=range(1, 17), metavar="N",
                     help="send up to N blocks ahead (1-16, 1 = standard TFTP; default here %(default)s)")
+    ap.add_argument("--cmdline", help="text to serve as cmdline.txt")
     args = ap.parse_args()
     if not 1 <= args.window <= 16:
         sys.exit("netboot: window must be 1 to 16")
@@ -404,6 +410,8 @@ def main():
     ip = args.ip or conf_ip or default_ip()
 
     store = FileStore(root)
+    if args.cmdline:
+        store.extra["cmdline.txt"] = args.cmdline.encode("ascii") + b"\n"
     log("serving %s" % store.root)
     for name in ("kernel.img", "kernel7.img"):
         path = os.path.join(root, name)

@@ -3,15 +3,17 @@
 
 Usage: python bench.py boot raspi2 Release      network boot, log and verdict
        python bench.py boot raspi2 Release --sd the image on the SD card
-       python bench.py on | off | cycle | status    the smart plug only
+       python bench.py on | off | cycle | status    the smart plug
+       python bench.py info | restart | pair        the test agent on the Pi
 
 "boot" serves the image (netboot.py), captures the UART and writes everything
 to temp/runs/<time>-<bsp>-<config>/: uart.log (seconds since power on in front
 of each line), run.log, result.json. Exit code 0 = passed, 1 = failed, 2 = the
 bench itself did not work. The Pi stays on afterwards.
 
-Switching off is a plain power cut: shut CE down first. boot, off and cycle
-refuse while a Pi still answers ping; --force overrides that (hung system).
+Switching off is a plain power cut. When a Pi answers ping, boot, off and cycle
+first shut CE down through the test agent and wait for the halt in the UART
+log; without that they refuse. --force cuts the power anyway (hung system).
 
 Needs pyserial and aioesphomeapi, and the settings file utils/bench.conf (not in
 git: it holds private data; copy bench.conf.example).
@@ -30,11 +32,14 @@ import threading
 import time
 
 sys.dont_write_bytecode = True      # no __pycache__ in the repo
+import agent
 import netboot
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                      os.pardir))
 PLUG_TIMEOUT_S = 15
+HALT_TIMEOUT_S = 60
+HALT_LINE = b"OEMPowerOff: halt"     # power.c; the reset cuts the rest off
 FORCE_HELP = "cut the power even if a Pi still answers ping"
 
 
@@ -87,15 +92,59 @@ class Plug:
         self._call(on)
 
 
-def check_shut_down(config, plug, force):
-    """Refuses to go on if the power is on and a Pi still answers ping."""
+def pis_up(config):
+    """The addresses in pi_addresses that answer ping."""
     addresses = setting(config, "netboot", "pi_addresses").replace(",", " ").split()
+    # Twice: one reply can get lost
+    return [a for a in addresses if ping(a) or ping(a)]
+
+
+def the_pi(config):
+    up = pis_up(config)
+    if len(up) != 1:
+        raise BenchError("%s of the Pis in pi_addresses answer ping" %
+                         ("none" if not up else "several"))
+    return up[0]
+
+
+def open_port(config):
+    import serial
+    try:
+        return serial.Serial(setting(config, "serial", "port"),
+                             number(config, "serial", "baud"), timeout=0.1)
+    except serial.SerialException as e:
+        raise BenchError("serial port (is serlog.py or a terminal open?): %s" % e)
+
+
+def shut_down(config, plug, port, force, log):
+    """Returns when the power may be cut; raises BenchError if it may not."""
     if force or not plug.is_on():
         return
-    for address in addresses * 2:       # twice: one reply can get lost
-        if ping(address):
-            raise BenchError("%s still answers ping: shut CE down first, or use "
-                             "--force to cut the power anyway" % address)
+    up = pis_up(config)
+    if not up:
+        return          # halted, or a CE without network: cannot tell
+    if len(up) > 1:
+        raise BenchError("several Pis answer ping (%s): which one is on the plug?"
+                         % ", ".join(up))
+    try:
+        port.reset_input_buffer()
+        agent.command(up[0], setting(config, "agent", "key"), "shutdown")
+    except agent.AgentError as e:
+        raise BenchError("CE is running and cannot be shut down from here (%s). Shut it "
+                         "down first, or use --force to cut the power anyway" % e)
+    log("shutting CE down on %s" % up[0])
+    received = b""
+    end = time.monotonic() + HALT_TIMEOUT_S
+    while HALT_LINE not in received:
+        if time.monotonic() > end:
+            raise BenchError("no \"%s\" on the UART after %d s, the power stays on"
+                             % (HALT_LINE.decode(), HALT_TIMEOUT_S))
+        received = received[-200:] + port.read(4096)
+    # Nothing may answer now: a second Pi or a CE that is still running would
+    time.sleep(3)
+    if ping(up[0]):
+        raise BenchError("%s answers ping after the halt, the power stays on" % up[0])
+    log("CE has halted")
 
 
 # ------------------------------------------------------------------ verdict
@@ -198,25 +247,21 @@ class Run:
 
 
 def boot(args, config):
-    import serial
-
     root = os.path.join(netboot.RELDIR, "%s_%s_%s" % (
         args.bsp, netboot.CPU[args.bsp], args.config), "sdcard")
     if not args.sd and not os.path.isfile(os.path.join(root, "start.elf")):
         raise BenchError("no start.elf in %s (was the image made?)" % root)
+    options = args.cmdline or ""
+    if args.reset_registry:
+        options = (options + " ce.resetreg=" + args.reset_registry).strip()
+    if options and args.sd:
+        raise BenchError("with --sd the options come from cmdline.txt on the card")
     plug = Plug(config)
     off_seconds = number(config, "plug", "off_seconds")
     window = args.window or number(config, "netboot", "window")
 
-    check_shut_down(config, plug, args.force)
-
     # Everything that can fail on the PC comes before the power is touched.
-    try:
-        port = serial.Serial(setting(config, "serial", "port"),
-                             number(config, "serial", "baud"), timeout=0.1)
-    except serial.SerialException as e:
-        raise BenchError("serial port (is serlog.py or a terminal open?): %s" % e)
-    with port:
+    with open_port(config) as port:
         run = Run(os.path.join(REPO, "temp", "runs", "%s-%s-%s%s" % (
             time.strftime("%Y%m%d-%H%M%S"), args.bsp, args.config,
             "-sd" if args.sd else "")))
@@ -224,6 +269,9 @@ def boot(args, config):
             netboot.log = run.log
             ip = config.get("netboot", "ip", fallback="") or netboot.default_ip()
             store = netboot.FileStore(root)
+            if options:
+                store.extra["cmdline.txt"] = options.encode("ascii") + b"\n"
+                run.log("cmdline.txt: " + options)
             store.preload()
             try:
                 netboot.tftp_loop(store, ip, window=window)
@@ -232,6 +280,7 @@ def boot(args, config):
                 raise BenchError("UDP port 67 or 69 (is netboot.py running?): %s" % e)
             run.log("serving %s" % store.root)
 
+        shut_down(config, plug, port, args.force, run.log)
         if plug.is_on():
             run.log("power off")
             plug.set(False)
@@ -357,7 +406,7 @@ def load_config():
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    for name in ("on", "off", "cycle", "status"):
+    for name in ("on", "off", "cycle", "status", "info", "restart", "pair"):
         p = sub.add_parser(name)
         if name in ("off", "cycle"):
             p.add_argument("--force", action="store_true", help=FORCE_HELP)
@@ -367,6 +416,10 @@ def main():
     b.add_argument("--force", action="store_true", help=FORCE_HELP)
     b.add_argument("--sd", action="store_true",
                    help="do not serve the image, the Pi boots from its SD card")
+    b.add_argument("--reset-registry", nargs="?", const="system", choices=("system", "all"),
+                   help="start with the image's registry: the system part, or all, which also "
+                        "deletes the user profile folders")
+    b.add_argument("--cmdline", help="options for cmdline.txt at this boot")
     b.add_argument("--window", type=int, choices=range(1, 17), metavar="N",
                    help="TFTP blocks sent ahead (default: bench.conf)")
     b.add_argument("--timeout", type=int, default=180,
@@ -379,22 +432,28 @@ def main():
         config = load_config()
         if args.command == "boot":
             return boot(args, config)
+        if args.command in ("info", "restart", "pair"):
+            address, key = the_pi(config), setting(config, "agent", "key")
+            if args.command == "pair":
+                print(agent.pair(address, key))
+            else:
+                print(agent.command(address, key, args.command))
+            return 0
         plug = Plug(config)
         if args.command == "status":
             print("on" if plug.is_on() else "off")
-        elif args.command == "cycle":
+        elif args.command in ("off", "cycle"):
             off_seconds = number(config, "plug", "off_seconds")
-            check_shut_down(config, plug, args.force)
-            plug.set(False)
-            time.sleep(off_seconds)
-            plug.set(True)
-        elif args.command == "off":
-            check_shut_down(config, plug, args.force)
-            plug.set(False)
+            with open_port(config) as port:
+                shut_down(config, plug, port, args.force, print)
+                plug.set(False)
+            if args.command == "cycle":
+                time.sleep(off_seconds)
+                plug.set(True)
         else:
             plug.set(True)
         return 0
-    except BenchError as e:
+    except (BenchError, agent.AgentError) as e:
         print("bench: %s" % e, file=sys.stderr)
         return 2
 

@@ -200,6 +200,12 @@ ENDIF BSP_MEMTEST
 IF BSP_CPUTEST
     cputest.exe        $(_FLATRELEASEDIR)\cputest.exe                  NK
 ENDIF BSP_CPUTEST
+
+; Test agent (src\apps\testagent): remote control for the test bench.
+; Catalog item "Test agent (testagent.exe)" (BSP_TESTAGENT).
+IF BSP_TESTAGENT
+    testagent.exe      $(_FLATRELEASEDIR)\testagent.exe                NK
+ENDIF BSP_TESTAGENT
 ; Media Player; platform.dat adds shortcuts, platform.reg file associations.
 ; @CESYSGEN IF DIRECTX_MODULES_MSDXM
 IF BSP_CEPLAYER

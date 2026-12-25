@@ -21,6 +21,7 @@ src\apps\raspinfok
 src\apps\sertest
 src\apps\memtest
 src\apps\cputest
+src\apps\testagent
 src\apps\voltray
 src\Common\vcmmal
 src\dshow
