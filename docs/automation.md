@@ -1,0 +1,128 @@
+# Automated build and test
+
+Goal: one command on the PC builds the image, boots it on the Pi, runs a test and collects the
+logs and screenshots, with no SD card shuffling. KITL is not used: it slows the boot, and the
+UART log is enough.
+
+| Step | Part | Status |
+|---|---|---|
+| 1 | Network boot (`utils/netboot.py`) | working on a Pi 3 B (Checked and Release; USB and Ethernet work in CE) |
+| 2 | Power cycling and UART log capture | planned |
+| 3 | Command-line build in the VM | planned |
+| 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | planned |
+| 5 | HDMI capture card | planned |
+
+The planned loop, as one script on the PC:
+
+1. Build in the VM; stop on errors.
+2. Shut CE down cleanly if it is running, then switch the plug off.
+3. Start a new UART log and switch the plug on.
+4. The Pi loads the firmware and kernel from the PC.
+5. Wait for a log marker, run the test, take screenshots, keep everything in one folder per run.
+
+The PC side is Python and should run on Linux as well as Windows; only the capture card needs
+Windows. Linux is untested. Sound, touch, IR, plugging in USB devices and judging video
+smoothness still need a person.
+
+## Network boot
+
+The SD card stays in the Pi. It holds `bootcode.bin` but no `start.elf`, so the boot code goes on
+to USB and Ethernet, and loads `start.elf`, `config.txt` and the kernel over TFTP. The card is
+still the root of the CE file system (`docs/sdroot.md`). A bad kernel cannot lock the board out:
+build a new one and power cycle.
+
+### Prepare the card (once)
+1. Format it as FAT32 (choose FAT32 explicitly; for a 2 GB card Windows suggests FAT).
+2. Copy the `sdcard` folder without the files that come over the network. In a command prompt in
+   the repo root, with `E:` as the card:
+
+       robocopy projects\RaspiCE\RaspiCE\RelDir\raspi2_ARMV7_Release\sdcard E:\ /E /XF kernel*.img start*.elf fixup*.dat config.txt
+
+3. Check that the card root has `bootcode.bin` and a `Windows` folder, and no `start.elf`.
+
+To boot from this card without the network, copy the whole `sdcard` folder to it as usual.
+
+### Open the firewall (once, Windows)
+In an administrator PowerShell:
+
+    New-NetFirewallRule -DisplayName "CEonPi netboot" -Direction Inbound -Protocol UDP -LocalPort 67,69 -RemoteAddress Any -Profile Private -Action Allow
+
+`RemoteAddress` must allow any address: the Pi's DHCP request comes from `0.0.0.0`. If Windows
+asked about Python earlier and the answer was Cancel, it created a block rule for `python.exe`;
+a block rule wins, so delete it. To undo: `Remove-NetFirewallRule -DisplayName "CEonPi netboot"`.
+
+### Router with another PXE server
+If the router announces a PXE server for the whole network, override that for the Pi. On OpenWrt:
+a static lease for the Pi's MAC address with a tag, and a PXE entry matching the tag with this PC as server address and
+`66,<PC address>` as DHCP option. **Do not add option 43 (`Raspberry Pi Boot`) on the router**:
+the boot code then loads from the machine that sent the offer (the router) and ignores option 66.
+
+### Use
+    python utils\netboot.py raspi2 Release --window 16
+
+Leave it running and power cycle the Pi. It serves the `sdcard` folder of that build and picks up
+a new image by itself. `--ip` selects the network interface, `--root` serves another folder. On
+Linux run it as root. The Pi and the PC must be on the same network, both by cable or bridged.
+
+### How it works
+- The router still gives the Pi its address. `netboot.py` is a proxy DHCP server: it answers only
+  requests with a Raspberry Pi MAC address and the vendor class `PXEClient`, and offers no address.
+  DHCP requests from CE itself are logged and ignored.
+- The boot code asks for `<serial number>/start.elf` first; the prefix is dropped, so every board
+  gets the same files. `not found` lines are normal for optional files.
+- It often asks for a file, stops after learning its size, and asks again (`size query`).
+- The boot code only takes 512-byte blocks and needs about 1.9 ms for each (measured on a Pi 3 B):
+  0.22 MB/s, 186 s for the 41 MB Release kernel. `--window N` sends N blocks ahead, so the next one
+  is already waiting at the Pi: with 16, 20 s (2 MB/s). The default is 1, standard TFTP.
+- The firmware leaves the USB root port enabled and the on-board hub (LAN9514) in use. After the
+  driver's core reset D- stays high, so the hub is taken for a low speed device
+  (`HPRT0=0x00041405`) and no USB device works. The OAL (`ResetUsedUsbHub` in `init.c`) resets the
+  chip through its `LAN_RUN` line, on the Pi 3 B only (verified; log line `[OAL] USB hub reset
+  (LAN_RUN) ok`). A boot from the card skips this. What did not help: switching USB
+  off and on through the firmware (the controller's registers keep their values), and waiting up
+  to 200 ms for the lines to go idle.
+- Files are served from memory, so a running build can replace them.
+
+### If it does not boot
+- **No `DHCP:` line:** firewall, or the Pi does not reach Ethernet boot (is there a `start.elf` on
+  the card?). When CE is running, its own DHCP request must show up as `not a network boot`; if it
+  does not, the problem is on the PC or network side.
+- **`DHCP:` without `TFTP:`:** the reply does not arrive, or the Pi chose another server's offer.
+  Capture with Wireshark (`ether host <Pi MAC>`): the Pi's ARP request names the server it chose.
+- **`TFTP: ... timeout`:** note the file and block. The Pi's boot ROM is documented not to answer
+  ARP during a transfer; if `bootcode.bin` does the same, a static ARP entry on the PC helps.
+
+### Not known yet
+- Whether it works on the Pi 1 Model B. The OAL does not reset the hub there, and only logs
+  `USB port in use`.
+
+## Planned parts
+
+### Power and UART
+- Smart plug with ESPHome, controlled through its own API, not Home Assistant: a Home Assistant
+  token gives access to the whole home, the plug's key only to the plug. The key stays in a file
+  outside the repo.
+- Shut CE down before cutting the power when it still responds (the card is the root file system).
+- `utils/serlog.py` grows one log per run, waiting for a marker, and hang detection.
+- To check: whether the UART adapter or HDMI cable keeps the Pi partly powered with the plug off.
+
+### Build in the VM
+- A script in the VM watches a job folder in the shared working tree and runs a fixed list of
+  jobs: full build, BSP only, one directory, makeimg. No remote login into the VM is needed.
+- `blddemo` and `makeimg` need the environment Platform Builder sets; `makeimg_diag.out` in each
+  release dir lists it.
+- Visual Studio must not build the same configuration at the same time.
+
+### Remote control and per-boot options
+- `testagent.exe` on the Pi, over TCP: run programs, copy files, send keys and mouse, take
+  screenshots, shut down. CE's telnet and FTP servers cannot send input or take screenshots.
+- `cmdline.txt`, written for each boot by the PC and read by the OAL through the firmware (property
+  tag to be tested): names a startup test, which works without Ethernet in CE, and asks for a
+  registry reset. The OAL answers "keep hives" today, so old hives on the card hide
+  `platform.reg` changes.
+
+### Screen capture
+- Agent screenshots for the desktop. They miss the video overlay planes, so those, the boot splash
+  and hangs need the AverMedia HDMI capture card. Its 1 s delay does not matter for stills.
+- The card is an AVerMedia GL310 (C835), Windows only. In a first test ffmpeg found only its audio
+  pin and got no picture.

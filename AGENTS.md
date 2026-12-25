@@ -250,6 +250,14 @@ controller so keyboards, mice and USB Ethernet work.
   interrupt-IN channels must be halted turned to OUT; KITL costs ~30 ms per line, never log per
   transfer.
 
+## Network boot and test automation - in progress (network boot works on a Pi 3 B)
+- **Read `docs/automation.md`** (setup, and the plan for power, UART, VM build, remote control).
+  `python utils\netboot.py raspi2 Checked --window 16` serves the build's `sdcard` folder; the Pi's
+  card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
+- Traps: no DHCP option 43 on the router (the Pi then asks the router for the files); after a
+  network boot the LAN9514 needs a hardware reset or USB is dead (OAL `ResetUsedUsbHub`, Pi 3 B
+  only). `OALLogSerial` cuts lines at 128 characters.
+
 ## SD card driver (`sdhcbcm`) - working, PIO only
 - **Read `docs/sdhost.md` first.** Arasan eMMC (SDHCI) at `0x20300000`, GPU IRQ 62, thin PDD over
   the CE standard SD host MDD (`SDHCBase.lib`). SD card as the root file system: `docs/sdroot.md`.

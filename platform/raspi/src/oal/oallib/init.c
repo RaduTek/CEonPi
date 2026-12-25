@@ -167,6 +167,9 @@ extern BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords);
 void OALMpInit(void);
 // led.c
 void OALLedInit(void);
+// ioctl.c: codes of the last property answer
+extern DWORD g_adwPropLastAnswer[3];
+static void ResetUsedUsbHub(void);
 
 static RAMTableEntry g_RaspiRamExt;
 static RamTable g_RaspiRamTable;
@@ -491,6 +494,8 @@ void OEMInit(void)
 	{
 		OALLogSerial(TEXT("[OAL] PowerUp USB (property): device %d state %x\r\n"),
 			adwPower[0], adwPower[1]);
+		if (adwPower[1] & 1)
+			ResetUsedUsbHub();
 	}
 	else
 	{
@@ -519,6 +524,77 @@ void OEMInit(void)
 	OEMWriteDebugString (TEXT("OEMInit--\r\n"));
 
   return;
+}
+
+//------------------------------------------------------------------------------
+// ResetUsedUsbHub: after a network boot (docs\automation.md) the firmware has
+// used the on-board USB hub and Ethernet chip (LAN9514) and leaves the root
+// port enabled. Once the USB driver resets the controller, the chip then holds
+// D- high and is taken for a low speed device, so no USB device works. Resetting
+// the chip through its reset line LAN_RUN gives it the state of a boot from the
+// SD card, where the port is off and nothing is done here.
+//
+// LAN_RUN (low = reset) is line 3 of the firmware's GPIO expander on the Pi 3
+// Model B (Linux device tree bcm2710-rpi-3-b.dts), next to the status LED
+// (led.c). Other boards wire it differently and are left alone.
+//
+#define RASPI_PROPTAG_GET_BOARD_REV     0x00010002
+#define RASPI_PROPTAG_SET_GPIO_STATE    0x00038041
+#define RASPI_EXPGPIO_LAN_RUN           (128 + 3)
+#define USB_HPRT0_OFFSET                0x440
+#define USB_HPRT0_ENA                   0x00000004
+
+static void WaitMs(DWORD dwMs)
+{
+	volatile DWORD *pClo = (volatile DWORD *)(g_p2835Regs + SYSTEM_TIMER_BASEOFF + TIMER_CHL_OFFSET);
+	DWORD dwStart = *pClo;      // 1 MHz
+
+	while ((*pClo - dwStart) < (dwMs * 1000))
+		;
+}
+
+// The firmware leaves the tag's response word 0 when it succeeds (led.c).
+static BOOL SetLanRun(DWORD dwState)
+{
+	DWORD adw[2];
+
+	adw[0] = RASPI_EXPGPIO_LAN_RUN;
+	adw[1] = dwState;
+	if (OALMailboxPropertyTag(RASPI_PROPTAG_SET_GPIO_STATE, adw, 2))
+		return TRUE;
+	return (g_adwPropLastAnswer[0] == 0x80000000) && (g_adwPropLastAnswer[1] == 0);
+}
+
+static void ResetUsedUsbHub(void)
+{
+	volatile DWORD *pHprt;
+	DWORD adwRev[1] = { 0 };
+	DWORD dwBefore, dwLow;
+	BOOL fLow, fHigh;
+
+	if (g_p2835Regs == 0)
+		return;
+	pHprt = (volatile DWORD *)(g_p2835Regs + USB_BLOCK_OFFSET + USB_HPRT0_OFFSET);
+	dwBefore = *pHprt;
+	if (!(dwBefore & USB_HPRT0_ENA))
+		return;
+
+	// New-style revision code, board type 8 = Pi 3 Model B
+	if (!OALMailboxPropertyTag(RASPI_PROPTAG_GET_BOARD_REV, adwRev, 1) ||
+		!(adwRev[0] & 0x00800000) || (((adwRev[0] >> 4) & 0xFF) != 0x08))
+	{
+		OALLogSerial(L"[OAL] USB port in use (HPRT0 %08X), no hub reset for board rev %08X\r\n",
+			dwBefore, adwRev[0]);
+		return;
+	}
+
+	fLow = SetLanRun(0);
+	WaitMs(50);
+	dwLow = *pHprt;
+	fHigh = SetLanRun(1);
+	WaitMs(200);
+	OALLogSerial(L"[OAL] USB hub reset (LAN_RUN) %s: HPRT0 %08X, in reset %08X, after %08X\r\n",
+		(fLow && fHigh) ? L"ok" : L"***FAILED***", dwBefore, dwLow, *pHprt);
 }
 
 // ---------------------------------------------------------------------------
