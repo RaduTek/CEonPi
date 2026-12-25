@@ -12,10 +12,12 @@ next to the router. The Pi needs an SD card with bootcode.bin but without
 start.elf.
 
 Standard library only; Windows and Linux (Linux: needs root for ports 67/69).
+Defaults for --ip and --window come from [netboot] in bench.conf, if there is one.
 Needs inbound UDP 67 and 69 open in the firewall. Ctrl+C stops.
 """
 
 import argparse
+import configparser
 import os
 import re
 import socket
@@ -27,6 +29,7 @@ import time
 RELDIR = os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), os.pardir,
     "projects", "RaspiCE", "RaspiCE", "RelDir"))
+CONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench.conf")
 CPU = {"raspi1": "ARMV6", "raspi2": "ARMV7"}
 
 # MAC prefixes of the Raspberry Pi Foundation / Raspberry Pi Trading.
@@ -44,6 +47,7 @@ TFTP_RETRIES = 8
 
 g_print_lock = threading.Lock()
 g_start = time.monotonic()
+last_client = None      # address of the last TFTP client (bench.py)
 
 
 def log(text):
@@ -341,6 +345,7 @@ def tftp_loop(store, server_ip, port=69, window=1):
             active.discard((client, name))
 
     def run():
+        global last_client
         while True:
             try:
                 pkt, client = sock.recvfrom(2048)
@@ -351,6 +356,7 @@ def tftp_loop(store, server_ip, port=69, window=1):
             if request is None or (client, request[0]) in active:
                 continue
             active.add((client, request[0]))
+            last_client = client[0]
             threading.Thread(target=serve, args=(client,) + request,
                              daemon=True).start()
     threading.Thread(target=run, daemon=True).start()
@@ -365,22 +371,37 @@ def default_ip():
         return s.getsockname()[0]
 
 
+def read_conf():
+    """utils/bench.conf (see bench.conf.example); empty if there is no file."""
+    conf = configparser.ConfigParser(interpolation=None)
+    conf.read(CONF, encoding="utf-8-sig")
+    return conf
+
+
 def main():
+    try:
+        conf = read_conf()
+        conf_ip = conf.get("netboot", "ip", fallback="")
+        conf_window = conf.getint("netboot", "window", fallback=1)
+    except (configparser.Error, ValueError) as e:
+        sys.exit("netboot: %s: %s" % (CONF, e))
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("bsp", nargs="?", choices=sorted(CPU), default="raspi2")
     ap.add_argument("config", nargs="?", default="Release",
                     choices=("Release", "Checked", "Debug"))
     ap.add_argument("--root", help="folder to serve instead of the build's sdcard folder")
     ap.add_argument("--ip", help="address of this PC on the Pi's network")
-    ap.add_argument("--window", type=int, default=1, choices=range(1, 17), metavar="N",
-                    help="send up to N blocks ahead (1-16, default 1: standard TFTP)")
+    ap.add_argument("--window", type=int, default=conf_window, choices=range(1, 17), metavar="N",
+                    help="send up to N blocks ahead (1-16, 1 = standard TFTP; default here %(default)s)")
     args = ap.parse_args()
+    if not 1 <= args.window <= 16:
+        sys.exit("netboot: window must be 1 to 16")
 
     root = args.root or os.path.join(
         RELDIR, "%s_%s_%s" % (args.bsp, CPU[args.bsp], args.config), "sdcard")
     if not os.path.isfile(os.path.join(root, "start.elf")):
         sys.exit("netboot: no start.elf in %s (was the image made?)" % root)
-    ip = args.ip or default_ip()
+    ip = args.ip or conf_ip or default_ip()
 
     store = FileStore(root)
     log("serving %s" % store.root)

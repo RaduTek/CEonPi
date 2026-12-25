@@ -7,7 +7,7 @@ UART log is enough.
 | Step | Part | Status |
 |---|---|---|
 | 1 | Network boot (`utils/netboot.py`) | working on a Pi 3 B (Checked and Release; USB and Ethernet work in CE) |
-| 2 | Power cycling and UART log capture | planned |
+| 2 | Power cycling and UART log capture (`utils/bench.py`) | working on a Pi 3 B and a Pi 1 B (Release, network boot) |
 | 3 | Command-line build in the VM | planned |
 | 4 | Remote control (`testagent.exe`) and per-boot options (`cmdline.txt`) | planned |
 | 5 | HDMI capture card | planned |
@@ -53,7 +53,8 @@ a block rule wins, so delete it. To undo: `Remove-NetFirewallRule -DisplayName "
 
 ### Router with another PXE server
 If the router announces a PXE server for the whole network, override that for the Pi. On OpenWrt:
-a static lease for the Pi's MAC address with a tag, and a PXE entry matching the tag with this PC as server address and
+a static lease for each Pi's MAC address with a tag (without it a Pi 1 asked nine times, 43 s,
+before it took this PC's answer), and a PXE entry matching the tag with this PC as server address and
 `66,<PC address>` as DHCP option. **Do not add option 43 (`Raspberry Pi Boot`) on the router**:
 the boot code then loads from the machine that sent the offer (the router) and ignores option 66.
 
@@ -93,18 +94,38 @@ Linux run it as root. The Pi and the PC must be on the same network, both by cab
   ARP during a transfer; if `bootcode.bin` does the same, a static ARP entry on the PC helps.
 
 ### Not known yet
-- Whether it works on the Pi 1 Model B. The OAL does not reset the hub there, and only logs
-  `USB port in use`.
+- Pi 1 Model B: the boot, USB and Ethernet work without the hub reset, which the OAL does on the
+  Pi 3 B only. Tested with an image that predates the reset code.
+
+## Power cycle, UART log and verdict
+
+    python utils\bench.py boot raspi2 Release
+    python utils\bench.py on | off | cycle | status
+
+`boot` switches the smart plug off, waits 6 s (the power supply's capacitors), switches it on,
+serves the image itself (no separate `netboot.py`) and records the UART. `--sd` boots from the card
+instead. It passes when the kernel starts, the display driver loads, the USB hub comes up at high
+speed and (network boot only) CE answers ping, and then watches 10 s more for a crash. Exit code: 0
+passed, 1 failed, 2 the bench itself did not work. Every run gets a folder in `temp/runs` (not in
+git): `uart.log` with the seconds since power on, `run.log` and `result.json`.
+
+- `serlog.py`, `netboot.py` and terminals must be closed: they hold the serial port and UDP 67/69.
+  This is checked before the power is touched.
+- **Switching off is a plain power cut.** Shut CE down first when it is running; the card is its
+  root file system. `boot`, `off` and `cycle` refuse (exit code 2) while an address in
+  `pi_addresses` answers ping; `--force` overrides that for a hung system. A CE without network is
+  not noticed. This can be automated once there is an agent on the Pi.
+- The Pi stays on after a run.
+- The plug runs ESPHome and is controlled through its own API, not Home Assistant: a Home Assistant
+  token gives access to the whole home, the plug's key only to the plug.
+
+Setup: `pip install pyserial aioesphomeapi`, then copy `utils/bench.conf.example` to
+`utils/bench.conf` and fill it in. It holds every setting that depends on the bench: this PC's
+address, the Pis' addresses and the TFTP window (also the defaults of `netboot.py`), serial port, smart plug, and for
+later steps the build VM and the capture card. It is not in git, because it contains the plug's API
+key; never commit it.
 
 ## Planned parts
-
-### Power and UART
-- Smart plug with ESPHome, controlled through its own API, not Home Assistant: a Home Assistant
-  token gives access to the whole home, the plug's key only to the plug. The key stays in a file
-  outside the repo.
-- Shut CE down before cutting the power when it still responds (the card is the root file system).
-- `utils/serlog.py` grows one log per run, waiting for a marker, and hang detection.
-- To check: whether the UART adapter or HDMI cable keeps the Pi partly powered with the plug off.
 
 ### Build in the VM
 - A script in the VM watches a job folder in the shared working tree and runs a fixed list of

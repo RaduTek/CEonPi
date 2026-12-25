@@ -20,3 +20,6 @@ bldsys.out
 
 # Other files
 Thumbs.db
+
+# Test bench settings (private data; template: utils/bench.conf.example)
+/utils/bench.conf

@@ -250,10 +250,13 @@ controller so keyboards, mice and USB Ethernet work.
   interrupt-IN channels must be halted turned to OUT; KITL costs ~30 ms per line, never log per
   transfer.
 
-## Network boot and test automation - in progress (network boot works on a Pi 3 B)
+## Network boot and test automation - in progress (network boot and `bench.py` work on a Pi 3 B and a Pi 1 B)
 - **Read `docs/automation.md`** (setup, and the plan for power, UART, VM build, remote control).
   `python utils\netboot.py raspi2 Checked --window 16` serves the build's `sdcard` folder; the Pi's
   card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
+- `python utils\bench.py boot raspi2 Release` power cycles the Pi, serves the image, logs the UART to
+  `temp/runs` and gives a verdict. It cuts the power: CE must be shut down first. Settings in
+  `utils/bench.conf` (gitignored, holds the plug's key: never commit or print it).
 - Traps: no DHCP option 43 on the router (the Pi then asks the router for the files); after a
   network boot the LAN9514 needs a hardware reset or USB is dead (OAL `ResetUsedUsbHub`, Pi 3 B
   only). `OALLogSerial` cuts lines at 128 characters.

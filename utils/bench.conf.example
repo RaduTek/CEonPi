@@ -1,0 +1,33 @@
+# Settings of the test bench (docs/automation.md). Copy to bench.conf, which is
+# not in git: it holds private data such as the plug's key. Comments go on
+# their own lines.
+
+[netboot]
+# Address of this PC on the Pi's network; empty = interface of the default route
+ip =
+# TFTP blocks sent ahead, 1 (standard TFTP) to 16
+window = 16
+# Addresses of the test Pis: the power is not cut while one answers ping
+pi_addresses =
+
+[serial]
+port = COM3
+baud = 115200
+
+[plug]
+# ESPHome smart plug: address, object id of the relay, API encryption key
+host =
+switch =
+key =
+# How long the power stays off, so that the supply's capacitors run empty
+off_seconds = 6
+
+# Not used yet:
+
+[vm]
+# Build VM, for RDP and the shared folder
+host =
+
+[capture]
+# DirectShow name of the HDMI capture card
+device =
