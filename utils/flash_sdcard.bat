@@ -48,6 +48,23 @@ if not exist "%SRC%\" (
     exit /b 1
 )
 
+rem Network boot (docs\automation.md): bootcode.bin asks the network only if there
+rem is no start.elf on the card. config.txt then comes over the network too.
+echo Select where the Pi loads the kernel from:
+choice /c SN /n /m "[S]D card or [N]etwork (netboot.py, bench.py)? "
+if errorlevel 2 (
+    set "BOOT=NET"
+    set "EXCLUDE=/XF start*.elf fixup*.dat kernel*.img config.txt"
+    set "CARDFILES=bootcode.bin"
+    echo Selected: Network
+) else (
+    set "BOOT=SD"
+    set "EXCLUDE="
+    set "CARDFILES=config.txt bootcode.bin start.elf"
+    echo Selected: SD card
+)
+echo.
+
 echo Select install mode:
 choice /c URF /n /m "[U]pdate existing install/[R]einitialize registry/[F]resh install? "
 if errorlevel 3 (
@@ -73,7 +90,7 @@ if errorlevel 1 (
 
 rem Safety 2: the drive must look like a Pi boot card
 set "MISSING="
-for %%F in (config.txt bootcode.bin start.elf) do (
+for %%F in (%CARDFILES%) do (
     if not exist "%DRV%\%%F" set "MISSING=%%F !MISSING!"
 )
 if defined MISSING (
@@ -109,6 +126,10 @@ if "%MODE%"=="FRESH" (
     echo About to UPDATE %DRV% with the %CFG% build ^(overwriting existing files^):
 )
 echo   %SRC%
+if "%BOOT%"=="NET" (
+    echo For NETWORK BOOT: start*.elf, fixup*.dat and kernel*.img are not copied, and
+    echo DELETED from %DRV% if present. The card will not boot without the network.
+)
 echo.
 if "%MODE%"=="FRESH" (
     set "ANS="
@@ -133,8 +154,18 @@ if "%MODE%"=="FRESH" (
     del /f /q /a %DRV%\* 2>nul
 )
 
+if "%BOOT%"=="NET" (
+    echo Removing the files that come over the network ...
+    del /f /q "%DRV%\start*.elf" "%DRV%\fixup*.dat" "%DRV%\kernel*.img" 2>nul
+    if exist "%DRV%\start*.elf" (
+        echo Failed to delete start*.elf on %DRV%. Not ejecting.
+        pause
+        exit /b 1
+    )
+)
+
 echo Copying files ...
-robocopy "%SRC%" %DRV%\ /E /R:1 /W:1 /NP
+robocopy "%SRC%" %DRV%\ /E /R:1 /W:1 /NP %EXCLUDE%
 rem robocopy exit codes below 8 mean success
 if errorlevel 8 (
     echo Copy FAILED. Not ejecting.

@@ -10,8 +10,9 @@ booting this BSP, then write a USB host controller driver for the Synopsys Desig
 controller so keyboards, mice and USB Ethernet work.
 
 ## How we work (important)
-- Coding agent runs on the host PC in a git clone of this repo. It can read and edit files but
-  **cannot build or run anything inside the build VM**.
+- Coding agent runs on the host PC in a git clone of this repo. It can read and edit files; in the
+  build VM it can only run the fixed build jobs of `utils\vmbuild.py` (see "Network boot and test
+  automation").
 - The build happens in a Windows 7 VM (Platform Builder 7 + Visual Studio 2008 SP1) at
   `C:\WINCE700`. The repo is cloned in the VM at `C:\Dev\CEonPi`; each `platform\<name>` folder
   is junctioned into `C:\WINCE700\platform` (`mklink /J C:\WINCE700\platform\raspi1
@@ -249,6 +250,28 @@ controller so keyboards, mice and USB Ethernet work.
   behind a full speed hub is impossible on this core** (fails that device cleanly); stuck
   interrupt-IN channels must be halted turned to OUT; KITL costs ~30 ms per line, never log per
   transfer.
+
+## Network boot and test automation - working on a Pi 3 B and a Pi 1 B
+- **Read `docs/automation.md`** (the flow, everyday commands, setup, reference).
+  `python utils\netboot.py raspi2 Checked --window 16` serves the build's `sdcard` folder; the Pi's
+  card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
+- **`python utils\bench.py test raspi2 Release --build bsp`** builds, boots and runs `cputest`,
+  `memtest`, `--run "program args"` and a screenshot (2 min, exit code 0 = passed). The run's folder
+  has `overview.png`: the HDMI output from power on, from the capture card (OBS must be closed).
+- `python utils\bench.py boot raspi2 Release` power cycles the Pi, serves the image, logs the UART to
+  `temp/runs` and gives a verdict. It first shuts a running CE down through `testagent.exe`
+  (`BSP_TESTAGENT`; `bench.py info|restart|pair|run|start|get|put|screenshot|keys|type|mouse`; from
+  Git Bash with `MSYS_NO_PATHCONV=1`). `put` + `run` try a new exe without a new image.
+  `--reset-registry` for that boot (`cmdline.txt`
+  option `ce.resetreg`, OAL `cmdline.c`) after `platform.reg` changes. Settings in
+  `utils/bench.conf` (gitignored, holds the plug's key: never commit or print it).
+- `python utils\vmbuild.py full raspi1 Release` builds in the VM while the user has
+  `utils\vmbuild.bat` running there (`status` tells); also `bsp`, `dir <folder>`, `makeimg`. Use
+  `bsp` (36 s, `full` takes 5 min) unless catalog items or OS components changed. Ask
+  before building if the user may be using the IDE.
+- Traps: no DHCP option 43 on the router (the Pi then asks the router for the files); after a
+  network boot the LAN9514 needs a hardware reset or USB is dead (OAL `ResetUsedUsbHub`, Pi 3 B
+  only). `OALLogSerial` cuts lines at 128 characters.
 
 ## SD card driver (`sdhcbcm`) - working, PIO only
 - **Read `docs/sdhost.md` first.** Arasan eMMC (SDHCI) at `0x20300000`, GPU IRQ 62, thin PDD over

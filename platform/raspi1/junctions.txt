@@ -15,6 +15,7 @@ src\apps\raspinfok
 src\apps\sertest
 src\apps\memtest
 src\apps\cputest
+src\apps\testagent
 src\apps\vcaudiocpl
 src\apps\vdectest
 src\apps\voltray

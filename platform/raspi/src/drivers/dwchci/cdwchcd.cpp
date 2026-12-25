@@ -448,6 +448,8 @@ BOOL CDwcHcd::ResetAndEnablePort(IN const UCHAR port)
         LockHc();
         m_core.PortEnabled(dwHprt);
         UnlockHc();
+        // Also in Release images: the one sign in the log that USB came up
+        RETAILMSG(1, (TEXT("DWCHCI: root port enabled, HPRT0=0x%08x\r\n"), dwHprt));
         Sleep(DWC_RESET_RECOVERY_MS);
     }
     else

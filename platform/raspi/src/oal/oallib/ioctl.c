@@ -638,7 +638,7 @@ static int OALPropertyWaitReply(DWORD dwSent)
 //  come from the already-included nkintr.h / oemglobal.h.
 //
 #define RASPI_PROPERTY_RESPONSE_OK     0x80000000
-#define RASPI_PROPERTY_MAX_WORDS       8
+#define RASPI_PROPERTY_MAX_WORDS       512     // cmdline.c; the buffer has 1024
 
 // Codes of the last answer (buffer response code, tag response word, first
 // value), for callers that log why a tag failed (led.c).
@@ -1327,12 +1327,15 @@ BOOL OALIoCtlHalGetDeviceInfo(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 //  file system with the SD card as the bootable volume, docs\sdroot.md). TRUE
 //  would make it delete them and start again from the image defaults.
 //
-//  This board has no "clean registry" switch, so the answer is always "keep":
-//  *pOutBuffer = FALSE and the call returns FALSE (the i.MX31 BSP does the
-//  same). The kernel's "clean memory configuration" at every power-on is
-//  about RAM and must not wipe the card. To reset the registry, delete
-//  \Windows\Registry on the card from a PC.
+//  The answer is "keep" (*pOutBuffer = FALSE, the call returns FALSE; the
+//  i.MX31 BSP does the same) unless cmdline.txt asks for a reset (cmdline.c):
+//  ce.resetreg=system for the system hive, ce.resetreg=all for the user hives
+//  too. CE deletes the user profile folders with the user hives. The kernel's
+//  "clean memory configuration" at every power-on is about RAM and must not
+//  wipe the card.
 //
+extern BOOL OALCmdLineHas(const char *pszOption);
+
 #ifndef HIVECLEANFLAG_SYSTEM
 #define HIVECLEANFLAG_SYSTEM  1     // pwinreg.h
 #endif
@@ -1344,15 +1347,21 @@ BOOL OALIoCtlHalGetHiveCleanFlag(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 								 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize)
 {
 	DWORD dwFlag = 0;
+	BOOL fReset = FALSE;
 
 	UNREFERENCED_PARAMETER(code);
 
 	if ((pInpBuffer != NULL) && (inpSize >= sizeof(DWORD)))
 		dwFlag = *(DWORD *)pInpBuffer;
 
+	if (dwFlag == HIVECLEANFLAG_SYSTEM)
+		fReset = OALCmdLineHas("ce.resetreg=system") || OALCmdLineHas("ce.resetreg=all");
+	else if (dwFlag == HIVECLEANFLAG_USERS)
+		fReset = OALCmdLineHas("ce.resetreg=all");
+
 	if ((pOutBuffer != NULL) && (outSize >= sizeof(BOOL)))
 	{
-		*(BOOL *)pOutBuffer = FALSE;
+		*(BOOL *)pOutBuffer = fReset;
 		if (pOutSize != NULL)
 			*pOutSize = sizeof(BOOL);
 	}
@@ -1361,9 +1370,10 @@ BOOL OALIoCtlHalGetHiveCleanFlag(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 		*pOutSize = 0;
 	}
 
-	OALMSG(1, (L"[OAL] Hive clean flag %u (%s): keep hives\r\n", dwFlag,
+	OALMSG(1, (L"[OAL] Hive clean flag %u (%s): %s hives\r\n", dwFlag,
 		(dwFlag == HIVECLEANFLAG_SYSTEM) ? L"system" :
-		(dwFlag == HIVECLEANFLAG_USERS) ? L"users" : L"unknown"));
+		(dwFlag == HIVECLEANFLAG_USERS) ? L"users" : L"unknown",
+		fReset ? L"RESET" : L"keep"));
 
-	return FALSE;
+	return fReset;
 }
