@@ -167,8 +167,13 @@ The folder in `temp/runs` gets `clip.mp4` (the part that was played), `player.pn
 `play.png` (HDMI) and `video.ts`. Do not judge the sync from `video.ts`: the capture setup records the
 sound about 260 ms late, which the test subtracts.
 
-Open problem: on the Pi 1 B this test fails with a 640x480 clip. The picture stalls for 1.6 s in the
-first 5 s and then runs behind; the cause is not known.
+**Take no agent screenshot while the picture is being judged.** On a Pi 1 B at 1920x1080 its copy of the
+screen (16 to 24 bits, pixel by pixel in vc4disp) stops the video for 1.6 s, and the player then needs
+more than 15 s to get back in step. The test takes `player.png` after the compared part for this reason.
+
+Open question: 1 of 8 runs on the Pi 1 B failed (match 0.82) although its `video.ts` shows a smooth
+picture and passes the same comparison afterwards. The cause is not known. If a run fails, look at
+`video.ts` before blaming the Pi.
 
 ## Remote control
 

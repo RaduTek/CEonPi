@@ -388,14 +388,16 @@ def play_clip(address, key, recorder, folder):
     started = time.monotonic()
     agent.start(address, key, "ceplayer " + PLAY_REMOTE)
     try:
-        time.sleep(playback.LEAD_S)
+        # The screenshot holds up drawing, and with it the video, for 1.6 s on
+        # a Pi 1: take it after the part that is compared, before the clip ends
+        end = started + playback.duration(clip) - playback.TAIL_S
+        time.sleep(max(0, end - time.monotonic()))
+        recorder.still(os.path.join(folder, "play.png"))
         picture = agent.capture(address, key)
         agent.save(os.path.join(folder, "player.png"), agent.png(*picture))
         box = playback.find_video(*picture)
         if not box:
             raise playback.PlaybackError("no video in the player's window (player.png)")
-        time.sleep(max(0, started + PLAY_SECONDS + 1 - time.monotonic()))
-        recorder.still(os.path.join(folder, "play.png"))
     finally:
         agent.keys(address, key, [agent.parse_chord("alt+f4")])
     if recorder.segments[-1][0] != segment:
