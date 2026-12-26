@@ -246,7 +246,7 @@ controller so keyboards, mice and USB Ethernet work.
 - Core 2.80a at `0x20980000`, `SYSINTR_USBHOST` = 17 (VideoCore IRQ 9), `DmaBusOffset` 0x40000000,
   60 MHz UTMI PHY. Control/bulk/interrupt pipes, hubs with split transactions; isochronous OUT
   for full speed devices (`cisoch.cpp`), no isochronous IN. CE's `usbaudio.dll` (`SYSGEN_USB_AUDIO`) plays
-  on a USB DAC through it; it is not the default device (`bench.py tone --device 1`).
+  on a USB DAC through it; `voltray` makes it the default device when it is plugged in.
 - Traps (details in `docs/usb.md`): check `DISCONNINT`/`CONNDET` against `HPRT0.CONNSTS`; splits only
   when the root port runs at HIGH speed (`m_fDoSplit` must not key off `ttContext`); **low speed
   behind a full speed hub is impossible on this core** (fails that device cleanly); stuck

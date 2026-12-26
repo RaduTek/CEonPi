@@ -7,8 +7,23 @@
 // The slider has 6 ticks (0, 20, ..., 100 %) like the Volume & Sounds
 // control panel, but moves in 1 % steps. When the slider is released at a
 // new level the default system sound plays (unless muted). The popup closes
-// when it loses focus or on Esc. Right click: menu with "Volume & Sounds
-// Settings" (opens that control panel applet) and Exit.
+// when it loses focus or on Esc. Right click: menu with the audio output
+// devices, "Volume & Sounds Settings" and "VideoCore Audio Settings" (they
+// open those control panel applets) and Exit.
+//
+// Output devices: picking one makes it the default device, for all programs
+// that do not ask for a certain one. CE then numbers it 0. CE forgets the
+// choice at a restart, so it is saved (HKCU\Software\CEonPi\VolTray "Device",
+// the wave device's name) and made again at start; a USB device may appear
+// later than this program, so it waits for it a while.
+//
+// A USB audio device that is plugged in becomes the default device; when it is
+// unplugged, the default goes back to the device used before. This does not
+// change the saved choice, which counts at start: a USB device that is there
+// from the start only takes over if it is the saved choice or there is none.
+// All of this uses CE's interfaces only: usbaudio.dll registers its wave
+// device at the first attach and keeps it; its device topology property tells
+// whether a USB device is attached, and it sends a message when that changes.
 //
 // The tray icon changes only when mute is switched; the tooltip's level is
 // refreshed when the popup closes (updating the tray on every slider move
@@ -27,6 +42,11 @@
 #include <commctrl.h>
 #include <shellapi.h>
 #include <mmsystem.h>
+#include <msgqueue.h>
+#include <pnp.h>
+#include <initguid.h>
+#include <wavertgctrl.h>
+#include <wavetopologyguids.h>
 #include "resource.h"
 
 #define WM_TRAYNOTIFY       (WM_USER + 1)
@@ -34,6 +54,15 @@
 #define TIMER_TRAY_RETRY    1
 #define TIMER_KEY_SAVE      2           // debounce registry/tooltip update after volume keys
 #define TIMER_KEY_REPEAT    3           // key repeat while Volume Up/Down is held
+
+#define TIMER_DEVICE        4           // wait for the saved output device
+#define DEVICE_RETRY_MS     2000
+#define DEVICE_RETRIES      30
+
+#define TIMER_USB           5           // wait for the wave device of a new USB device
+#define USB_RETRY_MS        500
+#define USB_RETRIES         20
+#define USB_START_MS        15000       // USB devices found this soon were there at start
 
 #define HOTKEY_VOL_MUTE     1
 #define HOTKEY_VOL_DOWN     2
@@ -50,6 +79,7 @@
 #define REG_CPL_VOLUME      L"Volume"
 #define REG_APP_KEY         L"Software\\CEonPi\\VolTray"
 #define REG_APP_MUTE        L"Mute"
+#define REG_APP_DEVICE      L"Device"
 
 // Volume & Sounds: applet 10 (CPL_Sounds) of cplmain.cpl, started the way
 // Explorer's Start menu starts applets (ctlpnl.exe "<cpl>,<index>"). The
@@ -59,7 +89,7 @@
 #define CPL_LAUNCHER        L"ctlpnl.exe"
 #define CPL_SOUNDS          L"cplmain.cpl,10"
 
-// "Audio Destination Settings": the VideoCore audio applet (vcaudiocpl.cpl,
+// "VideoCore Audio Settings": the VideoCore audio applet (vcaudiocpl.cpl,
 // only in images with BSP_VCAUDIO). The menu item is removed when the file
 // is not there.
 #define CPL_AUDIODEST_FILE  L"\\Windows\\vcaudiocpl.cpl"
@@ -79,6 +109,13 @@ static BOOL      g_fTrayAdded;
 static DWORD     g_dwHiddenAt;          // tick count when the popup last closed
 static int       g_nSoundLevel;         // level the feedback sound last played at
 static UINT      g_nTrayRetries;
+static UINT      g_nDeviceRetries;
+static UINT      g_nUsbRetries;
+static BOOL      g_fUsbConnected;
+static DWORD     g_dwStartedAt;
+static HANDLE    g_hUsbQueue;           // attach and detach messages of usbaudio.dll
+static BOOL      g_fUsbQueueSet;        // it knows the queue
+static WCHAR     g_szOther[MAXPNAMELEN];    // last default device that was not USB
 static BOOL      g_fKeySavePending;
 static int       g_idRepeatKey;         // HOTKEY_VOL_UP/DOWN while held, 0 otherwise
 
@@ -158,6 +195,270 @@ static void SaveState(void)
     if (!RegReadDword(HKEY_CURRENT_USER, REG_APP_KEY, REG_APP_MUTE, &dwOld) ||
         (dwOld != 0) != (g_fMute != 0))
         RegWriteDword(HKEY_CURRENT_USER, REG_APP_KEY, REG_APP_MUTE, g_fMute ? 1 : 0);
+}
+
+// ---------------------------------------------------------------------------
+// Output devices
+// ---------------------------------------------------------------------------
+static BOOL RegReadString(HKEY hRoot, LPCWSTR pszKey, LPCWSTR pszValue, WCHAR *psz, DWORD cch)
+{
+    HKEY hKey;
+    DWORD dwType, dwSize = (cch - 1) * sizeof(WCHAR);
+    BOOL fOk = FALSE;
+
+    memset(psz, 0, cch * sizeof(WCHAR));
+    if (RegOpenKeyEx(hRoot, pszKey, 0, 0, &hKey) == ERROR_SUCCESS) {
+        fOk = RegQueryValueEx(hKey, pszValue, NULL, &dwType, (LPBYTE)psz, &dwSize) ==
+                  ERROR_SUCCESS && dwType == REG_SZ;
+        RegCloseKey(hKey);
+    }
+    return fOk;
+}
+
+static void SaveDevice(LPCWSTR pszName)
+{
+    HKEY hKey;
+    DWORD dwDisp;
+
+    if (RegCreateKeyEx(HKEY_CURRENT_USER, REG_APP_KEY, 0, NULL, 0, 0, NULL, &hKey, &dwDisp) ==
+        ERROR_SUCCESS) {
+        RegSetValueEx(hKey, REG_APP_DEVICE, 0, REG_SZ, (const BYTE *)pszName,
+                      (wcslen(pszName) + 1) * sizeof(WCHAR));
+        RegCloseKey(hKey);
+        RegFlushKey(HKEY_CURRENT_USER);
+    }
+}
+
+static UINT GetDefaultDevice(void)
+{
+    DWORD dwId = 0, dwFlags = 0;
+
+    if (waveOutMessage((HWAVEOUT)WAVE_MAPPER, DRVM_MAPPER_PREFERRED_GET, (DWORD)&dwId,
+                       (DWORD)&dwFlags) != MMSYSERR_NOERROR)
+        return 0;
+    return dwId;
+}
+
+static BOOL SetDefaultDevice(UINT uDevice)
+{
+    if (waveOutMessage((HWAVEOUT)WAVE_MAPPER, DRVM_MAPPER_PREFERRED_SET, uDevice, 0) !=
+        MMSYSERR_NOERROR)
+        return FALSE;
+    // Device 0 is another one now: give it our level and mute state
+    ApplyVolume();
+    return TRUE;
+}
+
+static BOOL IsUsbDevice(UINT uDevice)
+{
+    DTP_DEVICE_DESCRIPTOR desc;
+    ULONG cb = 0;
+
+    memset(&desc, 0, sizeof(desc));
+    return waveOutGetProperty(uDevice, &MM_PROPSET_DEVTOPOLOGY, MM_PROP_DEVTOPOLOGY_DEVICE_DESCRIPTOR,
+                              NULL, 0, &desc, sizeof(desc), &cb) == MMSYSERR_NOERROR &&
+           IsEqualGUID(desc.guidDevClass, WAVE_DEVCLASS_USBAUDIO);
+}
+
+// The wave device of USB audio, attached or not. FALSE: none was attached yet.
+static BOOL FindUsbDevice(UINT *puDevice)
+{
+    UINT i, n = waveOutGetNumDevs();
+
+    for (i = 0; i < n; i++) {
+        if (IsUsbDevice(i)) {
+            *puDevice = i;
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+static BOOL UsbConnected(void)
+{
+    DTP_ENDPOINT_DESCRIPTOR ep;
+    DWORD dwIndex = 0;
+    ULONG cb = 0;
+    UINT uDevice;
+
+    memset(&ep, 0, sizeof(ep));
+    return FindUsbDevice(&uDevice) &&
+           waveOutGetProperty(uDevice, &MM_PROPSET_DEVTOPOLOGY, MM_PROP_DEVTOPOLOGY_ENDPOINT_DESCRIPTOR,
+                              &dwIndex, sizeof(dwIndex), &ep, sizeof(ep), &cb) == MMSYSERR_NOERROR &&
+           ep.fAttached;
+}
+
+// Makes the USB device the default.
+static void SwitchToUsb(void)
+{
+    WAVEOUTCAPS caps;
+    UINT uUsb, uDefault = GetDefaultDevice();
+
+    if (!FindUsbDevice(&uUsb))
+        return;
+    if (uUsb == uDefault) {
+        ApplyVolume();              // the only device: it has not had our level yet
+        return;
+    }
+    if (waveOutGetDevCaps(uDefault, &caps, sizeof(caps)) == MMSYSERR_NOERROR)
+        wcscpy(g_szOther, caps.szPname);
+    SetDefaultDevice(uUsb);
+}
+
+// The USB device is gone: if it was the default, take the one used before it,
+// or the first other one.
+static void SwitchFromUsb(void)
+{
+    WAVEOUTCAPS caps;
+    UINT i, n = waveOutGetNumDevs(), uNew = n;
+
+    if (!IsUsbDevice(GetDefaultDevice()))
+        return;
+    for (i = 0; i < n; i++) {
+        if (IsUsbDevice(i) || waveOutGetDevCaps(i, &caps, sizeof(caps)) != MMSYSERR_NOERROR)
+            continue;
+        if (uNew == n || wcscmp(caps.szPname, g_szOther) == 0)
+            uNew = i;
+    }
+    if (uNew < n)
+        SetDefaultDevice(uNew);
+}
+
+static BOOL HasSavedDevice(void)
+{
+    WCHAR sz[MAXPNAMELEN];
+
+    return RegReadString(HKEY_CURRENT_USER, REG_APP_KEY, REG_APP_DEVICE, sz, MAXPNAMELEN) &&
+           sz[0] != 0;
+}
+
+// A USB audio device may have come or gone. FALSE: usbaudio.dll has no wave
+// device (yet).
+static BOOL UsbChanged(void)
+{
+    UINT uDevice;
+    BOOL fConnected;
+
+    if (!FindUsbDevice(&uDevice))
+        return FALSE;
+    // Register before asking for the state, so that no change is missed. The
+    // driver stays loaded: once is enough.
+    if (!g_fUsbQueueSet && g_hUsbQueue)
+        g_fUsbQueueSet = waveOutSetProperty(uDevice, &MM_PROPSET_DEVTOPOLOGY,
+                                            MM_PROP_DEVTOPOLOGY_EVTMSG_REGISTER, NULL, 0, &g_hUsbQueue,
+                                            sizeof(g_hUsbQueue)) == MMSYSERR_NOERROR;
+    fConnected = UsbConnected();
+    if (fConnected != g_fUsbConnected) {
+        g_fUsbConnected = fConnected;
+        if (!fConnected)
+            SwitchFromUsb();
+        else if (GetTickCount() - g_dwStartedAt >= USB_START_MS || !HasSavedDevice())
+            SwitchToUsb();          // otherwise RestoreDevice decides
+    }
+    return TRUE;
+}
+
+static HANDLE CreateReadQueue(DWORD cbMessage)
+{
+    MSGQUEUEOPTIONS opt;
+
+    memset(&opt, 0, sizeof(opt));
+    opt.dwSize        = sizeof(opt);
+    opt.dwMaxMessages = 8;
+    opt.cbMaxMessage  = cbMessage;
+    opt.bReadAccess   = TRUE;
+    return CreateMsgQueue(NULL, &opt);
+}
+
+// The messages only say that something changed.
+static void EmptyQueue(HANDLE hQueue)
+{
+    BYTE ab[sizeof(DEVDETAIL) + MAX_DEVCLASS_NAMELEN * sizeof(WCHAR) + DTP_EVTMSG_SIZE_MAX];
+    DWORD cb, dwFlags;
+
+    while (ReadMsgQueue(hQueue, ab, sizeof(ab), &cb, 0, &dwFlags))
+        ;
+}
+
+// TRUE: done, or nothing to do. FALSE: the saved device is not there (yet).
+static BOOL RestoreDevice(void)
+{
+    WAVEOUTCAPS caps;
+    WCHAR szSaved[MAXPNAMELEN];
+    UINT i, n = waveOutGetNumDevs();
+
+    if (!RegReadString(HKEY_CURRENT_USER, REG_APP_KEY, REG_APP_DEVICE, szSaved, MAXPNAMELEN) ||
+        szSaved[0] == 0)
+        return TRUE;
+    for (i = 0; i < n; i++) {
+        if (waveOutGetDevCaps(i, &caps, sizeof(caps)) == MMSYSERR_NOERROR &&
+            wcscmp(caps.szPname, szSaved) == 0) {
+            if (IsUsbDevice(i) && !UsbConnected())
+                return FALSE;           // unplugged
+            if (i != GetDefaultDevice())
+                SetDefaultDevice(i);
+            return TRUE;
+        }
+    }
+    return FALSE;
+}
+
+// The menu text of a device. FALSE if it is a USB device that is unplugged
+// (CE keeps its wave device).
+static BOOL DeviceLabel(UINT uDevice, const WAVEOUTCAPS *pCaps, WCHAR *pszLabel, DWORD cchLabel)
+{
+    LPCWSTR p = pCaps->szPname;
+    BOOL fPresent = TRUE;
+    DWORD i = 0;
+
+    if (IsUsbDevice(uDevice)) {
+        fPresent = UsbConnected();
+        p = fPresent ? L"USB audio" : L"USB audio (not connected)";
+    }
+    for (; *p != 0 && i + 2 < cchLabel; p++) {
+        if (*p == L'&')             // not a menu shortcut
+            pszLabel[i++] = L'&';
+        pszLabel[i++] = *p;
+    }
+    pszLabel[i] = 0;
+    return fPresent;
+}
+
+// Puts the list on top of the menu, the default device marked.
+static void AddDeviceMenu(HMENU hMenu)
+{
+    WAVEOUTCAPS caps;
+    WCHAR szLabel[2 * MAXPNAMELEN];
+    UINT i, n = waveOutGetNumDevs(), uDefault = GetDefaultDevice(), uPos = 0, uFlags;
+
+    if (n > MAX_DEVICES)
+        n = MAX_DEVICES;
+    if (n == 0)
+        return;
+    InsertMenu(hMenu, uPos++, MF_BYPOSITION | MF_STRING | MF_GRAYED, 0, L"Audio Output Device:");
+    for (i = 0; i < n; i++) {
+        if (waveOutGetDevCaps(i, &caps, sizeof(caps)) != MMSYSERR_NOERROR)
+            continue;
+        uFlags = MF_BYPOSITION | MF_STRING;
+        if (!DeviceLabel(i, &caps, szLabel, sizeof(szLabel) / sizeof(szLabel[0])))
+            uFlags |= MF_GRAYED;
+        InsertMenu(hMenu, uPos++, uFlags, IDM_DEVICE + i, szLabel);
+        if (i == uDefault)
+            CheckMenuRadioItem(hMenu, uPos - 1, uPos - 1, uPos - 1, MF_BYPOSITION);
+    }
+    InsertMenu(hMenu, uPos, MF_BYPOSITION | MF_SEPARATOR, 0, NULL);
+}
+
+static void PickDevice(UINT uDevice)
+{
+    WAVEOUTCAPS caps;
+
+    KillTimer(g_hwndMain, TIMER_DEVICE);    // the user has chosen
+    KillTimer(g_hwndMain, TIMER_USB);
+    if (waveOutGetDevCaps(uDevice, &caps, sizeof(caps)) != MMSYSERR_NOERROR)
+        return;
+    if (uDevice == GetDefaultDevice() || SetDefaultDevice(uDevice))
+        SaveDevice(caps.szPname);
 }
 
 // ---------------------------------------------------------------------------
@@ -342,6 +643,7 @@ static void ShowTrayMenu(void)
         return;
     if (GetFileAttributes(CPL_AUDIODEST_FILE) == 0xFFFFFFFF)
         DeleteMenu(GetSubMenu(hMenu, 0), IDM_AUDIODEST, MF_BYCOMMAND);
+    AddDeviceMenu(GetSubMenu(hMenu, 0));
     SetForegroundWindow(g_hwndMain);
     TrackPopupMenu(GetSubMenu(hMenu, 0),TPM_RIGHTALIGN | TPM_BOTTOMALIGN,
                    pt.x, pt.y, 0, g_hwndMain, NULL);
@@ -460,6 +762,12 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
             g_nTrayRetries++;
             if (g_fTrayAdded || g_nTrayRetries >= 30)   // give up after a minute
                 KillTimer(hwnd, TIMER_TRAY_RETRY);
+        } else if (wParam == TIMER_DEVICE) {
+            if (RestoreDevice() || ++g_nDeviceRetries >= DEVICE_RETRIES)
+                KillTimer(hwnd, TIMER_DEVICE);
+        } else if (wParam == TIMER_USB) {
+            if (UsbChanged() || ++g_nUsbRetries >= USB_RETRIES)
+                KillTimer(hwnd, TIMER_USB);
         } else if (wParam == TIMER_KEY_SAVE) {
             KillTimer(hwnd, TIMER_KEY_SAVE);
             g_fKeySavePending = FALSE;
@@ -481,6 +789,10 @@ static LRESULT CALLBACK MainWndProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM 
         return 0;
 
     case WM_COMMAND:
+        if (LOWORD(wParam) >= IDM_DEVICE && LOWORD(wParam) < IDM_DEVICE + MAX_DEVICES) {
+            PickDevice(LOWORD(wParam) - IDM_DEVICE);
+            return 0;
+        }
         switch (LOWORD(wParam)) {
         case IDM_SETTINGS:
             OpenCpl(CPL_SOUNDS);
@@ -517,7 +829,11 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
 {
     INITCOMMONCONTROLSEX icc;
     WNDCLASS wc;
-    HANDLE hMutex;
+    HANDLE hMutex, hNotify = NULL, ahQueue[2];
+    const GUID guidWave = { 0xe92bc203, 0x8354, 0x4043,     // CE_DRIVER_WAVEDEV_GUID
+                            { 0xa0, 0x6f, 0x2a, 0x17, 0x0b, 0xf6, 0xf2, 0x27 } };
+    DWORD dwWait;
+    BOOL fQuit = FALSE;
     MSG msg;
 
     // One instance only.
@@ -550,6 +866,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
 
     LoadState();
     ApplyVolume();
+    if (!RestoreDevice())
+        SetTimer(g_hwndMain, TIMER_DEVICE, DEVICE_RETRY_MS, NULL);
+    g_dwStartedAt = GetTickCount();
+    // [0]: new wave devices (the first USB device), [1]: usbaudio.dll's messages
+    ahQueue[0] = CreateReadQueue(sizeof(DEVDETAIL) + MAX_DEVCLASS_NAMELEN * sizeof(WCHAR));
+    ahQueue[1] = g_hUsbQueue = CreateReadQueue(DTP_EVTMSG_SIZE_MAX);
+    if (ahQueue[0])
+        hNotify = RequestDeviceNotifications(&guidWave, ahQueue[0], FALSE);
+    UsbChanged();
 
     RegisterHotKey(g_hwndMain, HOTKEY_VOL_MUTE, 0,         VK_VOLUME_MUTE);
     RegisterHotKey(g_hwndMain, HOTKEY_VOL_DOWN, MOD_KEYUP, VK_VOLUME_DOWN);
@@ -559,12 +884,40 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
     if (!g_fTrayAdded)
         SetTimer(g_hwndMain, TIMER_TRAY_RETRY, 2000, NULL);
 
-    while (GetMessage(&msg, NULL, 0, 0)) {
-        if (!IsDialogMessage(g_hdlg, &msg)) {
-            TranslateMessage(&msg);
-            DispatchMessage(&msg);
+    while (!fQuit) {
+        dwWait = MsgWaitForMultipleObjectsEx((ahQueue[0] && ahQueue[1]) ? 2 : 0, ahQueue, INFINITE,
+                                             QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (ahQueue[0] && ahQueue[1] && dwWait <= WAIT_OBJECT_0 + 1) {
+            EmptyQueue(ahQueue[dwWait - WAIT_OBJECT_0]);
+            KillTimer(g_hwndMain, TIMER_USB);
+            if (!UsbChanged()) {        // the wave API may see a new device later
+                g_nUsbRetries = 0;
+                SetTimer(g_hwndMain, TIMER_USB, USB_RETRY_MS, NULL);
+            }
+        }
+        while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                fQuit = TRUE;
+                break;
+            }
+            if (!IsDialogMessage(g_hdlg, &msg)) {
+                TranslateMessage(&msg);
+                DispatchMessage(&msg);
+            }
         }
     }
+    if (g_fUsbQueueSet) {
+        UINT uDevice;
+        if (FindUsbDevice(&uDevice))
+            waveOutSetProperty(uDevice, &MM_PROPSET_DEVTOPOLOGY, MM_PROP_DEVTOPOLOGY_EVTMSG_UNREGISTER,
+                               NULL, 0, &g_hUsbQueue, sizeof(g_hUsbQueue));
+    }
+    if (hNotify)
+        StopDeviceNotifications(hNotify);
+    if (ahQueue[0])
+        CloseMsgQueue(ahQueue[0]);
+    if (ahQueue[1])
+        CloseMsgQueue(ahQueue[1]);
 
     if (g_hIconOn)
         DestroyIcon(g_hIconOn);

@@ -187,9 +187,16 @@ CE's own class driver `usbaudio.dll` (core OS item "USB Audio Class Driver", `SY
 `public\common\oak\drivers\wavedev\wavedev2\usb`) plays through `dwchci`. The sample design has it for both
 BSPs. Tested with a TI PCM2704C DAC (08bb:27c4, 16-bit stereo).
 
-- The DAC is a wave device of its own, "Audio Output". With VideoCore audio in the image that one stays
+- The DAC is a wave device of its own, "Audio Output". Without `voltray`, VideoCore audio stays
   device 0 and the default. `audiotest -dev 1`, `bench.py tone --device 1`.
-- `audiotest -q -default 1` makes it the default (`DRVM_MAPPER_PREFERRED_SET`), so that media players
+- The volume tray icon's right-click menu (`voltray`) lists the output devices, the DAC as "USB audio"; picking
+  one makes it the default, and voltray does it again after a restart. CE registers the wave device at the first
+  attach and keeps it after unplugging; voltray then greys it out.
+- voltray switches by itself: to the USB device when one is plugged in, back to the device used before when it is
+  unplugged. The saved menu choice is not changed by this and decides at start; without one, a USB device that is
+  attached at start is used. It learns of changes from CE only: `usbaudio.dll`'s device topology property
+  (`MM_PROPSET_DEVTOPOLOGY`, `wavertgctrl.h`) and the arrival of its wave device (`RequestDeviceNotifications`).
+- `audiotest -q -default 1` does the same without saving it (`DRVM_MAPPER_PREFERRED_SET`), so that media players
   use it too. This **renumbers the devices**: the default one is always device 0, VideoCore audio becomes
   device 1, and the same command switches back. A restart undoes the choice.
 - Unplugging during playback: Media Player goes to Stopped; plugged in again, the DAC plays again.
