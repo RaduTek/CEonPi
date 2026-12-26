@@ -309,10 +309,12 @@ controller so keyboards, mice and USB Ethernet work.
   answer EOS for VC-1/MPEG-4 (time out). MPEG-2/VC-1 need a firmware licence; the user's local
   `start.elf` patch must never be committed (`LICENCE.broadcom`).
 
-## OpenGL ES 2.0 (`src\gles`) - off-screen works, no windows yet
+## OpenGL ES 2.0 (`src\gles`) - off-screen and windows work
 - **Read `docs/opengles.md`.** `libEGL.dll` (Broadcom's client from Raspberry Pi userland + our CE
   layers, all state) and `libGLESv2.dll` (jump stubs) over `vchiq.dll`; the GL server is in
   `start.elf` (not in `start_cd.elf`). Items `BSP_GLES`, `BSP_GLESTEST` (`glestest`, `gltest`).
+- A window surface is a dispmanx plane above the desktop and video (`ce_window.cpp`): it covers menus and
+  dialogs, and screenshots do not show it (use `bench.py capture`).
 - Traps: the firmware compiles shaders at link time (`GL_COMPILE_STATUS` is always 1); a process
   cannot end while a thread of it waits in `IOCTL_VCHIQ_MSG_RECV` (no `INFINITE` in background
   threads); upstream files stay as unchanged as possible (list in `src\gles\README.txt`).

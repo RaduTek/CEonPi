@@ -3,8 +3,8 @@
 // libEGL.dll, CEonPi. The counterpart of upstream's
 // common\linux\khrn_client_platform_linux.c.
 //
-// Off-screen (pbuffer) surfaces only so far: windows and bitmaps are refused
-// with EGL_BAD_NATIVE_WINDOW / EGL_BAD_NATIVE_PIXMAP.
+// Windows are in ce_window.cpp. Bitmaps are refused with
+// EGL_BAD_NATIVE_PIXMAP.
 //
 #include "interface/khronos/common/khrn_client_platform.h"
 #include "interface/khronos/common/khrn_client.h"
@@ -39,7 +39,7 @@ extern "C" BOOL WINAPI DllMain(HANDLE hInstance, DWORD dwReason, LPVOID)
     case DLL_PROCESS_ATTACH:
         g_hInstance = (HINSTANCE)hInstance;
         // TLS slot and mutexes only; the device is opened by eglGetDisplay
-        return client_process_attach();
+        return CeWindowInit() && client_process_attach();
 
     case DLL_THREAD_DETACH:
         if (vcos_tls_get(client_tls) != NULL) client_thread_detach(NULL);
@@ -125,7 +125,7 @@ void platform_memcpy(void *pDest, const void *pSrc, size_t cb)
 }
 
 //------------------------------------------------------------------------------
-// Display, windows, bitmaps
+// Display, bitmaps
 //
 
 // Applications pass EGL_DEFAULT_DISPLAY or a device context; there is one
@@ -135,26 +135,12 @@ EGLDisplay khrn_platform_set_display_id(EGLNativeDisplayType)
     return CeRpcOpen() ? (EGLDisplay)1 : EGL_NO_DISPLAY;
 }
 
-uint32_t platform_get_handle(EGLDisplay, EGLNativeWindowType)
-{
-    return PLATFORM_WIN_NONE;
-}
-
-void platform_get_dimensions(EGLDisplay, EGLNativeWindowType, uint32_t *width, uint32_t *height,
-    uint32_t *swapchain_count)
-{
-    *width = 0;
-    *height = 0;
-    *swapchain_count = 0;
-}
-
 uint32_t khrn_platform_get_window_position(EGLNativeWindowType)
 {
     return 0;
 }
 
 void platform_surface_update(uint32_t) {}
-void platform_destroy_winhandle(void *, uint32_t) {}
 void platform_dequeue(EGLDisplay, EGLNativeWindowType) {}
 void egl_gce_win_change_image(void) {}
 

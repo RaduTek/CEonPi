@@ -30,4 +30,5 @@ TARGETLIBS= \
 
 SOURCES= \
     ce_rpc.cpp \
-    ce_platform.cpp
+    ce_platform.cpp \
+    ce_window.cpp

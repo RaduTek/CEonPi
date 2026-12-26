@@ -1,7 +1,7 @@
 OpenGL ES client for the VideoCore IV
 =====================================
 
-interface\khronos and helpers\v3d are Broadcom's client library from
+interface\khronos, interface\peer and helpers\v3d are Broadcom's client library from
 Raspberry Pi userland (https://github.com/raspberrypi/userland), commit
 a54a0dbb2b8dcf9bafdddfc9a9374fb51d97e976, under the BSD licence in
 LICENCE.txt. The Khronos headers in interface\khronos\include have their own

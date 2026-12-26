@@ -25,6 +25,7 @@
 
 // Compiling a large shader or a glFinish may take a while
 #define ANSWER_TIMEOUT_MS       30000
+#define MESSAGE_TIMEOUT_MS      5000    // CeRpcMessage
 
 // A process cannot end while a thread waits in the driver, so not INFINITE
 #define KHAN_WAIT_MS            200
@@ -50,14 +51,14 @@ static void Dead(const char *pszWhat, DWORD dwError)
     g_fDead = TRUE;
 }
 
-static DWORD OpenService(DWORD dwFourCC)
+static DWORD OpenService(DWORD dwFourCC, WORD wVersion)
 {
     VCHIQ_SERVICE_OPEN_IN in;
     DWORD hService = 0, cb = 0;
 
     in.dwFourCC = dwFourCC;
-    in.wVersion = VC_KHRN_VERSION;
-    in.wVersionMin = VC_KHRN_VERSION;
+    in.wVersion = wVersion;
+    in.wVersionMin = wVersion;
     if (!DeviceIoControl(g_hDev, IOCTL_VCHIQ_SERVICE_OPEN, &in, sizeof(in), &hService,
         sizeof(hService), &cb, NULL)) return 0;
     return hService;
@@ -113,9 +114,9 @@ static BOOL Open(void)
         Dead("opening VCQ1:", GetLastError());
         return FALSE;
     }
-    g_hKhan = OpenService(VCHIQ_FOURCC('K', 'H', 'A', 'N'));
-    g_hKhrn = OpenService(VCHIQ_FOURCC('K', 'H', 'R', 'N'));
-    g_hKhhn = OpenService(VCHIQ_FOURCC('K', 'H', 'H', 'N'));
+    g_hKhan = OpenService(VCHIQ_FOURCC('K', 'H', 'A', 'N'), VC_KHRN_VERSION);
+    g_hKhrn = OpenService(VCHIQ_FOURCC('K', 'H', 'R', 'N'), VC_KHRN_VERSION);
+    g_hKhhn = OpenService(VCHIQ_FOURCC('K', 'H', 'H', 'N'), VC_KHRN_VERSION);
     if (g_hKhan == 0 || g_hKhrn == 0 || g_hKhhn == 0) {
         Dead("opening the firmware's OpenGL ES services", GetLastError());
         CloseHandle(g_hDev);
@@ -143,6 +144,26 @@ BOOL CeRpcOpen(void)
     fOk = Open();
     platform_mutex_release(&g_mutex);
     return fOk;
+}
+
+DWORD CeRpcOpenService(DWORD dwFourCC, WORD wVersion)
+{
+    return CeRpcOpen() ? OpenService(dwFourCC, wVersion) : 0;
+}
+
+BOOL CeRpcMessage(DWORD hService, const void *pv, DWORD cb, void *pvReply, DWORD cbReply)
+{
+    struct { VCHIQ_MSG_SEND_HDR hdr; DWORD dw[32]; } msg;
+    DWORD cbRet = 0;
+
+    if (cb > sizeof(msg.dw)) return FALSE;
+    msg.hdr.hService = hService;
+    msg.hdr.cbData = cb;
+    memcpy(msg.dw, pv, cb);
+    if (!DeviceIoControl(g_hDev, IOCTL_VCHIQ_MSG_SEND, &msg, sizeof(msg.hdr) + cb, NULL, 0,
+        &cbRet, NULL)) return FALSE;
+    return cbReply == 0 ||
+        (RecvMsg(hService, pvReply, cbReply, MESSAGE_TIMEOUT_MS, &cbRet) && cbRet == cbReply);
 }
 
 static DWORD Service(CLIENT_THREAD_STATE_T *thread)

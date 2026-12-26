@@ -3,6 +3,7 @@
 // (glestest.exe).
 //
 //   glestest [-n loops] [-hold]
+//   glestest -window [-seconds n]
 //
 // Draws off-screen, reads the pixels back and compares them:
 //
@@ -18,6 +19,10 @@
 // -n repeats everything, each time with new contexts and surfaces. -hold
 // fills some GPU memory and waits to be killed (test of the cleanup).
 // Exit code 0 = all passed.
+//
+// -window draws in a window and takes it through the stages in WindowTest, n
+// seconds each. Only the HDMI output shows the result: the pixels are on a
+// display plane, not in the desktop's memory.
 //
 #include <windows.h>
 #include <stdio.h>
@@ -566,9 +571,148 @@ static int Hold(void)
     return 1;
 }
 
+//------------------------------------------------------------------------------
+// On-screen test
+//
+
+static void Box(int x, int y, int cx, int cy, float r, float g, float b)
+{
+    glScissor(x, y, cx, cy);
+    glClearColor(r, g, b, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+}
+
+static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
+{
+    return DefWindowProc(hWnd, msg, wParam, lParam);
+}
+
+// Dark blue; corners white (top left), yellow (top right), cyan (bottom
+// left), magenta (bottom right); a triangle with its tip up; a moving bar
+static void DrawWindow(int cx, int cy, int nFrame)
+{
+    glViewport(0, 0, cx, cy);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.0f, 0.0f, 0.25f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glEnable(GL_SCISSOR_TEST);
+    Box(0, cy - 40, 40, 40, 1, 1, 1);
+    Box(cx - 40, cy - 40, 40, 40, 1, 1, 0);
+    Box(0, 0, 40, 40, 0, 1, 1);
+    Box(cx - 40, 0, 40, 40, 1, 0, 1);
+    Box(nFrame * 4 % cx, 50, 20, 20, 1, 0.5f, 0);
+}
+
+static int WindowTest(int nSeconds)
+{
+    // x, y, client size (0 = keep), what to do
+    static const struct { LPCWSTR psz; int x, y, cx, cy; BOOL fShow, fDraw; int nInterval; BOOL fCover; } s_st[] = {
+        { L"640x480 at 200,100",            200,  100, 640, 480, TRUE,  TRUE,  1 },
+        { L"moved to 1000,400",             1000, 400, 640, 480, TRUE,  TRUE,  1 },
+        { L"resized to 800x300",            500,  300, 800, 300, TRUE,  TRUE,  1 },
+        { L"over the top left edge",       -200, -150, 640, 480, TRUE,  TRUE,  1 },
+        { L"over the bottom right edge",    1500, 800, 640, 480, TRUE,  TRUE,  1 },
+        { L"hidden",                        200,  100, 640, 480, FALSE, TRUE,  1 },
+        { L"moved without drawing",         600,  200, 640, 480, TRUE,  FALSE, 1 },
+        { L"as fast as possible",           600,  200, 640, 480, TRUE,  TRUE,  0 },
+        { L"behind a grey window",          600,  200, 640, 480, TRUE,  TRUE,  1, TRUE },
+    };
+    static const EGLint s_config[] = {
+        EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE };
+    static const EGLint s_context[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
+    static const GLfloat s_v[] = { -0.6f, -0.6f, 0.6f, -0.6f, 0.0f, 0.8f };
+    const DWORD dwStyle = WS_CAPTION | WS_SYSMENU;
+    WNDCLASS wc;
+    HWND hWnd, hCover = NULL;
+    MSG msg;
+    RECT rc;
+    EGLDisplay dpy;
+    EGLSurface surf = EGL_NO_SURFACE;
+    EGLContext ctx = EGL_NO_CONTEXT;
+    EGLConfig config;
+    EGLint n = 0, cxSurf = 0, cySurf = 0;
+    DWORD dwStart, dwMs;
+    int i, nFrame = 0, nFirst, nFailed = 0;
+    GLuint prog;
+
+    memset(&wc, 0, sizeof(wc));
+    wc.lpfnWndProc = WndProc;
+    wc.hInstance = GetModuleHandle(NULL);
+    wc.hbrBackground = (HBRUSH)GetStockObject(GRAY_BRUSH);
+    wc.lpszClassName = L"glestest";
+    RegisterClass(&wc);
+    hWnd = CreateWindowEx(0, wc.lpszClassName, L"glestest", dwStyle, 200, 100, 640, 480, NULL,
+        NULL, wc.hInstance, NULL);
+    dpy = eglGetDisplay((EGLNativeDisplayType)EGL_DEFAULT_DISPLAY);
+    if (hWnd == NULL || !eglInitialize(dpy, NULL, NULL) ||
+        !eglChooseConfig(dpy, s_config, &config, 1, &n) || n == 0 ||
+        (surf = eglCreateWindowSurface(dpy, config, (EGLNativeWindowType)hWnd, NULL)) == EGL_NO_SURFACE ||
+        (ctx = eglCreateContext(dpy, config, EGL_NO_CONTEXT, s_context)) == EGL_NO_CONTEXT ||
+        !eglMakeCurrent(dpy, surf, surf, ctx)) {
+        Log(L"set-up of the window failed: EGL error %x, %d configs\r\nFAILED\r\n",
+            eglGetError(), n);
+        return 1;
+    }
+    prog = Program(s_vsPlain, s_fsColor);
+    glUniform4f(glGetUniformLocation(prog, "color"), 0.0f, 0.8f, 0.0f, 1.0f);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, s_v);
+    glEnableVertexAttribArray(0);
+
+    for (i = 0; i < sizeof(s_st) / sizeof(s_st[0]); i++) {
+        SetRect(&rc, 0, 0, s_st[i].cx, s_st[i].cy);
+        AdjustWindowRectEx(&rc, dwStyle, FALSE, 0);
+        ShowWindow(hWnd, s_st[i].fShow ? SW_SHOW : SW_HIDE);
+        SetWindowPos(hWnd, HWND_TOP, s_st[i].x, s_st[i].y, rc.right - rc.left, rc.bottom - rc.top, 0);
+        if (s_st[i].fShow) SetForegroundWindow(hWnd);
+        if (s_st[i].fCover) hCover = CreateWindowEx(WS_EX_TOPMOST, wc.lpszClassName, L"cover",
+            WS_POPUP | WS_VISIBLE, s_st[i].x - 50, s_st[i].y - 50, 800, 650, NULL, NULL,
+            wc.hInstance, NULL);
+        eglSwapInterval(dpy, s_st[i].nInterval);
+        nFirst = nFrame;
+        dwStart = GetTickCount();
+        do {
+            while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&msg);
+                DispatchMessage(&msg);
+            }
+            if (s_st[i].fDraw) {
+                GetClientRect(hWnd, &rc);
+                DrawWindow(rc.right, rc.bottom, nFrame++);
+                if (!eglSwapBuffers(dpy, surf)) {
+                    Log(L"eglSwapBuffers: error %x\r\n", eglGetError());
+                    nFailed++;
+                    break;
+                }
+            } else {
+                Sleep(20);
+            }
+            dwMs = GetTickCount() - dwStart;
+        } while (dwMs < (DWORD)nSeconds * 1000);
+        eglQuerySurface(dpy, surf, EGL_WIDTH, &cxSurf);
+        eglQuerySurface(dpy, surf, EGL_HEIGHT, &cySurf);
+        GetClientRect(hWnd, &rc);
+        n = (nFrame - nFirst) * 10 * 1000 / (dwMs ? dwMs : 1);
+        Log(L"%s: %d.%d frames/s, surface %dx%d, client area %dx%d\r\n", s_st[i].psz, n / 10,
+            n % 10, cxSurf, cySurf, rc.right, rc.bottom);
+        if (cxSurf != rc.right || cySurf != rc.bottom) nFailed++;
+    }
+    if (!NoGlError(L"window")) nFailed++;
+    glDeleteProgram(prog);
+    eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    eglDestroyContext(dpy, ctx);
+    if (!eglDestroySurface(dpy, surf)) nFailed++;
+    if (hCover != NULL) DestroyWindow(hCover);
+    DestroyWindow(hWnd);
+    Log(nFailed ? L"FAILED\r\n" : L"PASSED (look at the screen, too)\r\n");
+    return nFailed ? 1 : 0;
+}
+
 int wmain(int argc, WCHAR *argv[])
 {
-    int i, nLoops = 1, nFailed = 0;
+    int i, nLoops = 1, nFailed = 0, nSeconds = 3;
+    BOOL fWindow = FALSE;
     DWORD dwStart;
 
     for (i = 1; i < argc; i++) {
@@ -576,12 +720,17 @@ int wmain(int argc, WCHAR *argv[])
             nLoops = _wtoi(argv[++i]);
         } else if (wcscmp(argv[i], L"-hold") == 0) {
             return Hold();
+        } else if (wcscmp(argv[i], L"-window") == 0) {
+            fWindow = TRUE;
+        } else if (wcscmp(argv[i], L"-seconds") == 0 && i + 1 < argc) {
+            nSeconds = _wtoi(argv[++i]);
         } else {
-            wprintf(L"usage: glestest [-n loops] [-hold]\r\n");
+            wprintf(L"usage: glestest [-n loops] [-hold] | -window [-seconds n]\r\n");
             return 2;
         }
     }
 
+    if (fWindow) return WindowTest(nSeconds);
     Info();
     dwStart = GetTickCount();
     for (i = 0; i < nLoops && nFailed == 0; i++) {

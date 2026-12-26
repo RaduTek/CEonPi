@@ -4,8 +4,8 @@
 GPU. The OpenGL ES implementation itself is in the VideoCore firmware (`start.elf`); the DLLs send
 it the calls through `vchiq.dll`.
 
-**State:** off-screen (pbuffer) surfaces work. `eglCreateWindowSurface` fails with
-`EGL_BAD_NATIVE_WINDOW`; drawing to the screen is not done yet.
+**State:** window and off-screen (pbuffer) surfaces work, also while a video plays. Bitmaps
+(pixmap surfaces) are refused.
 
 ## Using it
 
@@ -18,6 +18,19 @@ it the calls through `vchiq.dll`.
   firmware's services could not be opened; the debug output says which.
 - End a thread's use with `eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)` or
   `eglReleaseThread`: a context that is still current is not deleted.
+
+Windows (`eglCreateWindowSurface` with an `HWND`, also a child window):
+
+- The picture is a display plane above the desktop, the video and the UI plane of `vc4disp`
+  (layer -123, see `docs/overlay.md`), laid over the client area. It is opaque: alpha in the
+  surface is ignored. The mouse pointer stays visible above it.
+- It follows the window when it moves, changes its size (the surface takes the new size at the next
+  `eglSwapBuffers`), is hidden or destroyed, and is cut at the screen edges.
+- **It covers menus, dialogs and other windows in front of a part of the window.** Only when the
+  whole window is behind others it disappears (checked every 50 ms at five points).
+- The pixels are not in the desktop's memory: GDI and agent screenshots show what GDI drew there.
+- `eglSwapBuffers` waits for the display (60 frames/s); `eglSwapInterval(dpy, 0)` turns that off.
+- Up to 2048x2048 pixels and 16 windows per process.
 
 Behaviour of the firmware to know about:
 
@@ -33,6 +46,8 @@ Behaviour of the firmware to know about:
 - `glestest.exe [-n loops] [-hold]`: draws through the two DLLs, reads back and compares every
   pixel (triangle, gradient, blending, textures, buffers, errors, two threads). Exit code 0 =
   passed. `-hold` takes 20 MB of GPU memory and waits to be killed.
+- `glestest.exe -window [-seconds n]`: a window that is moved, resized, clipped, hidden and covered,
+  with coloured corners. Watch the HDMI output (`bench.py capture --seconds 34 file.ts`).
 - `gltest.exe [-n loops] [-nobulk] [-stuck]`: the firmware interface below the DLLs, with
   hand-made messages, and the bulk transfers of `vchiq.dll`. Prints the free GPU memory.
 
@@ -44,7 +59,7 @@ upstream files in its `README.txt`):
 | Folder | Result |
 |---|---|
 | `interface\khronos` | Broadcom's client library (Raspberry Pi userland, BSD), `khrn_*.lib` |
-| `libEGL` | `libEGL.dll`: the client plus our layers `ce_rpc.cpp` (calls over `VCQ1:`) and `ce_platform.cpp` (threads, windows, DllMain) |
+| `libEGL` | `libEGL.dll`: the client plus our layers `ce_rpc.cpp` (calls over `VCQ1:`), `ce_platform.cpp` (threads, DllMain) and `ce_window.cpp` (windows) |
 | `libGLESv2` | `libGLESv2.dll`: jump stubs to `libEGL.dll`'s `khrn_gl*` functions |
 | `glestest` | `glestest.exe` |
 
@@ -55,6 +70,9 @@ All state is in `libEGL.dll`. Names and ordinals of both DLLs are those of Micro
   calls that return something wait for the answer. Data above 2032 bytes goes as a bulk transfer.
 - **`KHAN`** carries semaphore commands from the firmware, executed by a thread of `libEGL.dll`.
   That thread is why the DLL stays loaded until the process ends once it was used.
+- **Windows:** each has a dispmanx element, made through the firmware's `DISP` service; its handle
+  is the "native window" the firmware draws to. A thread of `libEGL.dll` (50 ms, only while there are
+  windows) and `eglSwapBuffers` keep its position, size and visibility up to date.
 - **Client id:** `vchiq.dll` announces the process id for each service; the firmware keeps the
   objects of different processes apart by it.
 - **Crashes:** when a process ends, `vchiq.dll` closes its services and the firmware frees its
