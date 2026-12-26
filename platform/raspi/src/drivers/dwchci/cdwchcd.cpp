@@ -41,13 +41,16 @@ CDwcHcd::CDwcHcd(IN LPVOID pvPddObject, IN CPhysMem *pCPhysMem,
     m_hIntrEvent = NULL;
     m_hPortEvent = NULL;
     m_hIst = NULL;
+    m_dwIstId = 0;
     m_fIntrInitialized = FALSE;
     m_fStop = FALSE;
     m_dwPortChange = 0;
     m_fInReset = FALSE;
     m_fDisableRequested = FALSE;
     m_pPipeList = NULL;
-    m_dwSofWaiters = 0;
+    m_dwFrameWaiters = 0;
+    m_dwSplitFrame = DWC_NO_FRAME_WAIT;
+    m_fSplitFrameLow = FALSE;
     for (i = 0; i < DWC_MAX_CHANNELS; i++)
         m_apChannelOwner[i] = NULL;
 
@@ -148,7 +151,7 @@ BOOL CDwcHcd::DeviceInitialize(void)
     }
     m_fIntrInitialized = TRUE;
 
-    m_hIst = CreateThread(NULL, 0, IstStub, this, 0, NULL);
+    m_hIst = CreateThread(NULL, 0, IstStub, this, 0, &m_dwIstId);
     if (m_hIst == NULL)
         return FALSE;
 
@@ -562,18 +565,20 @@ void CDwcHcd::RemovePipe(CDwcPipe *pPipe)
     }
 }
 
-// Interrupt scheduler: turn the start-of-frame interrupt on for the first
-// waiting pipe and off again when the last one stops waiting. Lock held.
-void CDwcHcd::SofWaiterAdd(void)
+// Interrupt scheduler: a pipe starts or stops waiting for its frame. The
+// interrupt thread does the waiting; if another thread issued the transfer,
+// wake it so that it takes the new frame into account. Lock held.
+void CDwcHcd::FrameWaiterAdd(void)
 {
-    if (m_dwSofWaiters++ == 0)
-        m_core.EnableSof();
+    m_dwFrameWaiters++;
+    if (GetCurrentThreadId() != m_dwIstId)
+        SetEvent(m_hIntrEvent);
 }
 
-void CDwcHcd::SofWaiterRemove(void)
+void CDwcHcd::FrameWaiterRemove(void)
 {
-    if (m_dwSofWaiters > 0 && --m_dwSofWaiters == 0)
-        m_core.DisableSof();
+    if (m_dwFrameWaiters > 0)
+        m_dwFrameWaiters--;
 }
 
 //-----------------------------------------------------------------------
@@ -656,7 +661,7 @@ void CDwcHcd::HandleDisconnect(DWC_TRANSFER **ppDone)
             m_core.EnableInterrupts();
         else
             DWCERR((TEXT("DWCHCI: ***ERROR*** controller re-init after disconnect failed\r\n")));
-        m_dwSofWaiters = 0;     // nothing is polling after the reset
+        m_dwFrameWaiters = 0;   // nothing is polling after the reset
     }
 
     m_dwPortChange |= DWC_PC_CONNECT;
@@ -689,15 +694,62 @@ void CDwcHcd::HandleChannels(DWC_TRANSFER **ppDone)
     }
 }
 
-// Start of frame. Give every interrupt pipe a chance to start the poll
-// whose scheduled frame has arrived. Lock held. Pipes that start a poll
-// only program a channel, so nothing completes here.
-void CDwcHcd::HandleSof(void)
+BOOL CDwcHcd::TakeSplitFrame(DWORD dwFrame, BOOL fLowSpeed, BOOL fForce)
+{
+    if (dwFrame != m_dwSplitFrame)
+    {
+        m_dwSplitFrame = dwFrame;
+        m_fSplitFrameLow = fLowSpeed;
+        return TRUE;
+    }
+    if ((fLowSpeed || m_fSplitFrameLow) && !fForce)
+        return FALSE;
+    m_fSplitFrameLow |= fLowSpeed;
+    return TRUE;
+}
+
+// Start every interrupt poll whose scheduled frame has arrived and prepare the
+// wait for the next one. Returns the timeout for the interrupt thread's wait.
+//
+// The start-of-frame interrupt costs one pass of the interrupt thread each,
+// 8000 a second at high speed, and there is always a pipe waiting (a hub's
+// status pipe). So it is on only while a pipe asks for it; all other waits are
+// timeouts.
+//
+// Lock held. Pipes that start a poll only program a channel, so nothing
+// completes here.
+DWORD CDwcHcd::ServiceFrameWaits(void)
 {
     CDwcPipe *pPipe;
+    DWORD dwMs;
+    DWORD dwMin = DWC_NO_FRAME_WAIT;
 
-    for (pPipe = m_pPipeList; pPipe != NULL; pPipe = pPipe->m_pNextPipe)
-        pPipe->OnSofFrame();
+    if (m_dwFrameWaiters != 0)
+    {
+        // The frame counter means nothing while the port is down. The port
+        // interrupt wakes the thread when it is enabled again; the timeout
+        // only makes sure that a poll cannot get lost.
+        if (!IsPortEnabled())
+        {
+            m_core.DisableSof();
+            return DWC_PORT_DOWN_WAIT_MS;
+        }
+
+        for (pPipe = m_pPipeList; pPipe != NULL; pPipe = pPipe->m_pNextPipe)
+        {
+            dwMs = pPipe->ServiceFrameWait();
+            if (dwMs < dwMin)
+                dwMin = dwMs;
+        }
+    }
+
+    if (dwMin == 0)
+    {
+        m_core.EnableSof();
+        return INFINITE;
+    }
+    m_core.DisableSof();
+    return (dwMin == DWC_NO_FRAME_WAIT) ? INFINITE : dwMin;
 }
 
 DWORD WINAPI CDwcHcd::IstStub(LPVOID lpv)
@@ -707,14 +759,15 @@ DWORD WINAPI CDwcHcd::IstStub(LPVOID lpv)
 
 DWORD CDwcHcd::Ist(void)
 {
-    DWORD dwPend, dwOther;
+    DWORD dwPend, dwOther, dwWait;
+    DWORD dwTimeout = INFINITE;
     DWC_TRANSFER *pDone;
 
     CeSetThreadPriority(GetCurrentThread(), g_IstThreadPriority);
 
     for (;;)
     {
-        WaitForSingleObject(m_hIntrEvent, INFINITE);
+        dwWait = WaitForSingleObject(m_hIntrEvent, dwTimeout);
         if (m_fStop)
             break;
 
@@ -733,10 +786,7 @@ DWORD CDwcHcd::Ist(void)
         }
 
         if (dwPend & GINTSTS_SOF)
-        {
             m_core.Wr(GINTSTS, GINTSTS_SOF);    // acknowledge this frame
-            HandleSof();
-        }
 
         if (dwPend & GINTSTS_HCHINT)
             HandleChannels(&pDone);
@@ -747,12 +797,24 @@ DWORD CDwcHcd::Ist(void)
             DWCWARN((TEXT("DWCHCI: unexpected interrupt bits 0x%08x\r\n"), dwOther));
             m_core.Wr(GINTSTS, dwOther);
         }
+
+        dwTimeout = ServiceFrameWaits();
         UnlockHc();
 
-        InterruptDone(m_dwSysIntr);
+        // After a timeout the interrupt is not masked (or its event is set
+        // and the next pass handles it)
+        if (dwWait != WAIT_TIMEOUT)
+            InterruptDone(m_dwSysIntr);
 
-        // Client callbacks run without the lock
-        CDwcPipe::CompleteList(this, pDone);
+        if (pDone != NULL)
+        {
+            // Client callbacks run without the lock. They may issue new
+            // transfers and take a while, so look at the frames again.
+            CDwcPipe::CompleteList(this, pDone);
+            LockHc();
+            dwTimeout = ServiceFrameWaits();
+            UnlockHc();
+        }
     }
     return 0;
 }

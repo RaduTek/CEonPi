@@ -23,6 +23,10 @@ struct _DWC_TRANSFER;
 #define DWC_PC_ENABLE           0x02
 #define DWC_PC_OVERCURRENT      0x04
 
+// CDwcPipe::ServiceFrameWait: the pipe does not wait for a frame
+#define DWC_NO_FRAME_WAIT       0xFFFFFFFF
+#define DWC_PORT_DOWN_WAIT_MS   100     // frame waits while the port is down
+
 class CDwcHcd : public CHcd
 {
 public:
@@ -74,10 +78,14 @@ public:
     void AddPipe(CDwcPipe *pPipe);
     void RemovePipe(CDwcPipe *pPipe);
 
-    // Interrupt pipes waiting for their scheduled frame. The start-of-frame
-    // interrupt is on only while at least one pipe is waiting. Lock held.
-    void SofWaiterAdd(void);
-    void SofWaiterRemove(void);
+    // An interrupt split wants to start in this frame. FALSE: it has to wait
+    // for another one, because a low speed split does not share its frame.
+    // Lock held.
+    BOOL TakeSplitFrame(DWORD dwFrame, BOOL fLowSpeed, BOOL fForce);
+
+    // Interrupt pipes waiting for their scheduled frame. Lock held.
+    void FrameWaiterAdd(void);
+    void FrameWaiterRemove(void);
 
 private:
     static DWORD WINAPI IstStub(LPVOID lpv);
@@ -85,7 +93,7 @@ private:
     void HandlePort(void);
     void HandleDisconnect(struct _DWC_TRANSFER **ppDone);
     void HandleChannels(struct _DWC_TRANSFER **ppDone);
-    void HandleSof(void);
+    DWORD ServiceFrameWaits(void);
     void StopIst(void);
 
     CDwcCore            m_core;
@@ -98,6 +106,7 @@ private:
     HANDLE              m_hIntrEvent;
     HANDLE              m_hPortEvent;       // set when the root port changed
     HANDLE              m_hIst;
+    DWORD               m_dwIstId;
     BOOL                m_fIntrInitialized;
     volatile BOOL       m_fStop;
 
@@ -107,7 +116,9 @@ private:
 
     CDwcPipe *          m_apChannelOwner[DWC_MAX_CHANNELS];
     CDwcPipe *          m_pPipeList;
-    DWORD               m_dwSofWaiters;     // interrupt pipes waiting for a frame
+    DWORD               m_dwSplitFrame;     // frame of the last interrupt split
+    BOOL                m_fSplitFrameLow;   // a low speed split started in it
+    DWORD               m_dwFrameWaiters;   // interrupt pipes waiting for a frame
 };
 
 #endif // __CDWCHCD_H__

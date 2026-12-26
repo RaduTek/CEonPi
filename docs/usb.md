@@ -24,7 +24,7 @@ to mount FAT/exFAT), multi-level hub topologies and device hot-plug all work.
 | Root port: power, reset, connect/speed detect (FS/LS/HS) | Done |
 | Enumeration + control pipes (hcd2lib integration) | Done |
 | Bulk pipes (mass storage) | Done |
-| Interrupt pipes + start-of-frame scheduler (HID) | Done |
+| Interrupt pipes + poll scheduler (HID) | Done |
 | Composite devices (multi-endpoint wireless receivers) | Done |
 | Hubs: control + bulk + interrupt split transactions | Done |
 | Transaction-translator bandwidth scheduler (`CDwcTt`) | Done (coarse; see future goals) |
@@ -92,7 +92,7 @@ Source in `platform\raspi1\src\drivers\dwchci`:
 | `dwc2reg.h` | Register offsets and masks (from Linux `hw.h`). No bitfield structs. |
 | `dwclog.h` | Debug-zone logging macros (`DWCERR`/`DWCWARN`/`DWCINIT`/`DWCINFO`). |
 | `dwccore.cpp/.h` | `CDwcCore`: register mapping, dump, core reset, host init, port control, channel primitives. No CE USB stack dependency. |
-| `cdwchcd.cpp/.h` | `CDwcHcd : CHcd`: root-hub virtuals, interrupt thread, channel table, pipe list, SOF scheduler, `CreateHCDObject`. |
+| `cdwchcd.cpp/.h` | `CDwcHcd : CHcd`: root-hub virtuals, interrupt thread, channel table, pipe list, poll scheduler (`ServiceFrameWaits`), `CreateHCDObject`. |
 | `cpipe.cpp/.h` | `CDwcPipe : CPipeAbs`: transfer queue, control/bulk/interrupt state machine, split state machine, abort, completion, the four `Create*Pipe` factories. |
 | `dwctt.cpp/.h` | `CDwcTt`: one transaction translator per high-speed hub; coarse per-microframe bandwidth budget for periodic split pipes. |
 | `system.cpp` | PDD: `CPhysMem` pool, HCD object, `HcdPdd_*`, the `DBGPARAM`. |
@@ -126,6 +126,20 @@ Source in `platform\raspi1\src\drivers\dwchci`:
 - For split transactions the HCCHAR `MULTICNT` field is the error/retry count: 3 for
   interrupt/isoc, 1 for control/bulk (per dwc2). Behind a high-speed hub `HFNUM` counts
   microframes, so a full/low speed interrupt interval is `bInterval * 8`.
+- **Interrupt polls are timed by the kernel tick, not by the start-of-frame interrupt.** The
+  interrupt thread waits with a timeout until the next poll is due (`ServiceFrameWaits`), so a poll
+  starts up to about 1 ms late. A start-of-frame interrupt comes 8000 times a second at high speed
+  and there is always a pipe waiting (a hub's status pipe): left on, it took a constant 20% of a
+  Pi 1's CPU. It is enabled only for the few microframes until a split's reserved start
+  microframe, and for high speed endpoints polled more often than once per ms. Trap when measuring:
+  `GetIdleTime` counts the interrupt handler's time as idle and showed 12% instead of 20%; compare
+  the speed of a busy thread at the lowest priority with one above all interrupt threads.
+- **A low speed interrupt split has its frame for itself** (`TakeSplitFrame`). The tick makes many
+  polls due at the same moment; with several low speed splits in one frame, also when they started
+  two microframes apart, polls stayed unanswered (NYET until the retry limit), keyboards sent no keys
+  and an idle mouse stopped answering for good within half a minute (every complete-split
+  `XACTERR`, no port change on the hub). Measured on a Pi 1 B with a mouse and a composite keyboard;
+  the fix is verified on the Pi 1 B and Pi 3 B.
 - Port change bits are kept in software (`m_dwPortChange`); the library clears them through
   `RootHubFeature`, and the interrupt thread acknowledges the hardware bits.
 
@@ -261,8 +275,8 @@ Check each licence before copying code into the BSP.
   `HCD_SUSPEND_ON_REQUEST` is deliberately not used (no `SuspendHC` support).
 - M4 tested: bulk and interrupt pipes in `cpipe.cpp` (`CreateBulkPipe`/`CreateInterruptPipe`
   return a `CDwcPipe`). Bulk reuses the control data-stage machinery with a per-pipe data
-  toggle; interrupt pipes add a start-of-frame scheduler (`SofWaiterAdd/Remove` in `cdwchcd.cpp`,
-  `EnableSof/DisableSof` and `CurFrame/FrameReached` in `dwccore.h`) that re-polls one
+  toggle; interrupt pipes add a frame scheduler (now `ServiceFrameWaits` in `cdwchcd.cpp`,
+  `EnableSof/DisableSof` and `CurFrame/FramesUntil` in `dwccore.h`) that re-polls one
   `bInterval` apart on NAK/overrun. Single keyboard and mouse work. A composite device
   (Logitech Bolt 046d:c548, Microsoft 045e:0800 - both composite wireless receivers with
   several interrupt-IN endpoints) enumerated and delivered data, but exposed a disconnect wedge:
@@ -302,9 +316,9 @@ Check each licence before copying code into the BSP.
   splits; a low speed device **on the root port** still works (root port negotiates LS). Only
   low-speed-behind-a-FS-hub is impossible on this silicon.
 - Interrupt splits (Step 3) tested on hardware: HID behind a hub delivers input (`split interrupt
-  pipe ep 0x8x alive`). `CDwcTt::Reserve/Release` gives each periodic split pipe a start microframe
-  from a coarse per-microframe byte budget; `OpenPipe` reserves it (releases in `ClosePipe`);
-  `ScheduleNextInterval` aligns the start-split to that microframe; and the interrupt-split
+  pipe ep 0x8x alive`). `CDwcTt::Reserve/Release` keeps a coarse per-microframe byte budget;
+  `OpenPipe` reserves a start microframe from it (releases in `ClosePipe`), which `ServiceFrameWait`
+  waits for; and the interrupt-split
   handshake paths wait one poll interval (not an immediate retry) when the endpoint has no data, so
   an idle HID endpoint does not hammer the TT. Behind a HS hub `HFNUM` counts microframes, so a
   FS/LS interrupt interval is `bInterval * 8`. Full plan in `~/.claude/plans/lucky-bouncing-frog.md`.
