@@ -1,0 +1,34 @@
+# libEGL.dll: OpenGL ES client of the VideoCore firmware (src\gles\libEGL).
+# All of EGL and OpenGL ES, over VCQ1: (vchiq.dll). In the image with
+# BSP_GLES=1 (catalog item "OpenGL ES 2.0 (VideoCore)"); needs BSP_VCHIQ=1.
+
+TARGETNAME=libEGL
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+DEFFILE=libEGL.def
+ERRORFORBANNEDAPIS=0
+
+# Compiled as C++: the C compiler only knows C89. The empty macros replace
+# __declspec(dllimport); the exports are in libEGL.def.
+CDEFINES=$(CDEFINES) -TP
+CDEFINES=$(CDEFINES) -DEGLAPI= -DGL_APICALL= -DGL_API=
+CDEFINES=$(CDEFINES) -DKHRN_VCOS_VCHIQ -DNO_OPENVG -DDISABLE_OPTION_PARSING
+
+INCLUDES=..;$(INCLUDES)
+
+# SOURCELIBS, not TARGETLIBS: the import library is made in an earlier pass,
+# which looks for the exports in the objects and SOURCELIBS only
+SOURCELIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\khrn_common.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\khrn_egl.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\khrn_ext.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\khrn_glxx.lib \
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    ce_rpc.cpp \
+    ce_platform.cpp \
+    ce_window.cpp

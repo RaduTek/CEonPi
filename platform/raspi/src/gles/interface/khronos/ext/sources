@@ -1,0 +1,32 @@
+# OpenGL ES client, ext part (Raspberry Pi userland; see ..\..\..\README.txt).
+# Static library for libEGL.dll.
+
+TARGETNAME=khrn_ext
+TARGETTYPE=LIBRARY
+ERRORFORBANNEDAPIS=0
+# Broadcom code: warnings are not ours to fix
+WARNLEVEL=1
+
+# Compiled as C++: the C compiler only knows C89. The empty macros replace
+# __declspec(dllimport); the exports are in libEGL.def.
+CDEFINES=$(CDEFINES) -TP
+CDEFINES=$(CDEFINES) -DEGLAPI= -DGL_APICALL= -DGL_API=
+CDEFINES=$(CDEFINES) -DKHRN_VCOS_VCHIQ -DNO_OPENVG -DDISABLE_OPTION_PARSING
+
+INCLUDES=..\..\..;$(INCLUDES)
+
+SOURCES= \
+    egl_brcm_driver_monitor_client.c \
+    egl_brcm_flush_client.c \
+    egl_brcm_global_image_client.c \
+    egl_brcm_perf_monitor_client.c \
+    egl_khr_image_client.c \
+    egl_khr_lock_surface_client.c \
+    egl_khr_sync_client.c \
+    ext_gl_debug_marker.c \
+    gl_oes_draw_texture_client.c \
+    gl_oes_egl_image_client.c \
+    gl_oes_framebuffer_object.c \
+    gl_oes_map_buffer.c \
+    gl_oes_matrix_palette_client.c \
+    gl_oes_query_matrix_client.c

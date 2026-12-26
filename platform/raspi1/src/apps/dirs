@@ -15,6 +15,7 @@ DIRS= \
     ovltest \
     osdtest \
     vdectest \
+    gltest \
     irtest \
     sertest \
     memtest \

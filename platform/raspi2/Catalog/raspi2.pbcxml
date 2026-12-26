@@ -22,6 +22,10 @@
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VcAudio:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Gles:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:GlesXaml:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:GlesTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:GlxGears:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DsProbe:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DsProbeExe:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowVcVdec:raspi2</BspItemId>
@@ -382,6 +386,46 @@
     <SourceCode>
       <Title>VIDEOCORE AUDIO DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\VCAUDIO</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Gles:raspi2">
+    <Title>OpenGL ES 2.0 (VideoCore)</Title>
+    <Description>libEGL.dll and libGLESv2.dll: OpenGL ES 2.0 on the VideoCore IV GPU through the firmware's GL server. Draws in windows and off-screen. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ) and the full start.elf. Sets BSP_GLES=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_GLES</Variable>
+    <Location>Device Drivers\Display Options</Location>
+    <SourceCode>
+      <Title>OPENGL ES SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\GLES</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:GlesXaml:raspi2">
+    <Title>Silverlight for Windows Embedded on OpenGL ES</Title>
+    <Description>Silverlight programs draw on the GPU: Microsoft's OpenGL ES renderer as xamlrenderplugin.dll. Adds Silverlight for Windows Embedded (SYSGEN_XAML_RUNTIME). Needs the OpenGL ES 2.0 item (BSP_GLES). Sets BSP_XRPLUGIN_OPENGL=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_XRPLUGIN_OPENGL</Variable>
+    <Location>Device Drivers\Display Options</Location>
+  </Item>
+  <Item Id="Item:CEonPi:GlxGears:raspi2">
+    <Title>Gears demo (glxgears.exe)</Title>
+    <Description>The classic OpenGL gears demo with a frame counter, and a shortcut in Programs. Needs the OpenGL ES 2.0 item (BSP_GLES). Sets BSP_GLXGEARS=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_GLXGEARS</Variable>
+    <Location>Applications</Location>
+    <SourceCode>
+      <Title>GEARS DEMO SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\GLES\GLXGEARS</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:GlesTest:raspi2">
+    <Title>OpenGL ES tests (glestest.exe, glesbench.exe, slbench.exe, gltest.exe)</Title>
+    <Description>Console programs: glestest draws off-screen through libEGL/libGLESv2 and compares the pixels, or in a test window (needs the OpenGL ES 2.0 item); glesbench measures frame rates and texture uploads; slbench measures a Silverlight animation; gltest talks to the firmware's GL server directly. Sets BSP_GLESTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_GLESTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>OPENGL ES TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\GLES\GLESTEST</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:VdecTest:raspi2">

@@ -109,3 +109,6 @@ if "%BSP_USBTOUCH%"=="1" set SYSGEN_USB_HID=1
 if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_BACKLIGHT=1
 if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_COMMCTRL=1
 if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_CTLPNL=1
+
+@REM "Silverlight for Windows Embedded on OpenGL ES": Silverlight
+if "%BSP_XRPLUGIN_OPENGL%"=="1" set SYSGEN_XAML_RUNTIME=1

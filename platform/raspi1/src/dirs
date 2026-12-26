@@ -17,5 +17,6 @@ DIRS= common \
 	drivers \
 	apps    \
 	dshow   \
+	gles    \
 
 #	bootloader \

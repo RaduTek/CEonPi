@@ -1,0 +1,18 @@
+# OpenGL ES 2.0 / EGL for the VideoCore IV (firmware server). See README.txt.
+#
+# interface   khrn_*.lib: Broadcom's client library (Raspberry Pi userland)
+# libEGL      libEGL.dll: the client, its Windows CE layers, all state
+# libGLESv2   libGLESv2.dll: jump stubs to the GL functions of libEGL.dll
+# glestest    glestest.exe: test program (OpenGL ES through the two DLLs)
+# glesbench   glesbench.exe: benchmark (blended pictures, texture uploads)
+# slbench     slbench.exe: Silverlight animation test
+# glxgears    glxgears.exe: the gears demo
+
+DIRS= \
+    interface \
+    libEGL \
+    libGLESv2 \
+    glestest \
+    glesbench \
+    slbench \
+    glxgears
