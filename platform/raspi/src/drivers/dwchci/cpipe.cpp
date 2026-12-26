@@ -7,10 +7,12 @@
 // (CDwcHcd::LockHc). Client callbacks and client buffers are only touched
 // in Complete(), which runs without the lock.
 //
+// Isochronous pipes are in cisoch.cpp.
+//
 // Control, bulk and interrupt transfers on the root port, plus control, bulk
 // and interrupt split transactions for a full/low speed device behind a high
-// speed hub (OnSplitInterrupt). An interrupt split launches its start-split in
-// a microframe reserved from the hub's transaction translator (CDwcTt) and,
+// speed hub (OnSplitInterrupt). An interrupt split launches its start-split
+// in the microframe reserved for it when the pipe was opened (CDwcTt) and,
 // when the endpoint has no data, waits one poll interval before trying again.
 //
 #include <windows.h>
@@ -93,6 +95,9 @@ CDwcPipe::CDwcPipe(IN const LPCUSB_ENDPOINT_DESCRIPTOR lpEndpointDescriptor,
         dwInterval = (HFNUM_MAX_FRNUM + 1) / 2;
     m_dwInterval = dwInterval;
 
+    m_dwUnitsPerMs = (m_fHighSpeed || m_fDoSplit) ? 8 : 1;
+    m_fTickPoll = (m_dwInterval >= m_dwUnitsPerMs);
+
     m_fOpen = FALSE;
     m_fHalted = FALSE;
     m_fLoggedData = FALSE;
@@ -124,8 +129,7 @@ HCD_REQUEST_STATUS CDwcPipe::OpenPipe(void)
     // A full/low speed device behind a high speed hub (m_fDoSplit) is reached
     // through the hub's transaction translator with split transactions. An
     // interrupt (periodic) split must launch its start-split in a fixed
-    // microframe, so reserve one from the hub's TT; if the TT is full, the pipe
-    // cannot be opened. Control and bulk splits, a device on the root port, a
+    // microframe, so reserve one from the hub's TT; if the TT is full, the pipe cannot be opened. Control and bulk splits, a device on the root port, a
     // high speed device, or a full/low speed device behind a full speed hub (no
     // TT) need nothing reserved here.
     if (m_fDoSplit && m_bEpType == USB_ENDPOINT_TYPE_INTERRUPT && !m_fTtReserved)
@@ -224,6 +228,8 @@ void CDwcPipe::FreeTransfer(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer)
         pHcd->GetPhysMem()->FreeMemory(pTransfer->pCtlVa, pTransfer->paCtl, CPHYSMEM_FLAG_NOBLOCK);
     if (pTransfer->pDataVa != NULL)
         pHcd->GetPhysMem()->FreeMemory(pTransfer->pDataVa, pTransfer->paData, CPHYSMEM_FLAG_NOBLOCK);
+    if (pTransfer->pIsoch != NULL)
+        LocalFree(pTransfer->pIsoch);
     LocalFree(pTransfer);
 }
 
@@ -465,6 +471,11 @@ HCD_REQUEST_STATUS CDwcPipe::IssueTransfer(
         {
             ScheduleNextInterval();
         }
+        else if (m_bEpType == USB_ENDPOINT_TYPE_INTERRUPT && m_fDoSplit)
+        {
+            // Due already, but it must start in its reserved microframe
+            ScheduleFrame(m_pHcd->Core()->CurFrame());
+        }
         else
         {
             StartAttempt();
@@ -634,10 +645,10 @@ void CDwcPipe::Kick(void)
         StartAttempt();
 }
 
-// A split transfer whose endpoint had nothing to send (a NAK) or could not be
-// collected. For an interrupt endpoint, wait one poll interval before the next
-// start-split so an idle endpoint does not hammer the TT; control and bulk
-// retry at once. Lock held; the channel is already released.
+// A split transfer whose endpoint had nothing to send (a NAK), could not be
+// collected or failed. For an interrupt endpoint, wait one poll interval before the next
+// start-split so an idle endpoint does not hammer the TT and the retry starts
+// in the reserved microframe; control and bulk retry at once. Lock held; the channel is already released.
 void CDwcPipe::RetrySplit(void)
 {
     if (m_bEpType == USB_ENDPOINT_TYPE_INTERRUPT)
@@ -648,56 +659,74 @@ void CDwcPipe::RetrySplit(void)
 
 // Interrupt endpoint: the head transfer is not ready (NAK) or missed its
 // slot (frame overrun). Hold it and poll again one interval later. The
-// controller arms the start-of-frame interrupt while any pipe is waiting.
+// interrupt thread waits for that frame (CDwcHcd::ServiceFrameWaits).
 // Lock held.
 void CDwcPipe::ScheduleNextInterval(void)
 {
-    DWORD dwCur = m_pHcd->Core()->CurFrame();
-    DWORD dwNext = (dwCur + m_dwInterval) & HFNUM_MAX_FRNUM;
+    ScheduleFrame((m_pHcd->Core()->CurFrame() + m_dwInterval) & HFNUM_MAX_FRNUM);
+}
 
-    // A periodic split launches its start-split in the microframe reserved from
-    // the TT. HFNUM counts microframes on the high speed bus, so step forward
-    // to the next frame whose low three bits are the reserved microframe.
-    if (m_fDoSplit)
-    {
-        int iGuard = 0;
-        while ((dwNext & 7) != m_bStartUframe && iGuard++ < 8)
-            dwNext = (dwNext + 1) & HFNUM_MAX_FRNUM;
-    }
-
-    m_dwNextFrame = dwNext;
+// Lock held.
+void CDwcPipe::ScheduleFrame(DWORD dwFrame)
+{
+    m_dwNextFrame = dwFrame;
+    m_pHcd->FrameWaitChanged();
     if (!m_fWaitingFrame)
     {
         m_fWaitingFrame = TRUE;
-        m_pHcd->SofWaiterAdd();
+        m_pHcd->FrameWaiterAdd();
     }
 }
 
-// Drop a pending frame wait and release the controller's SOF reference.
-// Lock held.
+// Drop a pending frame wait. Lock held.
 void CDwcPipe::ClearFrameWait(void)
 {
     if (m_fWaitingFrame)
     {
         m_fWaitingFrame = FALSE;
-        m_pHcd->SofWaiterRemove();
+        m_pHcd->FrameWaiterRemove();
     }
 }
 
-// Start-of-frame reached. If this pipe's scheduled frame has arrived, start
-// the poll. Lock held.
-void CDwcPipe::OnSofFrame(void)
+// If this pipe's scheduled frame has arrived, start the poll. Lock held.
+//
+// Polls 1 ms or more apart (m_fTickPoll: hubs, HID devices) are timed by the
+// kernel tick and start up to about 1 ms late, which costs no interrupts. Only
+// high speed endpoints with a shorter interval need the start-of-frame
+// interrupt all the time.
+DWORD CDwcPipe::ServiceFrameWait(void)
 {
+    DWORD dwLeft;
+
     if (!m_fWaitingFrame)
-        return;
-    if (!m_pHcd->Core()->FrameReached(m_dwNextFrame))
-        return;
+        return DWC_NO_FRAME_WAIT;
+    dwLeft = m_pHcd->Core()->FramesUntil(m_dwNextFrame);
+    if (dwLeft != 0)
+        return m_fTickPoll ? (dwLeft + m_dwUnitsPerMs - 1) / m_dwUnitsPerMs : 0;
 
-    m_fWaitingFrame = FALSE;
-    m_pHcd->SofWaiterRemove();
+    // A split starts only in its reserved microframe: wait for it, at most one
+    // frame. If the thread kept missing the microframe, any early one is better
+    // than none.
+    // The tick makes many pipes due at the same moment, but a low speed split
+    // must have its frame for itself: with several in one frame reports got
+    // lost and a mouse stopped answering for good (seen on a Pi 1 with a mouse
+    // and a keyboard). So a poll that finds the frame taken waits for the next.
+    if (m_fDoSplit)
+    {
+        DWORD dwCur = m_pHcd->Core()->CurFrame();
+        DWORD dwLate = (dwCur - m_dwNextFrame) & HFNUM_MAX_FRNUM;
 
+        if ((dwCur & 7) != m_bStartUframe &&
+            (dwLate < DWC_SPLIT_LATE_UFRAMES || (dwCur & 7) > DWC_LAST_START_UFRAME))
+            return 0;
+        if (!m_pHcd->TakeSplitFrame(dwCur >> 3, m_fLowSpeed, dwLate >= DWC_LS_SHARE_LATE))
+            return 1;
+    }
+
+    ClearFrameWait();
     if (m_pHead != NULL && m_iChannel < 0)
         StartAttempt();
+    return DWC_NO_FRAME_WAIT;
 }
 
 // Append a transfer that is already off the queue to the done list,
@@ -737,13 +766,15 @@ void CDwcPipe::Finish(DWC_TRANSFER *pTransfer, DWORD dwUsbError, DWC_TRANSFER **
 }
 
 // The channel of this pipe raised an interrupt. Lock held.
-void CDwcPipe::OnChannelInterrupt(DWORD dwHcint, DWC_TRANSFER **ppDone)
+void CDwcPipe::OnChannelInterrupt(int iChannel, DWORD dwHcint, DWC_TRANSFER **ppDone)
 {
     DWC_TRANSFER *pTransfer = m_pHead;
     CDwcCore *pCore = m_pHcd->Core();
     DWORD dwBytesLeft, dwPacketsLeft, dwNextPid, dwGot, dwRemaining, dwDone;
     DWORD dwStage, dwErr;
     BOOL fDone;
+
+    UNREFERENCED_PARAMETER(iChannel);   // the pipe has only one
 
     if (m_iChannel < 0)
         return;
@@ -991,7 +1022,7 @@ void CDwcPipe::OnSplitInterrupt(DWORD dwHcint, DWORD dwStage, DWORD dwBytesLeft,
         {
             pTransfer->fCompleteSplit = FALSE;
             pTransfer->dwNyetCount = 0;
-            StartAttempt();
+            RetrySplit();
             return;
         }
         dwErr = (dwHcint & HCINT_BBLERR) ? USB_DATA_OVERRUN_ERROR : USB_DEVICE_NOT_RESPONDING_ERROR;
@@ -1007,8 +1038,9 @@ void CDwcPipe::OnSplitInterrupt(DWORD dwHcint, DWORD dwStage, DWORD dwBytesLeft,
         if (dwHcint & HCINT_ACK)
         {
             // The TT accepted the start-split; collect it with a complete-split.
+            // This says nothing about the device, so the error count stays:
+            // an unplugged device fails in the complete-split every time.
             pTransfer->fCompleteSplit = TRUE;
-            pTransfer->dwErrCount = 0;
             pTransfer->dwNakCount = 0;
             pTransfer->dwNyetCount = 0;
             StartAttempt();
@@ -1026,7 +1058,7 @@ void CDwcPipe::OnSplitInterrupt(DWORD dwHcint, DWORD dwStage, DWORD dwBytesLeft,
         pTransfer->dwErrCount++;
         if (pTransfer->dwErrCount < DWC_MAX_ERRORS)
         {
-            StartAttempt();
+            RetrySplit();
             return;
         }
         DWCINFO((TEXT("DWCHCI: split SSPLIT no response, addr %d ep 0x%02x HCINT=0x%08x\r\n"),
@@ -1137,7 +1169,7 @@ void CDwcPipe::OnSplitInterrupt(DWORD dwHcint, DWORD dwStage, DWORD dwBytesLeft,
     if (pTransfer->dwErrCount < DWC_MAX_ERRORS)
     {
         pTransfer->fCompleteSplit = FALSE;
-        StartAttempt();
+        RetrySplit();
         return;
     }
     DWCINFO((TEXT("DWCHCI: split CSPLIT no response, addr %d ep 0x%02x HCINT=0x%08x\r\n"),
@@ -1282,6 +1314,7 @@ void CDwcPipe::Complete(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer)
 {
     PUSB_DEVICE_REQUEST pReq;
     PUCHAR p;
+    DWORD i;
 
     // Log the first device descriptor of each enumeration (bring-up aid)
     if (pTransfer->pCtlVa != NULL && pTransfer->dwUsbError == USB_NO_ERROR)
@@ -1318,6 +1351,12 @@ void CDwcPipe::Complete(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer)
             // Direct DMA: drop any lines fetched into the cache while the
             // transfer ran, so that the client reads the DMA data.
             CacheRangeFlush(pTransfer->lpvBuffer, pTransfer->cbDone, CACHE_SYNC_DISCARD);
+        }
+        for (i = 0; i < pTransfer->dwIsochFrames && pTransfer->lpdwIsochErrors != NULL; i++)
+        {
+            pTransfer->lpdwIsochErrors[i] = pTransfer->pIsoch[i].dwError;
+            pTransfer->lpdwIsochLengths[i] =
+                (pTransfer->pIsoch[i].dwError == USB_NO_ERROR) ? pTransfer->pIsoch[i].dwLength : 0;
         }
         if (pTransfer->lpfComplete != NULL)
             *pTransfer->lpfComplete = TRUE;
@@ -1380,21 +1419,4 @@ CPipeAbs * CreateInterruptPipe(IN const LPCUSB_ENDPOINT_DESCRIPTOR lpEndpointDes
 {
     return new CDwcPipe(lpEndpointDescriptor, fIsLowSpeed, fIsHighSpeed, bDeviceAddress,
                         bHubAddress, bHubPort, ttContext, (CDwcHcd *)pChcd);
-}
-
-CPipeAbs * CreateIsochronousPipe(IN const LPCUSB_ENDPOINT_DESCRIPTOR lpEndpointDescriptor,
-               IN const BOOL fIsLowSpeed, IN const BOOL fIsHighSpeed,
-               IN const UCHAR bDeviceAddress,
-               IN const UCHAR bHubAddress, IN const UCHAR bHubPort, const PVOID ttContext,
-               IN CHcd * const pChcd)
-{
-    UNREFERENCED_PARAMETER(fIsLowSpeed);
-    UNREFERENCED_PARAMETER(fIsHighSpeed);
-    UNREFERENCED_PARAMETER(bHubAddress);
-    UNREFERENCED_PARAMETER(bHubPort);
-    UNREFERENCED_PARAMETER(ttContext);
-    UNREFERENCED_PARAMETER(pChcd);
-    DWCWARN((TEXT("DWCHCI: isochronous pipe (addr %d ep 0x%02x) requested: not supported\r\n"),
-            bDeviceAddress, lpEndpointDescriptor->bEndpointAddress));
-    return NULL;
 }

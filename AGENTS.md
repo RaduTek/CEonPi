@@ -244,7 +244,10 @@ controller so keyboards, mice and USB Ethernet work.
   Source `src\drivers\dwchci` (`dwchci.dll` over the CE `hcd2lib`, `Drivers\BuiltIn\DWCUsbHost`).
   OS design needs `SYSGEN_USB`, `SYSGEN_USB_HID_CLIENTS`.
 - Core 2.80a at `0x20980000`, `SYSINTR_USBHOST` = 17 (VideoCore IRQ 9), `DmaBusOffset` 0x40000000,
-  60 MHz UTMI PHY. Control/bulk/interrupt pipes, hubs with split transactions; isochronous not done.
+  60 MHz UTMI PHY. Control/bulk/interrupt pipes, hubs with split transactions; isochronous OUT
+  for full speed devices (`cisoch.cpp`, packets sent by the OAL's ISR `oallib\usbisoch.c`, which then owns
+  `GINTMSK`: an OAL change needs `src\oal` rebuilt), no isochronous IN. CE's `usbaudio.dll` (`SYSGEN_USB_AUDIO`) plays
+  on a USB DAC through it; `voltray` makes it the default device when it is plugged in.
 - Traps (details in `docs/usb.md`): check `DISCONNINT`/`CONNDET` against `HPRT0.CONNSTS`; splits only
   when the root port runs at HIGH speed (`m_fDoSplit` must not key off `ttContext`); **low speed
   behind a full speed hub is impossible on this core** (fails that device cleanly); stuck
@@ -265,6 +268,8 @@ controller so keyboards, mice and USB Ethernet work.
   `--reset-registry` for that boot (`cmdline.txt`
   option `ce.resetreg`, OAL `cmdline.c`) after `platform.reg` changes. Settings in
   `utils/bench.conf` (gitignored, holds the plug's key: never commit or print it).
+- `python utils\bench.py tone` plays test tones on the Pi and checks the capture card's analog line input
+  (or `--sound hdmi`) for channels, pitch, gaps and lost samples.
 - `python utils\vmbuild.py full raspi1 Release` builds in the VM while the user has
   `utils\vmbuild.bat` running there (`status` tells); also `bsp`, `dir <folder>`, `makeimg`. Use
   `bsp` (36 s, `full` takes 5 min) unless catalog items or OS components changed. Ask
@@ -375,8 +380,6 @@ controller so keyboards, mice and USB Ethernet work.
   transfer (`SMSC_TX_PACK_MAX`); dwchci DMAs bulk transfers directly into client buffers when the
   client passes a physical address (`fDirect` in `cpipe.cpp`). Never discard (invalidate) a 16 KB
   range before an IN: the OAL turns it into a whole-L1 invalidate per transfer.
-- **Do not use the Microchip WinCE LAN95xx driver source or binaries**: its licence makes the
-  source confidential and forbids reverse engineering. FreeBSD `if_smsc.c` (BSD) is the reference.
 
 ## Analog audio (Pi 1 3.5 mm jack, PWM) - working (2026-11-22)
 - **Read `docs/audio.md` first.** Source `src\drivers\pwmaudio` (`pwmaudio.dll`): our PDD
@@ -430,6 +433,15 @@ controller so keyboards, mice and USB Ethernet work.
   failed load stalls GWES up to 2 minutes); `SYSGEN_TOUCH` without `SYSGEN_CURSOR` hides the
   mouse pointer; the BSP `.bat` no longer sets `BSP_NOTOUCH` (it kept tchproxy out of the
   first touch test); tchproxy is gated by `CE_MODULES_TOUCH` alone.
+
+## USB HID multitouch (`usbtouch`) - working on a Pi 1 and a Pi 3 (2026-12-26)
+- **Read `docs/usbtouch.md`.** `src\drivers\usbtouch` (`BSP_USBTOUCH`, choose-one with
+  `BSP_DSITOUCH`): one DLL that is both a HID client (`usbhid.dll`, `Drivers\HID\LoadClients\...\13_4`)
+  and a touch stream PDD (`Drivers\Touch`, loaded also without a monitor). Tested with an ELO
+  monitor (10 fingers, 5 per report). `LogTouches`=2 logs the descriptor and raw reports.
+- Traps: every finger that is down must be in each sample set; feature reports need their report
+  ID twice (`usbhid.dll` strips the first); IE ignores pinches unless `GestureCapabilities` has bit
+  0x2 (`platform.reg` sets it with either touch driver).
 
 ## Consumer IR receiver (`cir`) - working (2026-12-02): capture, RC6/NEC decode, MCE keys
 - **Read `docs/cir.md`.** Receiver module on GPIO18 (registry `Pin`; GPIO17 is UART0 RTS for

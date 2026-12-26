@@ -12,6 +12,7 @@
 #include <globals.hpp>
 #include <hcd.hpp>
 #include "dwccore.h"
+#include <usbisoch.h>
 
 class CDwcPipe;
 struct _DWC_TRANSFER;
@@ -22,6 +23,10 @@ struct _DWC_TRANSFER;
 #define DWC_PC_CONNECT          0x01
 #define DWC_PC_ENABLE           0x02
 #define DWC_PC_OVERCURRENT      0x04
+
+// CDwcPipe::ServiceFrameWait: the pipe does not wait for a frame
+#define DWC_NO_FRAME_WAIT       0xFFFFFFFF
+#define DWC_PORT_DOWN_WAIT_MS   100     // frame waits while the port is down
 
 class CDwcHcd : public CHcd
 {
@@ -74,10 +79,25 @@ public:
     void AddPipe(CDwcPipe *pPipe);
     void RemovePipe(CDwcPipe *pPipe);
 
-    // Interrupt pipes waiting for their scheduled frame. The start-of-frame
-    // interrupt is on only while at least one pipe is waiting. Lock held.
-    void SofWaiterAdd(void);
-    void SofWaiterRemove(void);
+    // An interrupt split wants to start in this frame. FALSE: it has to wait
+    // for another one, because a low speed split does not share its frame.
+    // Lock held.
+    BOOL TakeSplitFrame(DWORD dwFrame, BOOL fLowSpeed, BOOL fForce);
+
+    // Interrupt pipes waiting for their scheduled frame. Lock held.
+    void FrameWaiterAdd(void);
+    void FrameWaitChanged(void)     { m_fFrameScan = TRUE; }
+    void FrameWaiterRemove(void);
+    void WakeIst(void)              { SetEvent(m_hIntrEvent); }
+
+    // Isochronous packets from the OAL's ISR (usbisoch.h). It has one stream:
+    // NULL if the OAL has no such ISR, or another pipe uses it. Lock held.
+    RASPI_USBISOCH *TakeIsoch(CDwcPipe *pPipe);
+    void GiveIsoch(CDwcPipe *pPipe);
+    // Packets (in ms) that are reported as sent before they are (cisoch.cpp)
+    DWORD IsochQueueMs(void) const  { return m_dwIsochQueueMs; }
+    // Stop the stream. When this returns the ISR does not touch it any more.
+    void StopIsoch(void);
 
 private:
     static DWORD WINAPI IstStub(LPVOID lpv);
@@ -85,8 +105,10 @@ private:
     void HandlePort(void);
     void HandleDisconnect(struct _DWC_TRANSFER **ppDone);
     void HandleChannels(struct _DWC_TRANSFER **ppDone);
-    void HandleSof(void);
+    DWORD ServiceFrameWaits(void);
     void StopIst(void);
+    void SetSof(BOOL fOn);
+    void CollectIsoch(struct _DWC_TRANSFER **ppDone);
 
     CDwcCore            m_core;
     CPhysMem * const    m_pMem;
@@ -98,6 +120,7 @@ private:
     HANDLE              m_hIntrEvent;
     HANDLE              m_hPortEvent;       // set when the root port changed
     HANDLE              m_hIst;
+    DWORD               m_dwIstId;
     BOOL                m_fIntrInitialized;
     volatile BOOL       m_fStop;
 
@@ -107,7 +130,19 @@ private:
 
     CDwcPipe *          m_apChannelOwner[DWC_MAX_CHANNELS];
     CDwcPipe *          m_pPipeList;
-    DWORD               m_dwSofWaiters;     // interrupt pipes waiting for a frame
+    DWORD               m_dwSplitFrame;     // frame of the last interrupt split
+    BOOL                m_fSplitFrameLow;   // a low speed split started in it
+    DWORD               m_dwFrameWaiters;   // interrupt pipes waiting for a frame
+    // Result of the last look at them (ServiceFrameWaits)
+    BOOL                m_fFrameScan;       // it is out of date
+    DWORD               m_dwFrameScanTick;  // tick count when it was made
+    DWORD               m_dwFrameScanMs;    // next poll due after this many ms
+
+    BOOL                m_fIsochIsr;        // registry IsochIsr
+    DWORD               m_dwIsochQueueMs;   // registry IsochQueueMs
+    RASPI_USBISOCH *    m_pIsoch;           // shared with the OAL's ISR, or NULL
+    CDwcPipe *          m_pIsochOwner;      // pipe whose stream it runs
+    BOOL                m_fMaskChanged;     // InterruptDone has to set the new mask
 };
 
 #endif // __CDWCHCD_H__

@@ -24,12 +24,13 @@ to mount FAT/exFAT), multi-level hub topologies and device hot-plug all work.
 | Root port: power, reset, connect/speed detect (FS/LS/HS) | Done |
 | Enumeration + control pipes (hcd2lib integration) | Done |
 | Bulk pipes (mass storage) | Done |
-| Interrupt pipes + start-of-frame scheduler (HID) | Done |
+| Interrupt pipes + poll scheduler (HID) | Done |
 | Composite devices (multi-endpoint wireless receivers) | Done |
 | Hubs: control + bulk + interrupt split transactions | Done |
 | Transaction-translator bandwidth scheduler (`CDwcTt`) | Done (coarse; see future goals) |
 | Hot-plug teardown, disconnect/wedge recovery, nested hubs | Done |
-| Isochronous pipes | **Not implemented** (pipe creation refused) |
+| Isochronous OUT, full speed devices (USB audio) | Done, tested on a Pi 3 B and a Pi 1 B behind their hubs (see "Isochronous transfers") |
+| Isochronous IN, high speed isochronous | **Not implemented** (pipe creation refused, one log line) |
 | Power management (suspend/resume, `IClass`) | **Not implemented** |
 | Direct (zero-copy) DMA for bulk transfers with a client physical address | Done |
 | USB Ethernet driver (SMSC LAN9512, Pi 1 Model B) | Done - separate driver, see [ethernet.md](ethernet.md) |
@@ -92,8 +93,9 @@ Source in `platform\raspi1\src\drivers\dwchci`:
 | `dwc2reg.h` | Register offsets and masks (from Linux `hw.h`). No bitfield structs. |
 | `dwclog.h` | Debug-zone logging macros (`DWCERR`/`DWCWARN`/`DWCINIT`/`DWCINFO`). |
 | `dwccore.cpp/.h` | `CDwcCore`: register mapping, dump, core reset, host init, port control, channel primitives. No CE USB stack dependency. |
-| `cdwchcd.cpp/.h` | `CDwcHcd : CHcd`: root-hub virtuals, interrupt thread, channel table, pipe list, SOF scheduler, `CreateHCDObject`. |
+| `cdwchcd.cpp/.h` | `CDwcHcd : CHcd`: root-hub virtuals, interrupt thread, channel table, pipe list, poll scheduler (`ServiceFrameWaits`), `CreateHCDObject`. |
 | `cpipe.cpp/.h` | `CDwcPipe : CPipeAbs`: transfer queue, control/bulk/interrupt state machine, split state machine, abort, completion, the four `Create*Pipe` factories. |
+| `cisoch.cpp/.h` | `CDwcIsochPipe : CDwcPipe`: isochronous OUT. |
 | `dwctt.cpp/.h` | `CDwcTt`: one transaction translator per high-speed hub; coarse per-microframe bandwidth budget for periodic split pipes. |
 | `system.cpp` | PDD: `CPhysMem` pool, HCD object, `HcdPdd_*`, the `DBGPARAM`. |
 | `sources`, `makefile`, `dwchci.def` | Build files. |
@@ -126,8 +128,67 @@ Source in `platform\raspi1\src\drivers\dwchci`:
 - For split transactions the HCCHAR `MULTICNT` field is the error/retry count: 3 for
   interrupt/isoc, 1 for control/bulk (per dwc2). Behind a high-speed hub `HFNUM` counts
   microframes, so a full/low speed interrupt interval is `bInterval * 8`.
+- **USB disks use 64 KB bulk transfers.** `usbmsc.dll` cuts every request into pieces of `PacketsPerTransfer` packets
+  (registry `Drivers\USB\ClientDrivers\Mass_Storage_Class`, read when the disk is attached; its default 32 = 16 KB,
+  `platform.reg` sets 128 = 64 KB). Each piece costs an interrupt and two thread switches: on a Pi 1, reads in 1 MB
+  blocks run at 36 MB/s with 51 % CPU instead of 81 %. Reads in 64 KB blocks are about 5 % slower (57 % CPU instead
+  of 81 %). Four buffers per direction: 512 KB of RAM per disk. A 4 KB read takes 0.86 ms on a Pi 1, nearly all of it
+  CPU time: it is three transfers (command, data, status).
+- **Interrupt polls are timed by the kernel tick, not by the start-of-frame interrupt.** The
+  interrupt thread waits with a timeout until the next poll is due (`ServiceFrameWaits`), so a poll
+  starts up to about 1 ms late. It looks at the pipes only when a poll is due or one changed
+  (`FrameWaitChanged`), not after every interrupt. A start-of-frame interrupt comes 8000 times a second at high speed
+  and there is always a pipe waiting (a hub's status pipe): left on, it took a constant 20% of a
+  Pi 1's CPU. It is enabled only for the few microframes until a split's reserved start
+  microframe, and for high speed endpoints polled more often than once per ms. Trap when measuring:
+  `GetIdleTime` counts the interrupt handler's time as idle and showed 12% instead of 20%; compare
+  the speed of a busy thread at the lowest priority with one above all interrupt threads.
+- **A low speed interrupt split has its frame for itself** (`TakeSplitFrame`). The tick makes many
+  polls due at the same moment; with several low speed splits in one frame, also when they started
+  two microframes apart, polls stayed unanswered (NYET until the retry limit), keyboards sent no keys
+  and an idle mouse stopped answering for good within half a minute (every complete-split
+  `XACTERR`, no port change on the hub). Measured on a Pi 1 B with a mouse and a composite keyboard;
+  the fix is verified on the Pi 1 B and Pi 3 B.
 - Port change bits are kept in software (`m_dwPortChange`); the library clears them through
   `RootHubFeature`, and the interrupt thread acknowledges the hardware bits.
+
+### Isochronous transfers
+
+`CDwcIsochPipe` sends one packet per frame to a full speed device, directly or with start-splits
+(an isochronous OUT split has no complete-split).
+
+- The core has no descriptor DMA, so it cannot be given a list of future packets: a channel goes out in the
+  next (micro)frame of the given parity, so every packet has to be armed in its frame.
+- **The OAL's interrupt service routine arms them** (`oallib\usbisoch.c`, shared memory `sharedinc\usbisoch.h`,
+  attached with `IOCTL_HAL_MY_USBISOCH`): `CDwcIsochPipe` fills a ring of 256 packets, the ISR sends one per frame
+  at the start-of-frame interrupt and wakes the interrupt thread at the end of each transfer. It looks at the
+  packet's channels at the next start of frame; they raise no interrupts of their own.
+- While attached, the ISR does not mask the USB interrupt at the interrupt controller but in the core
+  (`GINTMSK`, everything except start of frame) until `OEMInterruptDone`. So packets go out while the interrupt
+  thread works or waits. **`GINTMSK` then belongs to the OAL**: the driver sets `dwThreadMask`, `fThreadSof` and
+  `fRun`, and the next `InterruptDone` applies them; code that writes the register itself would race with the ISR.
+- The interrupt thread arms the packets itself (`ServiceFrameWait`) on a full speed bus, for a second stream at
+  the same time, with an OAL that lacks the IOCTL, or with registry `IsochIsr` = 0 in the driver's key. That costs
+  20 % of the CPU on a Pi 1 and drops packets there (2.4 % during video). The line `DWCHCI: isochronous packets
+  from the ISR` / `interrupt thread` at boot tells which.
+- Cost with the ISR: about 4 % of the CPU on a Pi 1 (VideoCore audio: 8 %), 0.3 % of the four CPUs on a Pi 3.
+- A start-split carries 188 bytes. A larger packet (48 kHz 16-bit stereo: 192) goes out in two parts, BEGIN
+  and END, in consecutive microframes. Both are armed at once on two channels with opposite parity, so the
+  thread cannot be late for the second. Limit behind a high speed hub: 376 bytes per packet.
+- The first part may start in microframes 0 to 4, so the ISR may be about 0.5 ms late. A packet that
+  misses its frame is dropped, never sent twice, and reported (`USB_NOT_ACCESSED_ERROR`). If packets
+  were lost, one line comes at the end of a stream, also in Release images: `DWCHCI: isochronous ep ...: N
+  packets, N dropped (late) in N gaps, longest N at N, N failed` (counted since the last such line; "at" in
+  packets, so ms). At most one line in 10 s, and never more: a line takes 10 ms of the interrupt thread, and one
+  per stream made the sound break up on a Pi 1 under network load.
+- **The driver runs up to 50 ms ahead of the client** (registry `IsochQueueMs` in the driver's key, 0 to 150, 0 =
+  off; ISR streams only): a transfer is reported complete while its last packets are still in the ring
+  (`IsrReport`; the data is a copy). `usbaudio.dll` has only two transfers of 25 ms and issues the next one when one
+  is complete; on a Pi 1 the stream ran dry 30 times a second while Media Player read a song from a USB disk
+  (1 ms breaks, some of 22 ms). The price is 50 ms more delay, and errors of reported packets reach only the log.
+- `DWCHCI: ... client late: ran dry N times, N ms, longest N; N short transfers` (with the line above, same limits):
+  the client did not issue the next transfer in time, or issued one with less than the usual data in it.
+- The channels are held for the whole stream. Data is always copied (packets need word alignment).
 
 ### Logging
 
@@ -143,6 +204,37 @@ Logging uses CE debug zones (DBGPARAM named `DWCHCI`, registered in `HcdPdd_DllM
 A normal Debug boot is quiet; turn on the Init/Info zones (kernel zone editor) for the full
 register dump and per-event trace. KITL serial output costs ~30 ms per line, so never log per
 transfer attempt. In a retail build `DEBUGMSG` compiles out entirely.
+
+## USB audio
+
+CE's own class driver `usbaudio.dll` (core OS item "USB Audio Class Driver", `SYSGEN_USB_AUDIO`; source
+`public\common\oak\drivers\wavedev\wavedev2\usb`) plays through `dwchci`. The sample design has it for both
+BSPs. Tested with a TI PCM2704C DAC (08bb:27c4, 16-bit stereo).
+
+- The DAC is a wave device of its own, "Audio Output". Without `voltray`, VideoCore audio stays
+  device 0 and the default. `audiotest -dev 1`, `bench.py tone --device 1`.
+- The volume tray icon's right-click menu (`voltray`) lists the output devices, the DAC as "USB audio"; picking
+  one makes it the default, and voltray does it again after a restart. CE registers the wave device at the first
+  attach and keeps it after unplugging; voltray then greys it out.
+- voltray switches by itself: to the USB device when one is plugged in, back to the device used before when it is
+  unplugged. The saved menu choice is not changed by this and decides at start; without one, a USB device that is
+  attached at start is used. It learns of changes from CE only: `usbaudio.dll`'s device topology property
+  (`MM_PROPSET_DEVTOPOLOGY`, `wavertgctrl.h`) and the arrival of its wave device (`RequestDeviceNotifications`).
+- `audiotest -q -default 1` does the same without saving it (`DRVM_MAPPER_PREFERRED_SET`), so that media players
+  use it too. This **renumbers the devices**: the default one is always device 0, VideoCore audio becomes
+  device 1, and the same command switches back. A restart undoes the choice.
+- Unplugging during playback: Media Player goes to Stopped; plugged in again, the DAC plays again.
+- An existing registry on the SD card does not have the driver's keys: boot once with `--reset-registry`.
+- The driver takes the highest rate up to 48 kHz and converts CE's 44.1 kHz sound itself. By its source it
+  sends rate / 1000 samples per frame, so a device that has only 44.1 kHz gets 44.0 kHz.
+- Measured with `bench.py tone`: no gaps, frequency +3 ppm, noise and distortion -52 to -57 dB; the same with
+  Ethernet traffic and all CPUs busy.
+- No packets are lost during video playback, with Ethernet traffic in both directions or with a busy CPU, on a Pi 3
+  and on a Pi 1. Songs played from a USB disk on both match the source file in a recording of the
+  DAC's output, also with other reads from the disk at the same time. Video and Ethernet traffic together are too
+  much for the CPU of a Pi 1 (21 instead of 25 frames/s).
+- Trap when testing: `PlaySound` (`audiotest file.wav` without `-dev`) reads the file in small pieces and pauses,
+  on every output device, while something else writes to the same volume. Use `audiotest -q -dev N file.wav`.
 
 ## Hardware facts (verified on a Pi Zero)
 
@@ -200,9 +292,8 @@ In rough priority order:
 2. **Driver clean-up (remainder of M5).** Logging is now zoned; still open: drop the unused
    `src\sharedinc\dwcRegs.h` (the original author's unverified bitfield header), and decide whether to
    register the power-management `IClass`.
-3. **Isochronous pipes.** `CreateIsochPipe` currently refuses. Needed only for USB audio or UVC
-   webcams; HID, storage and Ethernet do not use isoch. Would exercise the periodic scheduler
-   harder than HID does.
+3. **Isochronous IN** (USB microphones, headsets) and high speed isochronous (webcams, USB audio class 2).
+   IN splits need complete-splits.
 4. **Power management.** `HCD_SUSPEND_ON_REQUEST` is not accepted and no power `IClass` is
    registered, so there is no selective suspend / resume yet.
 5. **TT bandwidth scheduler refinement.** `CDwcTt` uses a coarse per-microframe byte budget that is
@@ -261,8 +352,8 @@ Check each licence before copying code into the BSP.
   `HCD_SUSPEND_ON_REQUEST` is deliberately not used (no `SuspendHC` support).
 - M4 tested: bulk and interrupt pipes in `cpipe.cpp` (`CreateBulkPipe`/`CreateInterruptPipe`
   return a `CDwcPipe`). Bulk reuses the control data-stage machinery with a per-pipe data
-  toggle; interrupt pipes add a start-of-frame scheduler (`SofWaiterAdd/Remove` in `cdwchcd.cpp`,
-  `EnableSof/DisableSof` and `CurFrame/FrameReached` in `dwccore.h`) that re-polls one
+  toggle; interrupt pipes add a frame scheduler (now `ServiceFrameWaits` in `cdwchcd.cpp`,
+  `EnableSof/DisableSof` and `CurFrame/FramesUntil` in `dwccore.h`) that re-polls one
   `bInterval` apart on NAK/overrun. Single keyboard and mouse work. A composite device
   (Logitech Bolt 046d:c548, Microsoft 045e:0800 - both composite wireless receivers with
   several interrupt-IN endpoints) enumerated and delivered data, but exposed a disconnect wedge:
@@ -302,9 +393,9 @@ Check each licence before copying code into the BSP.
   splits; a low speed device **on the root port** still works (root port negotiates LS). Only
   low-speed-behind-a-FS-hub is impossible on this silicon.
 - Interrupt splits (Step 3) tested on hardware: HID behind a hub delivers input (`split interrupt
-  pipe ep 0x8x alive`). `CDwcTt::Reserve/Release` gives each periodic split pipe a start microframe
-  from a coarse per-microframe byte budget; `OpenPipe` reserves it (releases in `ClosePipe`);
-  `ScheduleNextInterval` aligns the start-split to that microframe; and the interrupt-split
+  pipe ep 0x8x alive`). `CDwcTt::Reserve/Release` keeps a coarse per-microframe byte budget;
+  `OpenPipe` reserves a start microframe from it (releases in `ClosePipe`), which `ServiceFrameWait`
+  waits for; and the interrupt-split
   handshake paths wait one poll interval (not an immediate retry) when the endpoint has no data, so
   an idle HID endpoint does not hammer the TT. Behind a HS hub `HFNUM` counts microframes, so a
   FS/LS interrupt interval is `bInterval * 8`. Full plan in `~/.claude/plans/lucky-bouncing-frog.md`.

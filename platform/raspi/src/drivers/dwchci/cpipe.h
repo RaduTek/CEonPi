@@ -21,6 +21,15 @@
 class CDwcHcd;
 class CDwcTt;
 
+// One packet of an isochronous transfer
+typedef struct _DWC_ISOCH_PACKET
+{
+    DWORD   dwLength;
+    DWORD   dwError;            // USB_xxx_ERROR
+} DWC_ISOCH_PACKET;
+
+#define DWC_ISOCH_MAX_FRAMES    1024    // packets of one transfer
+
 // Stages of a transfer. Non-control transfers only use the data stage.
 #define DWC_STAGE_SETUP         0
 #define DWC_STAGE_DATA          1
@@ -38,6 +47,9 @@ class CDwcTt;
 
 #define DWC_MAX_ERRORS          3       // transaction errors before giving up
 #define DWC_ABORT_WAIT_MS       200     // wait for a channel to halt on abort
+#define DWC_SPLIT_LATE_UFRAMES  32      // an interrupt split this late starts in any microframe up to
+#define DWC_LAST_START_UFRAME   5       // this one, not only in its reserved one
+#define DWC_LS_SHARE_LATE       128     // a split poll this late may share its frame with a low speed one
 #define DWC_MAX_CSPLIT_NYET     8       // complete-split NYET retries before restart
 
 typedef struct _DWC_TRANSFER
@@ -82,6 +94,15 @@ typedef struct _DWC_TRANSFER
     BOOL    fAttemptIn;
     DWORD   cbAttempt;
     DWORD   dwAttemptPackets;
+
+    // Isochronous transfers (cisoch.cpp)
+    DWORD   dwIsochFrames;      // packets, 0 for all other transfers
+    DWORD   dwIsochNext;        // the packet on the channel or the next to send
+    DWORD   dwIsochQueued;      // packets given to the OAL's ISR
+    BOOL    fReported;          // the client was told that it is complete
+    DWC_ISOCH_PACKET *pIsoch;
+    LPDWORD lpdwIsochErrors;    // the client's arrays
+    LPDWORD lpdwIsochLengths;
 } DWC_TRANSFER;
 
 class CDwcPipe : public CPipeAbs
@@ -126,9 +147,14 @@ public:
 
     // Called by CDwcHcd with the controller lock held. Finished transfers
     // are appended to *ppDone and completed later without the lock.
-    void OnChannelInterrupt(DWORD dwHcint, DWC_TRANSFER **ppDone);
-    void OnDisconnect(DWC_TRANSFER **ppDone);
-    void OnSofFrame(void);      // interrupt pipes: start a due poll
+    virtual void OnChannelInterrupt(int iChannel, DWORD dwHcint, DWC_TRANSFER **ppDone);
+    virtual void OnDisconnect(DWC_TRANSFER **ppDone);
+    // Interrupt pipes: start the poll if it is due. Otherwise returns the
+    // milliseconds until it is, 0 = watch every start of frame, or
+    // DWC_NO_FRAME_WAIT if the pipe is not waiting.
+    virtual DWORD ServiceFrameWait(void);
+    // The OAL's ISR has sent packets of this isochronous pipe
+    virtual void OnIsochProgress(DWC_TRANSFER **ppDone) { UNREFERENCED_PARAMETER(ppDone); }
     void Kick(void);
     BOOL IsWaitingForChannel(void) const { return m_fWaitingChannel; }
 
@@ -138,17 +164,18 @@ public:
 
     CDwcPipe *m_pNextPipe;      // list of open pipes, owned by CDwcHcd
 
-private:
+protected:
     void StartAttempt(void);
     void OnSplitInterrupt(DWORD dwHcint, DWORD dwStage, DWORD dwBytesLeft,
                           DWORD dwNextPid, DWC_TRANSFER **ppDone);
     void RetrySplit(void);              // interrupt: wait one interval; else now
     void ScheduleNextInterval(void);    // interrupt pipes: wait one interval
+    void ScheduleFrame(DWORD dwFrame);  // interrupt pipes: wait for this frame
     void ClearFrameWait(void);          // drop a pending frame wait
     void ReleaseChannel(void);
     void Finish(DWC_TRANSFER *pTransfer, DWORD dwUsbError, DWC_TRANSFER **ppDone);
     static void AppendDone(DWC_TRANSFER *pTransfer, DWORD dwUsbError, DWC_TRANSFER **ppDone);
-    void AbortOne(DWC_TRANSFER *pTransfer, LPTRANSFER_NOTIFY_ROUTINE lpCancelAddress,
+    virtual void AbortOne(DWC_TRANSFER *pTransfer, LPTRANSFER_NOTIFY_ROUTINE lpCancelAddress,
                   LPVOID lpvNotifyParameter);
     static void Complete(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer);
     static void FreeTransfer(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer);
@@ -164,6 +191,8 @@ private:
     CDwcTt * const  m_pTt;              // the transaction translator (ttContext), or NULL
     USHORT          m_wMaxPacket;
     DWORD           m_dwInterval;       // poll interval in HFNUM units
+    DWORD           m_dwUnitsPerMs;     // HFNUM units per ms: 8 on a high speed bus, else 1
+    BOOL            m_fTickPoll;        // timed by the kernel tick, not by start of frame
 
     BOOL            m_fOpen;
     BOOL            m_fHalted;

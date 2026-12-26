@@ -88,9 +88,10 @@ if "%BSP_VOLTRAY%"=="1" set SYSGEN_STANDARDSHELL=1
 @REM the command processor)
 if "%BSP_SERTEST%"=="1" set SYSGEN_CONSOLE=1
 
-@REM "Memory test (memtest.exe)" and "Multi-core test (cputest.exe)": Console
-@REM Window (console apps)
+@REM "Memory test (memtest.exe)", "Disk speed test (disktest.exe)" and
+@REM "Multi-core test (cputest.exe)": Console Window (console apps)
 if "%BSP_MEMTEST%"=="1" set SYSGEN_CONSOLE=1
+if "%BSP_DISKTEST%"=="1" set SYSGEN_CONSOLE=1
 if "%BSP_CPUTEST%"=="1" set SYSGEN_CONSOLE=1
 
 @REM "Test agent (testagent.exe)": Winsock
@@ -113,6 +114,10 @@ if "%BSP_CEPLAYER%"=="1" set SYSGEN_COMMDLG=1
 @REM USB mouse pointer disappears)
 if "%BSP_DSITOUCH%"=="1" set SYSGEN_TOUCH=1
 if "%BSP_DSITOUCH%"=="1" set SYSGEN_CURSOR=1
+@REM "Touch screen: USB HID multitouch": the same, and the USB HID class driver
+if "%BSP_USBTOUCH%"=="1" set SYSGEN_TOUCH=1
+if "%BSP_USBTOUCH%"=="1" set SYSGEN_CURSOR=1
+if "%BSP_USBTOUCH%"=="1" set SYSGEN_USB_HID=1
 @REM "Backlight: DSI display (firmware)": Backlight driver support, Common
 @REM Controls (the Brightness applet's slider), Control Panel
 if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_BACKLIGHT=1

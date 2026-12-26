@@ -3,7 +3,7 @@
 // compiler of the .NET Framework (C# 5) and describes the card's traps in
 // docs/automation.md.
 //
-// Usage: hdmicap <part of the device names> <folder>
+// Usage: hdmicap <part of the device names> <folder> [hdmi | line]
 //
 // The card compresses the picture itself. The graph is
 //   crossbar -> capture -> encoder -> sample grabber -> null renderer
@@ -12,7 +12,8 @@
 //
 // The graph is built again when the HDMI signal comes back, when no data comes
 // although there is a signal, and on "restart" on stdin. "stop" or the end of
-// stdin ends the program. Only a new graph follows a changed resolution: after
+// stdin ends the program. The last argument selects the sound: HDMI (default) or
+// the analog line input. Only a new graph follows a changed resolution: after
 // just Stop and Run the card keeps the old one, or gives no data. Events on stdout: ready, signal 0|1, segment <file>,
 // restart <reason>, error <text>.
 
@@ -103,6 +104,17 @@ interface IAMAnalogVideoDecoder
     [PreserveSig] int get_HorizontalLocked(out int locked);
 }
 
+[ComImport, Guid("C6E13380-30AC-11D0-A18C-00A0C9118956"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAMCrossbar
+{
+    [PreserveSig] int get_PinCounts(out int outputs, out int inputs);
+    [PreserveSig] int CanRoute(int output, int input);
+    [PreserveSig] int Route(int output, int input);
+    [PreserveSig] int get_IsRoutedTo(int output, out int input);
+    [PreserveSig] int get_CrossbarPinInfo([MarshalAs(UnmanagedType.Bool)] bool isInput, int index,
+                                          out int related, out int type);
+}
+
 [StructLayout(LayoutKind.Sequential)]
 class MediaType
 {
@@ -147,9 +159,18 @@ class HdmiCap : ISampleGrabberCB
 
     const int StallMs = 2000;       // no data for this long: restart
     const int SettleMs = 300;       // from the signal's return to the restart
+    const int RateMs = 500;         // a start this long takes over the sample rate
     const int HangMs = 10000;       // a driver call that takes this long never returns
 
+    // PhysicalConnectorType: the card's HDMI sound calls itself S/PDIF
+    const int LineIn = 0x1001, Spdif = 0x1004, AudioDecoder = 0x1009;
+
     readonly string folder, name;
+    int sound;                      // connector type
+    // The first start after a change of the sound input still has the old
+    // input's sample rate in the stream (line in is 48 kHz): its data is dropped
+    volatile bool rateIsOld;
+    volatile int oldRateSince;      // 0 = no data yet
     readonly System.Collections.Generic.List<object> objects =
         new System.Collections.Generic.List<object>();     // of the graph
     readonly object fileLock = new object();
@@ -164,8 +185,9 @@ class HdmiCap : ISampleGrabberCB
     IAMAnalogVideoDecoder decoder;
     bool running;
 
-    HdmiCap(string name, string folder)
+    HdmiCap(string name, string folder, int sound)
     {
+        this.sound = sound;
         this.name = name;
         this.folder = folder;
     }
@@ -237,6 +259,29 @@ class HdmiCap : ISampleGrabberCB
         return count;
     }
 
+    // Connects the sound output to the first input of the type. The card has two
+    // line inputs; the first is the socket (the second only gives noise).
+    // Returns false if it was connected already.
+    static bool RouteSound(IAMCrossbar crossbar, int wanted)
+    {
+        int outputs, inputs, related, type, now;
+        crossbar.get_PinCounts(out outputs, out inputs);
+        for (int o = 0; o < outputs; o++)
+        {
+            crossbar.get_CrossbarPinInfo(false, o, out related, out type);
+            if (type != AudioDecoder)
+                continue;
+            crossbar.get_IsRoutedTo(o, out now);
+            for (int i = 0; i < inputs; i++)
+            {
+                crossbar.get_CrossbarPinInfo(true, i, out related, out type);
+                if (type == wanted && crossbar.CanRoute(o, i) == 0 && crossbar.Route(o, i) >= 0)
+                    return i != now;
+            }
+        }
+        throw new Failure("cannot select the sound input");
+    }
+
     T Keep<T>(T filter)
     {
         objects.Add(filter);
@@ -272,6 +317,9 @@ class HdmiCap : ISampleGrabberCB
         if (Join(graph, capture, encoder) < 1 || Join(graph, encoder, grabber) != 1 ||
             Join(graph, grabber, sink) != 1)
             throw new Failure("cannot connect the encoder (is another program using the card?)");
+        // Always: the card keeps the input that the last program selected
+        if (RouteSound((IAMCrossbar)crossbar, sound))
+            rateIsOld = true;
         ((IMediaFilter)graph).SetSyncSource(IntPtr.Zero);
         control = (IMediaControl)graph;
         decoder = (IAMAnalogVideoDecoder)capture;
@@ -299,6 +347,12 @@ class HdmiCap : ISampleGrabberCB
     public int BufferCB(double time, IntPtr buffer, int length)
     {
         lastData = Environment.TickCount;
+        if (rateIsOld)
+        {
+            if (oldRateSince == 0)
+                oldRateSince = lastData | 1;
+            return 0;
+        }
         lock (fileLock)
         {
             if (file == null)
@@ -396,6 +450,12 @@ class HdmiCap : ISampleGrabberCB
                 reason = "signal";
             else if (locked != 0 && !pending && unchecked(now - lastData) > StallMs)
                 reason = "no data";
+            else if (oldRateSince != 0 && unchecked(now - oldRateSince) > RateMs)
+            {
+                reason = "sound input";
+                rateIsOld = false;
+                oldRateSince = 0;
+            }
             if (reason != null && locked != 0)
             {
                 pending = false;
@@ -410,19 +470,41 @@ class HdmiCap : ISampleGrabberCB
             Thread.Sleep(50);
         }
         Stop();
+        if (sound != Spdif)
+            BackToHdmi(locked != 0);
+    }
+
+    // The card keeps the input after the program ends, and on the line input it
+    // passes no HDMI sound on to its outputs. One start with the data dropped,
+    // so that the next recording does not get the line input's sample rate.
+    void BackToHdmi(bool signal)
+    {
+        sound = Spdif;
+        oldRateSince = 0;
+        Release();
+        Build();
+        if (signal)
+        {
+            rateIsOld = true;
+            Start();
+            Thread.Sleep(RateMs);
+            Stop();
+        }
+        Say("sound input hdmi");
     }
 
     [MTAThread]
     static int Main(string[] args)
     {
-        if (args.Length != 2)
+        string sound = args.Length == 3 ? args[2] : "hdmi";
+        if (args.Length < 2 || args.Length > 3 || (sound != "hdmi" && sound != "line"))
         {
-            Say("error usage: hdmicap <device name> <folder>");
+            Say("error usage: hdmicap <device name> <folder> [hdmi | line]");
             return 2;
         }
         try
         {
-            HdmiCap cap = new HdmiCap(args[0], args[1]);
+            HdmiCap cap = new HdmiCap(args[0], args[1], sound == "line" ? LineIn : Spdif);
             Thread watchdog = new Thread(cap.Watchdog);
             watchdog.IsBackground = true;
             watchdog.Start();

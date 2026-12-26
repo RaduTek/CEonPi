@@ -12,4 +12,5 @@ DIRS= \
     pl011ser \
     statusled \
     dsitouch \
+    usbtouch \
     dsibkl \

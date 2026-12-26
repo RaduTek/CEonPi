@@ -35,6 +35,7 @@ DIRS= \
     cir \
     pl011ser \
     dsitouch \
+    usbtouch \
     dsibkl \
 
 
