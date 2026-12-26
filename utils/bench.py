@@ -10,8 +10,9 @@ Usage: python bench.py boot raspi2 Release      network boot, log and verdict
        python bench.py start PROGRAM [ARGUMENTS]
        python bench.py get REMOTE [LOCAL] | put LOCAL REMOTE | screenshot [FILE]
        python bench.py keys ctrl+esc ... | type TEXT | mouse click X Y
-       python bench.py capture [FILE] [--seconds N]    HDMI capture card
+       python bench.py capture [FILE] [--seconds N] [--sound line]    HDMI capture card
        python bench.py play FILE    play a video on the Pi, check picture and sound
+       python bench.py tone         play test tones on the Pi, check the line input
 
 "boot" serves the image (netboot.py), captures the UART and writes everything
 to temp/runs/<time>-<bsp>-<config>/: uart.log (seconds since power on in front
@@ -51,6 +52,7 @@ import agent
 import capture
 import netboot
 import playback
+import tone
 import vmbuild
 
 REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -66,6 +68,7 @@ LIVE_TIMEOUT_S = 5
 LIVE_CHANGE = 0.003         # the Start menu is 0.8 % of a 1920x1080 screen
 PLAY_SECONDS = 20           # length of the excerpt that is played
 PLAY_REMOTE = "\\Temp\\bench.mp4"
+TONE_REMOTE = "\\Temp\\bench.wav"
 FORCE_HELP = "cut the power even if a Pi still answers ping"
 
 
@@ -490,7 +493,8 @@ def capture_command(args, config):
     stamp = time.strftime("%Y%m%d-%H%M%S")
     path = args.file or os.path.join(folder, stamp + (".ts" if args.seconds else "-hdmi.png"))
     recorder = capture.Recorder(setting(config, "capture", "device"),
-                                os.path.join(folder, stamp + "-parts"), lambda text: None)
+                                os.path.join(folder, stamp + "-parts"), lambda text: None,
+                                args.sound)
     recorder.start()
     try:
         recorder.wait_picture()
@@ -698,6 +702,40 @@ def follow(run, port, check, args, tests=None, recorder=None):
 
 # --------------------------------------------------------------------- main
 
+def tone_command(args, config):
+    """Plays test tones on the Pi and checks them on the capture card."""
+    pi = the_pi(config), setting(config, "agent", "key")
+    folder = os.path.join(REPO, "temp", "runs", time.strftime("%Y%m%d-%H%M%S-tone"))
+    os.makedirs(folder)
+    wav = tone.make_wav(args.seconds)
+    agent.save(os.path.join(folder, "tone.wav"), wav)
+    agent.put(*pi, wav, TONE_REMOTE)
+    recorder = capture.Recorder(setting(config, "capture", "device"),
+                                os.path.join(folder, "parts"), lambda text: None, args.sound)
+    recorder.start()
+    try:
+        recorder.wait_picture()
+        segment = recorder.segments[-1][0]
+        r = agent.run(*pi, program_line([args.player, "-q", TONE_REMOTE]), args.seconds + 20)
+        time.sleep(1)               # the card's delay
+        if recorder.segments[-1][0] != segment:
+            raise capture.CaptureError("the capture was interrupted during the tones")
+    finally:
+        recorder.stop()
+    recording = os.path.join(folder, "recording.ts")
+    shutil.copyfile(segment, recording)
+    shutil.rmtree(recorder.folder, ignore_errors=True)
+    if r.timeout or r.exit:
+        text, code = "FAILED: %s %s" % (args.player, "did not end" if r.timeout else
+                                        "could not play the file (exit code %d)" % r.exit), 1
+    else:
+        lines, problems = tone.check(recording, args.seconds)
+        print("\n".join(lines))
+        text, code = ("FAILED: " + "; ".join(problems), 1) if problems else ("PASSED", 0)
+    print("%s\nfiles in %s" % (text, folder))
+    return code
+
+
 def setting(config, section, name):
     value = config.get(section, name, fallback="").strip()
     if not value:
@@ -825,6 +863,15 @@ def main():
     p = sub.add_parser("capture", help="a still or a clip from the HDMI capture card")
     p.add_argument("file", nargs="?", help="default: a new file in temp/screenshots")
     p.add_argument("--seconds", type=int, help="record a clip (.ts) instead of a still")
+    p.add_argument("--sound", choices=("hdmi", "line"), default="hdmi",
+                   help="sound of the clip: HDMI (default) or the card's analog input")
+    p = sub.add_parser("tone", help="play test tones on the Pi and check them on the capture card")
+    p.add_argument("--sound", choices=("line", "hdmi"), default="line",
+                   help="the card's input (default: line, the analog one)")
+    p.add_argument("--seconds", type=int, choices=range(2, 121), default=10, metavar="N",
+                   help="length of the part checked for gaps, 2 to 120 (default 10)")
+    p.add_argument("--player", default="audiotest",
+                   help="path of audiotest.exe on the Pi if it is not in the image")
     p = sub.add_parser("play", help="play a part of a video on the Pi and compare the HDMI output")
     p.add_argument("file")
     p.add_argument("--start", type=float, help="seconds into the file (default: a third)")
@@ -855,6 +902,8 @@ def main():
             return boot(args, config, with_tests=True)
         if args.command == "capture":
             return capture_command(args, config)
+        if args.command == "tone":
+            return tone_command(args, config)
         if args.command == "play":
             return play_command(args, config)
         if args.command in agent_commands:

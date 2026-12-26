@@ -9,6 +9,8 @@
 //                          debug output
 //   audiotest -dev N       the same on output device N (0 = first)
 //   audiotest <file.wav>   plays the file with PlaySound (default device)
+//   audiotest -q <file.wav>  the same without the summary; the exit code is 0
+//                          if it was played (used by utils\bench.py)
 //
 // Built-in tests (each tone is split over 4 wave headers so the driver has
 // to chain them):
@@ -171,8 +173,14 @@ static BOOL PlayTone(LPCWSTR pszName, DWORD nRate, WORD nBits, WORD nChannels,
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLine, int nCmdShow)
 {
     UINT nDevs, u;
+    BOOL fQuiet = FALSE;
 
     g_szSummary[0] = 0;
+
+    if (lpCmdLine && wcsncmp(lpCmdLine, L"-q ", 3) == 0) {
+        fQuiet = TRUE;
+        lpCmdLine += 3;
+    }
 
     if (lpCmdLine && wcsncmp(lpCmdLine, L"-dev ", 5) == 0) {
         g_uDevice = (UINT)_wtoi(lpCmdLine + 5);
@@ -184,8 +192,9 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, LPWSTR lpCmdLin
         BOOL fOk = PlaySound(lpCmdLine, NULL, SND_FILENAME | SND_SYNC | SND_NODEFAULT);
         Report(L"PlaySound(%s): %s, %u ms", lpCmdLine, fOk ? L"ok" : L"FAILED",
                GetTickCount() - dwStart);
-        MessageBox(NULL, g_szSummary, L"Audio test", MB_OK);
-        return 0;
+        if (!fQuiet)
+            MessageBox(NULL, g_szSummary, L"Audio test", MB_OK);
+        return fOk ? 0 : 1;
     }
 
     nDevs = waveOutGetNumDevs();

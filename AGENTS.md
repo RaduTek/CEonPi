@@ -265,6 +265,8 @@ controller so keyboards, mice and USB Ethernet work.
   `--reset-registry` for that boot (`cmdline.txt`
   option `ce.resetreg`, OAL `cmdline.c`) after `platform.reg` changes. Settings in
   `utils/bench.conf` (gitignored, holds the plug's key: never commit or print it).
+- `python utils\bench.py tone` plays test tones on the Pi and checks the capture card's analog line input
+  (or `--sound hdmi`) for channels, pitch, gaps and lost samples.
 - `python utils\vmbuild.py full raspi1 Release` builds in the VM while the user has
   `utils\vmbuild.bat` running there (`status` tells); also `bsp`, `dir <folder>`, `makeimg`. Use
   `bsp` (36 s, `full` takes 5 min) unless catalog items or OS components changed. Ask
