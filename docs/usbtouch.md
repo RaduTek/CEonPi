@@ -5,8 +5,7 @@ Status: **working on a Pi 1 Model B and a Pi 3 Model B** (verified 2026-12-26) w
 hub: taps, drags, ten fingers at once, unplugging with a finger down and
 plugging in again, booting without the monitor's USB, a mouse and a keyboard
 alongside, and panning and pinch to zoom in Internet Explorer. No
-other touch screen was tested. Booting without the monitor's USB was tested on
-the Pi 1 only.
+other touch screen was tested.
 
 `usbtouch.dll` drives touch screens that follow the USB HID standard, the ones
 that work in Windows 7 and later without a driver of their own. It takes the
