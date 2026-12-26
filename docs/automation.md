@@ -294,8 +294,9 @@ into `temp/capture`. Traps for changes to it:
   The recording has gaps there, and the first seconds after them can have decoding errors.
 
 - The sound input is set on the crossbar (HDMI calls itself S/PDIF; of the two line inputs the first is the
-  socket). The card **keeps the input after the program ends**, so `hdmicap` sets it at every start. Other
-  programs may find it on the line input after a tone test; any `bench.py capture` sets it back to HDMI.
+  socket). The card **keeps the input after the program ends**, so `hdmicap` sets it at every start. On the
+  line input the card passes no HDMI sound on to the monitor and its headphone socket, so `hdmicap` goes back to
+  HDMI when it ends. If it was killed: `bench.py capture --seconds 2`.
 - The line input runs at 48 kHz, but the first start after a change of the input still puts the old
   input's sample rate into the stream (tones 8 % too low). `hdmicap` drops that start and starts again.
 

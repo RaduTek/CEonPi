@@ -166,7 +166,7 @@ class HdmiCap : ISampleGrabberCB
     const int LineIn = 0x1001, Spdif = 0x1004, AudioDecoder = 0x1009;
 
     readonly string folder, name;
-    readonly int sound;             // connector type
+    int sound;                      // connector type
     // The first start after a change of the sound input still has the old
     // input's sample rate in the stream (line in is 48 kHz): its data is dropped
     volatile bool rateIsOld;
@@ -470,6 +470,27 @@ class HdmiCap : ISampleGrabberCB
             Thread.Sleep(50);
         }
         Stop();
+        if (sound != Spdif)
+            BackToHdmi(locked != 0);
+    }
+
+    // The card keeps the input after the program ends, and on the line input it
+    // passes no HDMI sound on to its outputs. One start with the data dropped,
+    // so that the next recording does not get the line input's sample rate.
+    void BackToHdmi(bool signal)
+    {
+        sound = Spdif;
+        oldRateSince = 0;
+        Release();
+        Build();
+        if (signal)
+        {
+            rateIsOld = true;
+            Start();
+            Thread.Sleep(RateMs);
+            Stop();
+        }
+        Say("sound input hdmi");
     }
 
     [MTAThread]
