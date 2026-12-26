@@ -1,0 +1,12 @@
+# OpenGL ES 2.0 / EGL for the VideoCore IV (firmware server). See README.txt.
+#
+# interface   khrn_*.lib: Broadcom's client library (Raspberry Pi userland)
+# libEGL      libEGL.dll: the client, its Windows CE layers, all state
+# libGLESv2   libGLESv2.dll: exports the GL functions of libEGL.dll
+# glestest    glestest.exe: test program (OpenGL ES through the two DLLs)
+
+DIRS= \
+    interface \
+    libEGL \
+    libGLESv2 \
+    glestest

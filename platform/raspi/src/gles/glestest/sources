@@ -1,0 +1,16 @@
+# glestest.exe: OpenGL ES test program (src\gles\glestest), written against
+# Microsoft's EGL and GLES2 headers (public\common\sdk\inc). In the image
+# with BSP_GLESTEST=1; needs BSP_GLES=1.
+
+TARGETNAME=glestest
+TARGETTYPE=PROGRAM
+EXEENTRY=mainWCRTStartup
+
+TARGETLIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\libEGL.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\libGLESv2.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    glestest.cpp

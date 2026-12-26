@@ -21,6 +21,9 @@
 //                  message stays queued; *pdwActualOut = its size),
 //                  ERROR_HANDLE_EOF (the VideoCore closed the service and
 //                  the queue is empty).
+//                  A process cannot end (or be killed) while one of its
+//                  threads waits here: wait in short steps, not INFINITE,
+//                  in a thread that is not told to stop.
 //   BULK_SEND      VCHIQ_BULK_IN: sends cbData bytes at pvData as one bulk
 //                  transfer; the service on the VideoCore must expect one of
 //                  that size. Returns when the VideoCore has taken them.

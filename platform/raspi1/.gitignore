@@ -17,6 +17,8 @@
 /src/apps/testagent
 /src/apps/vcaudiocpl
 /src/apps/vdectest
+/src/apps/gltest
+/src/gles
 /src/apps/voltray
 /src/Common/VidConDebugOut
 /src/Common/vcmmal

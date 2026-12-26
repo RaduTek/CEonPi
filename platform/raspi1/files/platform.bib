@@ -245,6 +245,24 @@ IF BSP_VDECTEST
     vdectest.exe       $(_FLATRELEASEDIR)\vdectest.exe                 NK
 ENDIF BSP_VDECTEST
 
+; OpenGL ES 2.0 / EGL (src\gles): client of the VideoCore firmware's GL
+; server. BSP_GLES=1 (catalog item "OpenGL ES 2.0 (VideoCore)"); needs
+; BSP_VCHIQ=1 and the full start.elf. With BSP_XRPLUGIN_OPENGL common.bib
+; lists the two DLLs.
+IF BSP_GLES
+IF BSP_XRPLUGIN_OPENGL !
+    libEGL.dll         $(_FLATRELEASEDIR)\libEGL.dll                   NK     SH
+    libGLESv2.dll      $(_FLATRELEASEDIR)\libGLESv2.dll                NK     SH
+ENDIF BSP_XRPLUGIN_OPENGL !
+ENDIF BSP_GLES
+
+; OpenGL ES tests: the libraries (src\gles\glestest) and the firmware
+; interface below them (src\apps\gltest). BSP_GLESTEST=1.
+IF BSP_GLESTEST
+    glestest.exe       $(_FLATRELEASEDIR)\glestest.exe                 NK
+    gltest.exe         $(_FLATRELEASEDIR)\gltest.exe                   NK
+ENDIF BSP_GLESTEST
+
 ; IR receiver test (src\apps\irtest): shows the frames cir.dll captures.
 ; Optional: set BSP_IRTEST=1 (catalog item "IR receiver test (irtest.exe)");
 ; needs BSP_CIR=1.

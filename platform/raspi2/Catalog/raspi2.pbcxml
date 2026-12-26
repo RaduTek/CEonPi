@@ -22,6 +22,8 @@
     <BspItemId>Item:CEonPi:Vid32:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VcAudio:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:VdecTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:Gles:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:GlesTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DsProbe:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DsProbeExe:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowVcVdec:raspi2</BspItemId>
@@ -369,6 +371,28 @@
     <SourceCode>
       <Title>VIDEOCORE AUDIO DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\VCAUDIO</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:Gles:raspi2">
+    <Title>OpenGL ES 2.0 (VideoCore)</Title>
+    <Description>libEGL.dll and libGLESv2.dll: OpenGL ES 2.0 on the VideoCore IV GPU through the firmware's GL server. Off-screen surfaces only so far. Needs the VideoCore VCHIQ interface item (BSP_VCHIQ) and the full start.elf. Sets BSP_GLES=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_GLES</Variable>
+    <Location>Device Drivers\Display Options</Location>
+    <SourceCode>
+      <Title>OPENGL ES SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\GLES</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:GlesTest:raspi2">
+    <Title>OpenGL ES tests (glestest.exe, gltest.exe)</Title>
+    <Description>Console programs: glestest draws off-screen through libEGL/libGLESv2 and compares the pixels (needs the OpenGL ES 2.0 item); gltest talks to the firmware's GL server directly. Sets BSP_GLESTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_GLESTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>OPENGL ES TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\GLES\GLESTEST</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:VdecTest:raspi2">
