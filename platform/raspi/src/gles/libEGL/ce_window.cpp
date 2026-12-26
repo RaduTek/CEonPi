@@ -14,6 +14,9 @@
 // window; when other windows hide all of the window (Covered), the thread
 // hides the element.
 //
+// EglSetWindowOptions (eglwindow.h) gives a window a surface of a fixed size,
+// scaled by the display, and per-pixel alpha.
+//
 // If the process ends, vchiq.dll closes the service and the firmware removes
 // the elements.
 //
@@ -21,6 +24,7 @@
 #include "interface/khronos/common/khrn_client.h"
 #include "interface/peer/vc_vchi_dispmanx_common.h"
 #include <vchiqapi.h>
+#include <eglwindow.h>
 #include "ce_egl.h"
 
 #define DISP_VERSION            1
@@ -28,14 +32,18 @@
 
 #define DISP_ID_MAIN            0
 #define DISP_ALPHA_FIXED        1       // the plane's opacity, not the pixels'
+#define DISP_ALPHA_PIXELS       0x10000 // the pixels', premultiplied; opacity is ignored
 
 // Element attributes to change
+#define CHANGE_LAYER            0x01
 #define CHANGE_OPACITY          0x02
 #define CHANGE_DEST_RECT        0x04
 #define CHANGE_SRC_RECT         0x08
 
 // vc4disp: desktop -127, video -126, cutout -125, UI plane -124
 #define GL_LAYER                (-123)
+// Below the opaque desktop: hides an element with DISP_ALPHA_PIXELS
+#define HIDDEN_LAYER            (-128)
 
 #define MAX_WINDOWS             16
 #define MAX_SIZE                2048    // EGL_CONFIG_MAX_WIDTH/HEIGHT
@@ -50,15 +58,25 @@
 typedef struct {
     HWND  hWnd;                         // NULL = free entry
     DWORD hElement;
-    int   cx, cy;                       // last client size that was not empty
-    RECT  rcSrc, rcDst;                 // what the firmware was told
+    int   cx, cy;                       // surface: last client size that was not empty,
+    BOOL  fFixed;                       // or a fixed size
+    DWORD dwAlpha;                      // DISP_ALPHA_
+    RECT  rcSrc, rcDst;                 // what the firmware was told; rcSrc in 1/65536
     LONGLONG llSwap;                    // time of the last swap
     BOOL  fShown;
     BOOL  fCovered;                     // behind other windows; set by the thread
 } GLWINDOW;
 
+// From EglSetWindowOptions, for the next surface of the window
+typedef struct {
+    HWND  hWnd;                         // NULL = free entry
+    int   cx, cy;
+    DWORD dwFlags;
+} GLOPTIONS;
+
 static CRITICAL_SECTION g_cs;           // everything below and the service
 static GLWINDOW g_win[MAX_WINDOWS];
+static GLOPTIONS g_opt[MAX_WINDOWS];
 static int g_nWindows;
 static DWORD g_hDisp, g_hDisplay;
 static HANDLE g_hTrackEvent;            // set while there are windows
@@ -103,12 +121,12 @@ static BOOL UpdateSubmit(DWORD hUpdate)
     return Send(dw, 3);
 }
 
-static void PutRect(DWORD *dw, const RECT *prc, int nShift)
+static void PutRect(DWORD *dw, const RECT *prc)
 {
-    dw[0] = prc->left << nShift;
-    dw[1] = prc->top << nShift;
-    dw[2] = (prc->right - prc->left) << nShift;
-    dw[3] = (prc->bottom - prc->top) << nShift;
+    dw[0] = prc->left;
+    dw[1] = prc->top;
+    dw[2] = prc->right - prc->left;
+    dw[3] = prc->bottom - prc->top;
 }
 
 static DWORD WINAPI TrackThread(LPVOID);
@@ -148,7 +166,7 @@ static GLWINDOW *Find(HWND hWnd)
     return NULL;
 }
 
-// Where the client area is and which part of it can be seen
+// Where the client area is (rcDst) and which part of the surface can be seen
 static BOOL Geometry(GLWINDOW *p, RECT *prcSrc, RECT *prcDst)
 {
     RECT rc, rcClip, rcParent;
@@ -156,11 +174,13 @@ static BOOL Geometry(GLWINDOW *p, RECT *prcSrc, RECT *prcDst)
     int cx, cy;
 
     if (!IsWindow(p->hWnd) || !GetClientRect(p->hWnd, &rc)) return FALSE;
-    cx = min(rc.right, MAX_SIZE);
-    cy = min(rc.bottom, MAX_SIZE);
+    cx = rc.right;
+    cy = rc.bottom;
     if (cx <= 0 || cy <= 0) return FALSE;
-    p->cx = cx;
-    p->cy = cy;
+    if (!p->fFixed) {
+        p->cx = cx = min(cx, MAX_SIZE);
+        p->cy = cy = min(cy, MAX_SIZE);
+    }
     if (p->fCovered || !IsWindowVisible(p->hWnd)) return FALSE;
 
     SetRect(&rc, 0, 0, cx, cy);
@@ -173,8 +193,10 @@ static BOOL Geometry(GLWINDOW *p, RECT *prcSrc, RECT *prcDst)
         if (!IntersectRect(&rcClip, &rcClip, &rcParent)) return FALSE;
     }
     if (!IntersectRect(prcDst, &rc, &rcClip)) return FALSE;
-    *prcSrc = *prcDst;
-    OffsetRect(prcSrc, -rc.left, -rc.top);
+    prcSrc->left = MulDiv(prcDst->left - rc.left, p->cx << 16, cx);
+    prcSrc->right = MulDiv(prcDst->right - rc.left, p->cx << 16, cx);
+    prcSrc->top = MulDiv(prcDst->top - rc.top, p->cy << 16, cy);
+    prcSrc->bottom = MulDiv(prcDst->bottom - rc.top, p->cy << 16, cy);
     return TRUE;
 }
 
@@ -208,6 +230,11 @@ static BOOL Covered(const GLWINDOW *p)
     return TRUE;
 }
 
+static DWORD Layer(const GLWINDOW *p, BOOL fShow)
+{
+    return (DWORD)((fShow || p->dwAlpha == DISP_ALPHA_FIXED) ? GL_LAYER : HIDDEN_LAYER);
+}
+
 static void Follow(GLWINDOW *p)
 {
     DWORD dw[16], hUpdate;
@@ -228,16 +255,39 @@ static void Follow(GLWINDOW *p)
     dw[0] = EDispmanElementChangeAttributes;
     dw[1] = hUpdate;
     dw[2] = p->hElement;
-    dw[3] = CHANGE_OPACITY | CHANGE_DEST_RECT | CHANGE_SRC_RECT;
-    dw[4] = (DWORD)GL_LAYER;
+    dw[3] = CHANGE_LAYER | CHANGE_OPACITY | CHANGE_DEST_RECT | CHANGE_SRC_RECT;
+    dw[4] = Layer(p, fShow);
     dw[5] = fShow ? 255 : 0;
-    PutRect(&dw[8], &rcDst, 0);
-    PutRect(&dw[12], &rcSrc, 16);
+    PutRect(&dw[8], &rcDst);
+    PutRect(&dw[12], &rcSrc);
     Send(dw, 16);
     if (!UpdateSubmit(hUpdate)) return;
     p->rcSrc = rcSrc;
     p->rcDst = rcDst;
     p->fShown = fShow;
+}
+
+static GLOPTIONS *FindOptions(HWND hWnd)
+{
+    int i;
+
+    for (i = 0; i < MAX_WINDOWS; i++) if (g_opt[i].hWnd == hWnd) return &g_opt[i];
+    return NULL;
+}
+
+static void TakeOptions(GLWINDOW *p)
+{
+    GLOPTIONS *po = FindOptions(p->hWnd);
+
+    p->dwAlpha = DISP_ALPHA_FIXED;
+    if (po == NULL) return;
+    if (po->cx != 0) {
+        p->cx = po->cx;
+        p->cy = po->cy;
+        p->fFixed = TRUE;
+    }
+    if (po->dwFlags & EGLWINDOW_ALPHA) p->dwAlpha = DISP_ALPHA_PIXELS;
+    po->hWnd = NULL;
 }
 
 static BOOL AddElement(GLWINDOW *p)
@@ -248,8 +298,8 @@ static BOOL AddElement(GLWINDOW *p)
     p->fShown = Geometry(p, &p->rcSrc, &p->rcDst);
     if (p->cx == 0) return FALSE;
     if (!p->fShown) {
-        SetRect(&p->rcSrc, 0, 0, p->cx, p->cy);
-        p->rcDst = p->rcSrc;
+        SetRect(&p->rcSrc, 0, 0, p->cx << 16, p->cy << 16);
+        SetRect(&p->rcDst, 0, 0, p->cx, p->cy);
     }
     hUpdate = UpdateStart();
     if (hUpdate == 0) return FALSE;
@@ -259,10 +309,10 @@ static BOOL AddElement(GLWINDOW *p)
     dw[0] = EDispmanElementAdd;
     dw[1] = hUpdate;
     dw[2] = g_hDisplay;
-    dw[3] = (DWORD)GL_LAYER;
-    PutRect(&dw[4], &p->rcDst, 0);
-    PutRect(&dw[9], &p->rcSrc, 16);
-    dw[14] = DISP_ALPHA_FIXED;
+    dw[3] = Layer(p, p->fShown);
+    PutRect(&dw[4], &p->rcDst);
+    PutRect(&dw[9], &p->rcSrc);
+    dw[14] = p->dwAlpha;
     dw[15] = p->fShown ? 255 : 0;
     p->hElement = GetHandle(dw, 27);
     UpdateSubmit(hUpdate);
@@ -288,6 +338,39 @@ static DWORD WINAPI TrackThread(LPVOID)
 }
 
 //------------------------------------------------------------------------------
+// Interface to programs (eglwindow.h)
+//
+
+extern "C" BOOL WINAPI EglSetWindowOptions(HWND hWnd, int cx, int cy, DWORD dwFlags)
+{
+    DWORD dwError = ERROR_SUCCESS;
+    GLOPTIONS *po;
+    int i;
+
+    if (hWnd == NULL || !IsWindow(hWnd) || cx < 0 || cy < 0 || cx > MAX_SIZE || cy > MAX_SIZE ||
+        (cx == 0) != (cy == 0)) {
+        SetLastError(ERROR_INVALID_PARAMETER);
+        return FALSE;
+    }
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < MAX_WINDOWS; i++)
+        if (g_opt[i].hWnd != NULL && !IsWindow(g_opt[i].hWnd)) g_opt[i].hWnd = NULL;
+    if (Find(hWnd) != NULL) {
+        dwError = ERROR_BUSY;
+    } else if ((po = FindOptions(hWnd)) != NULL || (po = FindOptions(NULL)) != NULL) {
+        po->hWnd = hWnd;
+        po->cx = cx;
+        po->cy = cy;
+        po->dwFlags = dwFlags;
+    } else {
+        dwError = ERROR_OUTOFMEMORY;
+    }
+    LeaveCriticalSection(&g_cs);
+    if (dwError != ERROR_SUCCESS) SetLastError(dwError);
+    return dwError == ERROR_SUCCESS;
+}
+
+//------------------------------------------------------------------------------
 // Interface to the client (khrn_client_platform.h)
 //
 
@@ -305,6 +388,7 @@ uint32_t platform_get_handle(EGLDisplay, EGLNativeWindowType win)
     } else if ((p = Find(NULL)) != NULL) {
         memset(p, 0, sizeof(*p));
         p->hWnd = (HWND)win;
+        TakeOptions(p);
         if (AddElement(p)) {
             h = p->hElement;
             if (g_nWindows++ == 0) SetEvent(g_hTrackEvent);

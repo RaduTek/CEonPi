@@ -33,7 +33,7 @@ Windows (`eglCreateWindowSurface` with an `HWND`, also a child window):
 
 - The picture is a display plane above the desktop, the video and the UI plane of `vc4disp`
   (layer -123, see `docs/overlay.md`), laid over the client area. It is opaque: alpha in the
-  surface is ignored. The mouse pointer stays visible above it.
+  surface is ignored, unless the program asks for it (below). The mouse pointer stays visible above it.
 - It follows the window when it moves, changes its size (the surface takes the new size at the next
   `eglSwapBuffers`), is hidden or destroyed, and is cut at the screen edges.
 - **It covers menus, dialogs and other windows in front of a part of the window.** Only when the
@@ -42,6 +42,15 @@ Windows (`eglCreateWindowSurface` with an `HWND`, also a child window):
 - `eglSwapBuffers` waits for the display (60 frames/s); `eglSwapInterval(dpy, 0)` turns that off, up
   to about 200 frames/s (see Traps).
 - Up to 2048x2048 pixels and 16 windows per process.
+
+Transparent and scaled windows, for a user interface over video: call `EglSetWindowOptions(hWnd, cx, cy,
+flags)` (`src\sharedinc\eglwindow.h`, exported by `libEGL.dll`) before `eglCreateWindowSurface`.
+
+- `cx`, `cy`: the surface always has this size and the display scales it to the client area, at no cost for
+  the GPU (1280x720 on a 1920x1080 screen has 2.25 times fewer pixels to draw). 0, 0 = the client area.
+- `EGLWINDOW_ALPHA`: the desktop and the video show through by the alpha of each pixel. The colours must be
+  premultiplied (`glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)`); choose a config with `EGL_ALPHA_SIZE` 8.
+- The options are for the next surface of that window only. Without the call nothing changes.
 
 Behaviour of the firmware to know about:
 
@@ -114,7 +123,8 @@ data in these runs, never with the video alone; the reason is unknown.
   passed. `-hold` takes 20 MB of GPU memory and waits to be killed.
 - `glestest.exe -window [-seconds n]`: a window that is moved, resized, clipped, hidden and covered,
   with coloured corners. Watch the HDMI output (`bench.py capture --seconds 34 file.ts`).
-  `-stage n` runs one step only, `-fps n` limits the frame rate.
+  `-stage n` runs one step only, `-fps n` limits the frame rate. `-overlay [cx cy]` instead of `-window`
+  does the same with a transparent surface of a fixed size.
 - `glesbench.exe [-quads n] [-size w h] [-pos x y] [-seconds n] [-noupload]`: the frame rates above,
   the longest frame, the CPU load and texture upload speeds.
 - `slbench.exe [-tiles n] [-seconds n]`: the Silverlight animation above.
@@ -157,6 +167,9 @@ All state is in `libEGL.dll`. Names and ordinals of both DLLs are those of Micro
 
 ## Traps
 
+- **The firmware ignores the opacity of an element with per-pixel alpha**, so opacity 0 does not hide it
+  (and with the "mix" flag it tints the picture). `ce_window.cpp` hides such a window by moving its
+  element below the opaque desktop (layer -128). Without the "premultiplied" flag edges get a dark outline.
 - A process cannot end while one of its threads waits in `IOCTL_VCHIQ_MSG_RECV`: never use
   `INFINITE` in a background thread.
 - **Do not swap a window without a limit.** At about 1700 swaps a second the firmware now and then lost

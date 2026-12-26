@@ -4,6 +4,7 @@
 //
 //   glestest [-n loops] [-hold]
 //   glestest -window [-seconds n] [-stage n] [-fps n]
+//   glestest -overlay [cx cy] [-seconds n] [-stage n] [-fps n]
 //
 // Draws off-screen, reads the pixels back and compares them:
 //
@@ -22,6 +23,8 @@
 //
 // -window draws in a window and takes it through the stages in WindowTest (or
 // only one of them, from 1), n seconds each. -fps limits the frame rate.
+// -overlay does the same with a transparent surface of a fixed size (640x480),
+// which the display scales to the window (EglSetWindowOptions).
 // Only the HDMI output shows the result: the pixels are on a display plane,
 // not in the desktop's memory.
 //
@@ -32,6 +35,7 @@
 #include <math.h>
 #include <EGL/egl.h>
 #include <GLES2/gl2.h>
+#include <eglwindow.h>
 
 static void Log(LPCWSTR pszFormat, ...)
 {
@@ -601,10 +605,10 @@ static int Hold(void)
 // On-screen test
 //
 
-static void Box(int x, int y, int cx, int cy, float r, float g, float b)
+static void Box(int x, int y, int cx, int cy, float r, float g, float b, float a = 1.0f)
 {
     glScissor(x, y, cx, cy);
-    glClearColor(r, g, b, 1.0f);
+    glClearColor(r, g, b, a);
     glClear(GL_COLOR_BUFFER_BIT);
 }
 
@@ -614,12 +618,15 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
 }
 
 // Dark blue; corners white (top left), yellow (top right), cyan (bottom
-// left), magenta (bottom right); a triangle with its tip up; a moving bar
-static void DrawWindow(int cx, int cy, int nFrame)
+// left), magenta (bottom right); a triangle with its tip up; a moving bar.
+// Overlay: transparent instead of blue, and in the middle from left to right
+// half transparent white, half transparent black, and white that is not
+// premultiplied (which no program should draw).
+static void DrawWindow(int cx, int cy, int nFrame, BOOL fOverlay)
 {
     glViewport(0, 0, cx, cy);
     glDisable(GL_SCISSOR_TEST);
-    glClearColor(0.0f, 0.0f, 0.25f, 1.0f);
+    glClearColor(0.0f, 0.0f, fOverlay ? 0.0f : 0.25f, fOverlay ? 0.0f : 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glEnable(GL_SCISSOR_TEST);
@@ -627,10 +634,16 @@ static void DrawWindow(int cx, int cy, int nFrame)
     Box(cx - 40, cy - 40, 40, 40, 1, 1, 0);
     Box(0, 0, 40, 40, 0, 1, 1);
     Box(cx - 40, 0, 40, 40, 1, 0, 1);
+    if (fOverlay) {
+        Box(cx / 2 - 90, cy / 2 - 30, 60, 60, 0.5f, 0.5f, 0.5f, 0.5f);
+        Box(cx / 2 - 30, cy / 2 - 30, 60, 60, 0, 0, 0, 0.5f);
+        Box(cx / 2 + 30, cy / 2 - 30, 60, 60, 1, 1, 1, 0.5f);
+    }
     Box(nFrame * 4 % cx, 50, 20, 20, 1, 0.5f, 0);
 }
 
-static int WindowTest(int nSeconds, int nStage, int nFps)
+// cxFixed 0: an opaque surface with the size of the window
+static int WindowTest(int nSeconds, int nStage, int nFps, int cxFixed, int cyFixed)
 {
     // x, y, client size (0 = keep), what to do
     static const struct { LPCWSTR psz; int x, y, cx, cy; BOOL fShow, fDraw; int nInterval; BOOL fCover; } s_st[] = {
@@ -643,10 +656,11 @@ static int WindowTest(int nSeconds, int nStage, int nFps)
         { L"moved without drawing",         600,  200, 640, 480, TRUE,  FALSE, 1 },
         { L"as fast as possible",           600,  200, 640, 480, TRUE,  TRUE,  0 },
         { L"behind a grey window",          600,  200, 640, 480, TRUE,  TRUE,  1, TRUE },
+        { L"1920x1080",                     0,      0, 1920, 1080, TRUE, TRUE, 1 },
     };
     static const EGLint s_config[] = {
         EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
-        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_NONE };
+        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_ALPHA_SIZE, 8, EGL_NONE };
     static const EGLint s_context[] = { EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE };
     static const GLfloat s_v[] = { -0.6f, -0.6f, 0.6f, -0.6f, 0.0f, 0.8f };
     const DWORD dwStyle = WS_CAPTION | WS_SYSMENU;
@@ -673,6 +687,10 @@ static int WindowTest(int nSeconds, int nStage, int nFps)
     hWnd = CreateWindowEx(0, wc.lpszClassName, L"glestest", dwStyle, 200, 100, 640, 480, NULL,
         NULL, wc.hInstance, NULL);
     dpy = eglGetDisplay((EGLNativeDisplayType)EGL_DEFAULT_DISPLAY);
+    if (cxFixed != 0 && !EglSetWindowOptions(hWnd, cxFixed, cyFixed, EGLWINDOW_ALPHA)) {
+        Log(L"EglSetWindowOptions: error %u\r\nFAILED\r\n", GetLastError());
+        return 1;
+    }
     if (hWnd == NULL || !eglInitialize(dpy, NULL, NULL) ||
         !eglChooseConfig(dpy, s_config, &config, 1, &n) || n == 0 ||
         (surf = eglCreateWindowSurface(dpy, config, (EGLNativeWindowType)hWnd, NULL)) == EGL_NO_SURFACE ||
@@ -681,6 +699,10 @@ static int WindowTest(int nSeconds, int nStage, int nFps)
         Log(L"set-up of the window failed: EGL error %x, %d configs\r\nFAILED\r\n",
             eglGetError(), n);
         return 1;
+    }
+    if (EglSetWindowOptions(hWnd, 0, 0, 0) || GetLastError() != ERROR_BUSY) {
+        Log(L"EglSetWindowOptions accepted a window with a surface\r\n");
+        nFailed++;
     }
     prog = Program(s_vsPlain, s_fsColor);
     glUniform4f(glGetUniformLocation(prog, "color"), 0.0f, 0.8f, 0.0f, 1.0f);
@@ -709,7 +731,8 @@ static int WindowTest(int nSeconds, int nStage, int nFps)
             }
             if (s_st[i].fDraw) {
                 GetClientRect(hWnd, &rc);
-                DrawWindow(rc.right, rc.bottom, nFrame++);
+                if (cxFixed != 0) SetRect(&rc, 0, 0, cxFixed, cyFixed);
+                DrawWindow(rc.right, rc.bottom, nFrame++, cxFixed != 0);
                 if (nFps != 0) {
                     do QueryPerformanceCounter(&liNow); while (liNow.QuadPart < liNext.QuadPart);
                     liNext.QuadPart = liNow.QuadPart + liFreq.QuadPart / nFps;
@@ -730,6 +753,7 @@ static int WindowTest(int nSeconds, int nStage, int nFps)
         n = (nFrame - nFirst) * 10 * 1000 / (dwMs ? dwMs : 1);
         Log(L"%s: %d.%d frames/s, surface %dx%d, client area %dx%d\r\n", s_st[i].psz, n / 10,
             n % 10, cxSurf, cySurf, rc.right, rc.bottom);
+        if (cxFixed != 0) SetRect(&rc, 0, 0, cxFixed, cyFixed);
         if (cxSurf != rc.right || cySurf != rc.bottom) nFailed++;
     }
     if (!NoGlError(L"window")) nFailed++;
@@ -746,6 +770,7 @@ static int WindowTest(int nSeconds, int nStage, int nFps)
 int wmain(int argc, WCHAR *argv[])
 {
     int i, nLoops = 1, nFailed = 0, nSeconds = 3, nStage = 0, nFps = 0;
+    int cxFixed = 0, cyFixed = 0;
     BOOL fWindow = FALSE;
     DWORD dwStart;
 
@@ -756,6 +781,14 @@ int wmain(int argc, WCHAR *argv[])
             return Hold();
         } else if (wcscmp(argv[i], L"-window") == 0) {
             fWindow = TRUE;
+        } else if (wcscmp(argv[i], L"-overlay") == 0) {
+            fWindow = TRUE;
+            cxFixed = 640;
+            cyFixed = 480;
+            if (i + 2 < argc && argv[i + 1][0] != '-') {
+                cxFixed = _wtoi(argv[++i]);
+                cyFixed = _wtoi(argv[++i]);
+            }
         } else if (wcscmp(argv[i], L"-seconds") == 0 && i + 1 < argc) {
             nSeconds = _wtoi(argv[++i]);
         } else if (wcscmp(argv[i], L"-stage") == 0 && i + 1 < argc) {
@@ -763,12 +796,12 @@ int wmain(int argc, WCHAR *argv[])
         } else if (wcscmp(argv[i], L"-fps") == 0 && i + 1 < argc) {
             nFps = _wtoi(argv[++i]);
         } else {
-            wprintf(L"usage: glestest [-n loops] [-hold] | -window [-seconds n] [-stage n] [-fps n]\r\n");
+            wprintf(L"usage: glestest [-n loops] [-hold] | {-window | -overlay [cx cy]} [-seconds n] [-stage n] [-fps n]\r\n");
             return 2;
         }
     }
 
-    if (fWindow) return WindowTest(nSeconds, nStage, nFps);
+    if (fWindow) return WindowTest(nSeconds, nStage, nFps, cxFixed, cyFixed);
     Info();
     dwStart = GetTickCount();
     for (i = 0; i < nLoops && nFailed == 0; i++) {

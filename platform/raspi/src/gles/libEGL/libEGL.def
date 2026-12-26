@@ -39,6 +39,9 @@ EXPORTS
     eglCopyBuffers                          @33
     eglGetProcAddress                       @34
 
+    ; Our own (sharedinc\eglwindow.h)
+    EglSetWindowOptions                     @101
+
     khrn_glActiveTexture=glActiveTexture    @1001
     khrn_glAttachShader=glAttachShader      @1002
     khrn_glBindAttribLocation=glBindAttribLocation @1003
