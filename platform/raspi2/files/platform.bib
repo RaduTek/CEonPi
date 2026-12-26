@@ -137,6 +137,11 @@ ENDIF BSP_CIR
 IF BSP_DSITOUCH
     dsitouch.dll       $(_FLATRELEASEDIR)\dsitouch.dll                 NK     SHK
 ENDIF BSP_DSITOUCH
+; USB HID multitouch screens (src\drivers\usbtouch), catalog item "Touch
+; screen: USB HID multitouch" (BSP_USBTOUCH).
+IF BSP_USBTOUCH
+    usbtouch.dll       $(_FLATRELEASEDIR)\usbtouch.dll                 NK     SHK
+ENDIF BSP_USBTOUCH
 IF BSP_DSIBACKLIGHT
     dsibkl.dll         $(_FLATRELEASEDIR)\dsibkl.dll                   NK     SHK
     bklcpl.cpl         $(_FLATRELEASEDIR)\bklcpl.cpl                   NK     SH

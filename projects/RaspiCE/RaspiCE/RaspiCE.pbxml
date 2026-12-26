@@ -51,6 +51,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
@@ -87,6 +88,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
@@ -125,6 +127,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
@@ -181,7 +184,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
       </FeatureCollection>
@@ -221,7 +224,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
       </FeatureCollection>
@@ -263,7 +266,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
       </FeatureCollection>

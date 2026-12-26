@@ -23,6 +23,7 @@ Catalog items (both BSPs):
 - **Touch screen: DSI display (firmware)** (`BSP_DSITOUCH`): `dsitouch.dll`.
   Sysgen adds Touch Screen (`SYSGEN_TOUCH`, tchproxy) **and** the mouse cursor
   (`SYSGEN_CURSOR`); tchproxy then comes from `common.bib`/`common.reg`.
+  Choose-one with the USB touch screen driver ([usbtouch.md](usbtouch.md)).
 - **Backlight: DSI display (firmware)** (`BSP_DSIBACKLIGHT`): `dsibkl.dll`
   (`BKL1:`) and the control panel applet **Brightness** (`bklcpl.cpl`). Sysgen
   adds Backlight driver support, Common Controls and Control Panel.

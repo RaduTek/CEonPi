@@ -99,6 +99,10 @@ if "%BSP_SDROOT%"=="1" set SYSGEN_MSPART=1
 @REM USB mouse pointer disappears)
 if "%BSP_DSITOUCH%"=="1" set SYSGEN_TOUCH=1
 if "%BSP_DSITOUCH%"=="1" set SYSGEN_CURSOR=1
+@REM "Touch screen: USB HID multitouch": the same, and the USB HID class driver
+if "%BSP_USBTOUCH%"=="1" set SYSGEN_TOUCH=1
+if "%BSP_USBTOUCH%"=="1" set SYSGEN_CURSOR=1
+if "%BSP_USBTOUCH%"=="1" set SYSGEN_USB_HID=1
 @REM "Backlight: DSI display (firmware)": Backlight driver support, Common
 @REM Controls (the Brightness applet's slider), Control Panel
 if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_BACKLIGHT=1

@@ -42,6 +42,7 @@
     <BspItemId>Item:CEonPi:Vid32:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:Cir:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:DsiTouch:raspi1</BspItemId>
+    <BspItemId>Item:CEonPi:UsbTouch:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:DsiBacklight:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:IrTest:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:UartRts:raspi1</BspItemId>
@@ -466,10 +467,23 @@
     <Description>Touch screen driver (dsitouch.dll) for the Raspberry Pi 7" display and compatible DSI panels with a capacitive touch controller the VideoCore firmware detects at boot. The firmware reads the controller over the display's I2C bus and copies its registers into memory; the driver polls them (60 Hz) and reports one finger in screen pixels, so no calibration is needed. Registry PanelWidth/PanelHeight, SwapXY, FlipX, FlipY adapt other panels and rotations. Sysgen adds Touch Screen (tchproxy) and keeps the mouse cursor (SYSGEN_TOUCH, SYSGEN_CURSOR). Sets BSP_DSITOUCH=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_DSITOUCH</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
     <Location>Device Drivers\Touch</Location>
     <SourceCode>
       <Title>DSI TOUCH SCREEN DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\DRIVERS\DSITOUCH</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:UsbTouch:raspi1">
+    <Title>Touch screen: USB HID multitouch</Title>
+    <Description>Driver (usbtouch.dll) for monitors with a standard USB HID touch screen: up to 10 fingers, no calibration, hot plug. Applications get the first finger as the mouse. Choose one: this or "Touch screen: DSI display (firmware)". Needs the USB host controller item. Sysgen adds Touch Screen (tchproxy), USB HID and keeps the mouse cursor (SYSGEN_TOUCH, SYSGEN_USB_HID, SYSGEN_CURSOR). Sets BSP_USBTOUCH=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_USBTOUCH</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
+    <Location>Device Drivers\Touch</Location>
+    <SourceCode>
+      <Title>USB HID TOUCH SCREEN DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\DRIVERS\USBTOUCH</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:DsiBacklight:raspi1">

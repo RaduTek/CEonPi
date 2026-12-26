@@ -32,6 +32,7 @@
 /src/drivers/cir
 /src/drivers/pl011ser
 /src/drivers/dsitouch
+/src/drivers/usbtouch
 /src/drivers/dsibkl
 /src/apps/bklcpl
 /src/sharedinc

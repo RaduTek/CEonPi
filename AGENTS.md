@@ -429,6 +429,15 @@ controller so keyboards, mice and USB Ethernet work.
   mouse pointer; the BSP `.bat` no longer sets `BSP_NOTOUCH` (it kept tchproxy out of the
   first touch test); tchproxy is gated by `CE_MODULES_TOUCH` alone.
 
+## USB HID multitouch (`usbtouch`) - working on a Pi 1 and a Pi 3 (2026-12-26)
+- **Read `docs/usbtouch.md`.** `src\drivers\usbtouch` (`BSP_USBTOUCH`, choose-one with
+  `BSP_DSITOUCH`): one DLL that is both a HID client (`usbhid.dll`, `Drivers\HID\LoadClients\...\13_4`)
+  and a touch stream PDD (`Drivers\Touch`, loaded also without a monitor). Tested with an ELO
+  monitor (10 fingers, 5 per report). `LogTouches`=2 logs the descriptor and raw reports.
+- Traps: every finger that is down must be in each sample set; feature reports need their report
+  ID twice (`usbhid.dll` strips the first); IE ignores pinches unless `GestureCapabilities` has bit
+  0x2 (`platform.reg` sets it with either touch driver).
+
 ## Consumer IR receiver (`cir`) - working (2026-12-02): capture, RC6/NEC decode, MCE keys
 - **Read `docs/cir.md`.** Receiver module on GPIO18 (registry `Pin`; GPIO17 is UART0 RTS for
   KITL). OAL `src\oal\oallib\cir.c` timestamps edges in the ISR (GPIO bank 0, GPU IRQ 49,
