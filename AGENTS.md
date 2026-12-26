@@ -375,8 +375,6 @@ controller so keyboards, mice and USB Ethernet work.
   transfer (`SMSC_TX_PACK_MAX`); dwchci DMAs bulk transfers directly into client buffers when the
   client passes a physical address (`fDirect` in `cpipe.cpp`). Never discard (invalidate) a 16 KB
   range before an IN: the OAL turns it into a whole-L1 invalidate per transfer.
-- **Do not use the Microchip WinCE LAN95xx driver source or binaries**: its licence makes the
-  source confidential and forbids reverse engineering. FreeBSD `if_smsc.c` (BSD) is the reference.
 
 ## Analog audio (Pi 1 3.5 mm jack, PWM) - working (2026-11-22)
 - **Read `docs/audio.md` first.** Source `src\drivers\pwmaudio` (`pwmaudio.dll`): our PDD
