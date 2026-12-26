@@ -12,6 +12,9 @@ and collects the logs, screenshots and HDMI video of the run:
 3. **Power cycle:** a smart plug switches the Pi off and on. UART log and HDMI recording start.
 4. **Network boot:** the Pi loads the firmware and kernel from the build's `sdcard` folder on the
    PC. The SD card stays in the Pi, as the root of the CE file system (`docs/sdroot.md`).
+   **Only the boot files come over the network.** The other files of `sdcard` (shortcuts, `Program Files`,
+   modules moved out of the image with `BSP_SDOFFLOAD`) have to be copied to the card by hand or with
+   `bench.py put` when they change.
 5. **Boot check:** the kernel starts, the display driver loads, the USB hub comes up at high speed
    and CE answers ping.
 6. **Tests:** `testagent.exe` on the Pi runs the test programs and takes a screenshot; the capture

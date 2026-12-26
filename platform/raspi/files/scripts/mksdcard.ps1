@@ -82,6 +82,23 @@ function New-Folder([string] $path) {
     [void] [System.IO.Directory]::CreateDirectory($path)
 }
 
+# Empties a folder, but keeps it. Windows deletes a folder that is open somewhere
+# (Explorer, a prompt) only when it is closed; one made again right after the
+# delete then disappears, too. What is still listed has not gone yet.
+function Clear-Folder([string] $path) {
+    try {
+        foreach ($e in [System.IO.Directory]::GetFileSystemEntries($path)) {
+            Remove-Item -LiteralPath $e -Recurse -Force
+        }
+        for ($i = 0; $i -lt 50; $i++) {
+            if ([System.IO.Directory]::GetFileSystemEntries($path).Length -eq 0) { return }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    catch { Stop-Script ("cannot empty " + $path + ": " + $_.Exception.Message) }
+    Stop-Script ("cannot empty " + $path + " (is something in it open?)")
+}
+
 # Maps a CE path ("\Windows\Desktop", "Windows", "") to a folder under sdcard.
 function Get-SdPath([string] $root, [string] $cePath) {
     $p = $cePath -replace '^\\+', '' -replace '\\+$', ''
@@ -151,11 +168,8 @@ function Invoke-MkSdCard {
     }
 
     $sd = [System.IO.Path]::Combine($frd, "sdcard")
-    if ([System.IO.Directory]::Exists($sd)) {
-        try { Remove-Item -LiteralPath $sd -Recurse -Force }
-        catch { Stop-Script ("cannot delete " + $sd + " (is a file in it open?)") }
-    }
     New-Folder $sd
+    Clear-Folder $sd
 
     # Firmware, licence and config.txt from sdboot. The first four are needed to
     # boot at all; the rest of the folder is copied as it is.
