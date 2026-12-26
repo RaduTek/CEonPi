@@ -29,7 +29,8 @@ to mount FAT/exFAT), multi-level hub topologies and device hot-plug all work.
 | Hubs: control + bulk + interrupt split transactions | Done |
 | Transaction-translator bandwidth scheduler (`CDwcTt`) | Done (coarse; see future goals) |
 | Hot-plug teardown, disconnect/wedge recovery, nested hubs | Done |
-| Isochronous pipes | **Not implemented** (pipe creation refused) |
+| Isochronous OUT, full speed devices (USB audio) | Done, tested on a Pi 3 B and a Pi 1 B behind their hubs (see "Isochronous transfers") |
+| Isochronous IN, high speed isochronous | **Not implemented** (pipe creation refused, one log line) |
 | Power management (suspend/resume, `IClass`) | **Not implemented** |
 | Direct (zero-copy) DMA for bulk transfers with a client physical address | Done |
 | USB Ethernet driver (SMSC LAN9512, Pi 1 Model B) | Done - separate driver, see [ethernet.md](ethernet.md) |
@@ -94,6 +95,7 @@ Source in `platform\raspi1\src\drivers\dwchci`:
 | `dwccore.cpp/.h` | `CDwcCore`: register mapping, dump, core reset, host init, port control, channel primitives. No CE USB stack dependency. |
 | `cdwchcd.cpp/.h` | `CDwcHcd : CHcd`: root-hub virtuals, interrupt thread, channel table, pipe list, poll scheduler (`ServiceFrameWaits`), `CreateHCDObject`. |
 | `cpipe.cpp/.h` | `CDwcPipe : CPipeAbs`: transfer queue, control/bulk/interrupt state machine, split state machine, abort, completion, the four `Create*Pipe` factories. |
+| `cisoch.cpp/.h` | `CDwcIsochPipe : CDwcPipe`: isochronous OUT. |
 | `dwctt.cpp/.h` | `CDwcTt`: one transaction translator per high-speed hub; coarse per-microframe bandwidth budget for periodic split pipes. |
 | `system.cpp` | PDD: `CPhysMem` pool, HCD object, `HcdPdd_*`, the `DBGPARAM`. |
 | `sources`, `makefile`, `dwchci.def` | Build files. |
@@ -143,6 +145,27 @@ Source in `platform\raspi1\src\drivers\dwchci`:
 - Port change bits are kept in software (`m_dwPortChange`); the library clears them through
   `RootHubFeature`, and the interrupt thread acknowledges the hardware bits.
 
+### Isochronous transfers
+
+`CDwcIsochPipe` sends one packet per frame to a full speed device, directly or with start-splits
+(an isochronous OUT split has no complete-split).
+
+- The core has no descriptor DMA, so it cannot be given a list of future packets: a channel goes out in the
+  next (micro)frame of the given parity. The interrupt thread arms every packet in its frame, with the
+  start-of-frame interrupt on while a stream runs. Cost on a Pi 3: 1.6 % of the throughput of four busy
+  CPUs; on a Pi 1: 20 % of the CPU (VideoCore audio: 8 %). An interrupt service routine that filters the
+  start-of-frame interrupts would reduce it.
+- A start-split carries 188 bytes. A larger packet (48 kHz 16-bit stereo: 192) goes out in two parts, BEGIN
+  and END, in consecutive microframes. Both are armed at once on two channels with opposite parity, so the
+  thread cannot be late for the second. Limit behind a high speed hub: 376 bytes per packet.
+- The first part may start in microframes 0 to 4, so the thread may be about 0.5 ms late. A packet that
+  misses its frame is dropped, never sent twice, and reported (`USB_NOT_ACCESSED_ERROR`). If packets
+  were lost, one line comes at the end of a stream, also in Release images: `DWCHCI: isochronous ep ...: N
+  packets, N dropped (late) in N gaps, longest N at N, N failed` (counted since the last such line; "at" in
+  packets, so ms). At most one line in 10 s, and never more: a line takes 10 ms of the interrupt thread, and one
+  per stream made the sound break up on a Pi 1 under network load.
+- The channels are held for the whole stream. Data is always copied (packets need word alignment).
+
 ### Logging
 
 Logging uses CE debug zones (DBGPARAM named `DWCHCI`, registered in `HcdPdd_DllMain`). Defaults:
@@ -157,6 +180,34 @@ Logging uses CE debug zones (DBGPARAM named `DWCHCI`, registered in `HcdPdd_DllM
 A normal Debug boot is quiet; turn on the Init/Info zones (kernel zone editor) for the full
 register dump and per-event trace. KITL serial output costs ~30 ms per line, so never log per
 transfer attempt. In a retail build `DEBUGMSG` compiles out entirely.
+
+## USB audio
+
+CE's own class driver `usbaudio.dll` (core OS item "USB Audio Class Driver", `SYSGEN_USB_AUDIO`; source
+`public\common\oak\drivers\wavedev\wavedev2\usb`) plays through `dwchci`. The sample design has it for both
+BSPs. Tested with a TI PCM2704C DAC (08bb:27c4, 16-bit stereo).
+
+- The DAC is a wave device of its own, "Audio Output". With VideoCore audio in the image that one stays
+  device 0 and the default. `audiotest -dev 1`, `bench.py tone --device 1`.
+- `audiotest -q -default 1` makes it the default (`DRVM_MAPPER_PREFERRED_SET`), so that media players
+  use it too. This **renumbers the devices**: the default one is always device 0, VideoCore audio becomes
+  device 1, and the same command switches back. A restart undoes the choice.
+- Unplugging during playback: Media Player goes to Stopped; plugged in again, the DAC plays again.
+- An existing registry on the SD card does not have the driver's keys: boot once with `--reset-registry`.
+- The driver takes the highest rate up to 48 kHz and converts CE's 44.1 kHz sound itself. By its source it
+  sends rate / 1000 samples per frame, so a device that has only 44.1 kHz gets 44.0 kHz.
+- Measured with `bench.py tone`: no gaps, frequency +3 ppm, noise and distortion -52 to -57 dB; the same with
+  Ethernet traffic and all CPUs busy.
+- **Open:** on a Pi 1 with Ethernet traffic in both directions (1 MB/s each) about 1.4 % of the packets are dropped
+  as late, 1 ms at a time (284 in 20 s); none with a busy CPU alone. During video playback 2.4 % are dropped
+  even without network traffic; with it the CPU is full and the sound also stops for longer stretches. Arming the
+  packets in an interrupt service routine is the planned fix.
+- Trap when testing: `PlaySound` (`audiotest file.wav` without `-dev`) reads the file in small pieces and pauses,
+  on every output device, while something else writes to the same volume. Use `audiotest -q -dev N file.wav`.
+- **Open, not audible so far (Pi 3):** a video in CEPlayer loses 41 to 46 packets (1 ms each) per play, whether it
+  runs 6 or 20 s, in about 22 short gaps. The longest (5 and 9 ms) came within the first 0.1 s, while the
+  display driver sets up the overlay and the cutout. The same sound without video loses none. What delays the
+  interrupt thread there is not known.
 
 ## Hardware facts (verified on a Pi Zero)
 
@@ -214,9 +265,8 @@ In rough priority order:
 2. **Driver clean-up (remainder of M5).** Logging is now zoned; still open: drop the unused
    `src\sharedinc\dwcRegs.h` (the original author's unverified bitfield header), and decide whether to
    register the power-management `IClass`.
-3. **Isochronous pipes.** `CreateIsochPipe` currently refuses. Needed only for USB audio or UVC
-   webcams; HID, storage and Ethernet do not use isoch. Would exercise the periodic scheduler
-   harder than HID does.
+3. **Isochronous IN** (USB microphones, headsets) and high speed isochronous (webcams, USB audio class 2).
+   IN splits need complete-splits.
 4. **Power management.** `HCD_SUSPEND_ON_REQUEST` is not accepted and no power `IClass` is
    registered, so there is no selective suspend / resume yet.
 5. **TT bandwidth scheduler refinement.** `CDwcTt` uses a coarse per-microframe byte budget that is

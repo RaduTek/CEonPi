@@ -712,11 +712,12 @@ def tone_command(args, config):
     agent.put(*pi, wav, TONE_REMOTE)
     recorder = capture.Recorder(setting(config, "capture", "device"),
                                 os.path.join(folder, "parts"), lambda text: None, args.sound)
+    device = [] if args.device is None else ["-dev", str(args.device)]
     recorder.start()
     try:
         recorder.wait_picture()
         segment = recorder.segments[-1][0]
-        r = agent.run(*pi, program_line([args.player, "-q", TONE_REMOTE]), args.seconds + 20)
+        r = agent.run(*pi, program_line([args.player, "-q"] + device + [TONE_REMOTE]), args.seconds + 20)
         time.sleep(1)               # the card's delay
         if recorder.segments[-1][0] != segment:
             raise capture.CaptureError("the capture was interrupted during the tones")
@@ -870,6 +871,8 @@ def main():
                    help="the card's input (default: line, the analog one)")
     p.add_argument("--seconds", type=int, choices=range(2, 121), default=10, metavar="N",
                    help="length of the part checked for gaps, 2 to 120 (default 10)")
+    p.add_argument("--device", type=int, metavar="N",
+                   help="output device on the Pi (audiotest lists them; default: the default one)")
     p.add_argument("--player", default="audiotest",
                    help="path of audiotest.exe on the Pi if it is not in the image")
     p = sub.add_parser("play", help="play a part of a video on the Pi and compare the HDMI output")

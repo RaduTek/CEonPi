@@ -7,6 +7,8 @@
 // (CDwcHcd::LockHc). Client callbacks and client buffers are only touched
 // in Complete(), which runs without the lock.
 //
+// Isochronous pipes are in cisoch.cpp.
+//
 // Control, bulk and interrupt transfers on the root port, plus control, bulk
 // and interrupt split transactions for a full/low speed device behind a high
 // speed hub (OnSplitInterrupt). An interrupt split launches its start-split
@@ -226,6 +228,8 @@ void CDwcPipe::FreeTransfer(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer)
         pHcd->GetPhysMem()->FreeMemory(pTransfer->pCtlVa, pTransfer->paCtl, CPHYSMEM_FLAG_NOBLOCK);
     if (pTransfer->pDataVa != NULL)
         pHcd->GetPhysMem()->FreeMemory(pTransfer->pDataVa, pTransfer->paData, CPHYSMEM_FLAG_NOBLOCK);
+    if (pTransfer->pIsoch != NULL)
+        LocalFree(pTransfer->pIsoch);
     LocalFree(pTransfer);
 }
 
@@ -761,13 +765,15 @@ void CDwcPipe::Finish(DWC_TRANSFER *pTransfer, DWORD dwUsbError, DWC_TRANSFER **
 }
 
 // The channel of this pipe raised an interrupt. Lock held.
-void CDwcPipe::OnChannelInterrupt(DWORD dwHcint, DWC_TRANSFER **ppDone)
+void CDwcPipe::OnChannelInterrupt(int iChannel, DWORD dwHcint, DWC_TRANSFER **ppDone)
 {
     DWC_TRANSFER *pTransfer = m_pHead;
     CDwcCore *pCore = m_pHcd->Core();
     DWORD dwBytesLeft, dwPacketsLeft, dwNextPid, dwGot, dwRemaining, dwDone;
     DWORD dwStage, dwErr;
     BOOL fDone;
+
+    UNREFERENCED_PARAMETER(iChannel);   // the pipe has only one
 
     if (m_iChannel < 0)
         return;
@@ -1307,6 +1313,7 @@ void CDwcPipe::Complete(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer)
 {
     PUSB_DEVICE_REQUEST pReq;
     PUCHAR p;
+    DWORD i;
 
     // Log the first device descriptor of each enumeration (bring-up aid)
     if (pTransfer->pCtlVa != NULL && pTransfer->dwUsbError == USB_NO_ERROR)
@@ -1343,6 +1350,12 @@ void CDwcPipe::Complete(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer)
             // Direct DMA: drop any lines fetched into the cache while the
             // transfer ran, so that the client reads the DMA data.
             CacheRangeFlush(pTransfer->lpvBuffer, pTransfer->cbDone, CACHE_SYNC_DISCARD);
+        }
+        for (i = 0; i < pTransfer->dwIsochFrames; i++)
+        {
+            pTransfer->lpdwIsochErrors[i] = pTransfer->pIsoch[i].dwError;
+            pTransfer->lpdwIsochLengths[i] =
+                (pTransfer->pIsoch[i].dwError == USB_NO_ERROR) ? pTransfer->pIsoch[i].dwLength : 0;
         }
         if (pTransfer->lpfComplete != NULL)
             *pTransfer->lpfComplete = TRUE;
@@ -1405,21 +1418,4 @@ CPipeAbs * CreateInterruptPipe(IN const LPCUSB_ENDPOINT_DESCRIPTOR lpEndpointDes
 {
     return new CDwcPipe(lpEndpointDescriptor, fIsLowSpeed, fIsHighSpeed, bDeviceAddress,
                         bHubAddress, bHubPort, ttContext, (CDwcHcd *)pChcd);
-}
-
-CPipeAbs * CreateIsochronousPipe(IN const LPCUSB_ENDPOINT_DESCRIPTOR lpEndpointDescriptor,
-               IN const BOOL fIsLowSpeed, IN const BOOL fIsHighSpeed,
-               IN const UCHAR bDeviceAddress,
-               IN const UCHAR bHubAddress, IN const UCHAR bHubPort, const PVOID ttContext,
-               IN CHcd * const pChcd)
-{
-    UNREFERENCED_PARAMETER(fIsLowSpeed);
-    UNREFERENCED_PARAMETER(fIsHighSpeed);
-    UNREFERENCED_PARAMETER(bHubAddress);
-    UNREFERENCED_PARAMETER(bHubPort);
-    UNREFERENCED_PARAMETER(ttContext);
-    UNREFERENCED_PARAMETER(pChcd);
-    DWCWARN((TEXT("DWCHCI: isochronous pipe (addr %d ep 0x%02x) requested: not supported\r\n"),
-            bDeviceAddress, lpEndpointDescriptor->bEndpointAddress));
-    return NULL;
 }

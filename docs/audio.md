@@ -155,7 +155,7 @@ The arithmetic is in Q16 PWM steps and stays inside 32-bit signed integers for e
 - `audiotest.exe` (run from \Windows) plays: 440 Hz left, 880 Hz right (44.1 kHz
   stereo), 660 Hz at 22.05 kHz mono, 330 Hz at 11.025 kHz 8-bit mono, 523 Hz with a 0.5 s pause, and a
   5 s 440 Hz fade from -20 dB to -80 dB (to hear requantisation distortion and hiss). It reports the
-  time per test and the final `waveOutGetPosition`. `audiotest [-q] <file.wav>` (`-q`: no message box) plays a file with
+  time per test and the final `waveOutGetPosition`. `audiotest [-q] [-dev N] <file.wav>` (`-q`: no message box) plays a file with
   `PlaySound`.
 - The driver logs `PWMAUD: open <format>` per stream and `PWMAUD: close, N underruns ...` when audio
   arrived after the DMA had passed (a few around stream starts are harmless).

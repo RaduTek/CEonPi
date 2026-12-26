@@ -684,7 +684,7 @@ void CDwcHcd::HandleChannels(DWC_TRANSFER **ppDone)
         pOwner = m_apChannelOwner[i];
         if (pOwner != NULL)
         {
-            pOwner->OnChannelInterrupt(dwHcint, ppDone);
+            pOwner->OnChannelInterrupt((int)i, dwHcint, ppDone);
         }
         else
         {

@@ -136,6 +136,7 @@
 #define HFNUM                   0x408
 #define HFNUM_FRNUM_MASK        0x0000FFFF
 #define HFNUM_MAX_FRNUM         0x3FFF
+#define HFNUM_FRREM_SHIFT       16              // PHY clocks left in the (micro)frame
 
 #define HPTXSTS                 0x410
 #define HAINT                   0x414

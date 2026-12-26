@@ -177,7 +177,7 @@ picture and passes the same comparison afterwards. The cause is not known. If a 
 
 ### Tone test
 
-    python utils\bench.py tone [--seconds N] [--sound hdmi] [--player \Temp\audiotest.exe]
+    python utils\bench.py tone [--seconds N] [--device N] [--sound hdmi] [--player \Temp\audiotest.exe]
 
 Plays test tones on the running Pi with `audiotest -q` and checks what the capture card's **analog line
 input** records (`--sound hdmi`: the HDMI sound): 1100 Hz left only, 1700 Hz right only, then both for N
@@ -185,7 +185,8 @@ seconds (default 10). It fails on swapped or mixed channels, a wrong frequency o
 repeated samples and clicks. The folder in `temp/runs` gets `tone.wav` and `recording.ts`.
 
 - The HDMI cable must stay connected: the card records only with an HDMI signal.
-- The sound goes to the Pi's default output. For the 3.5 mm jack with VideoCore audio, set the applet to
+- `--device N` plays on output device N; `audiotest` without arguments lists them.
+- Without it the sound goes to the Pi's default output. For the 3.5 mm jack with VideoCore audio, set the applet to
   Analog ([vcaudio.md](vcaudio.md)): Auto means HDMI when a monitor or the card is connected.
 - If `audiotest` is not in the image (`BSP_AUDIOTEST`), `put` it from the release folder and name it with
   `--player`.
@@ -250,7 +251,8 @@ sets the options for `cmdline.txt`.
 
 ## If it does not boot
 
-- **No `DHCP:` line:** the firewall, or a `start.elf` on the card. The DHCP request of a running CE must
+- **No `DHCP:` line:** a USB flash drive in the Pi (with one plugged in it does not network boot: remove it and
+  plug it in once CE runs), the firewall, or a `start.elf` on the card. The DHCP request of a running CE must
   show up as `not a network boot`; if it does not, the problem is on the PC or network side.
 - **`DHCP:` without `TFTP:`:** the reply does not arrive, or the Pi chose another server's offer. In
   Wireshark (`ether host <Pi MAC>`) the Pi's ARP request names the server it chose.

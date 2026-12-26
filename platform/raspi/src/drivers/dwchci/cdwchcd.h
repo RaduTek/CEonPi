@@ -86,6 +86,7 @@ public:
     // Interrupt pipes waiting for their scheduled frame. Lock held.
     void FrameWaiterAdd(void);
     void FrameWaiterRemove(void);
+    void WakeIst(void)              { SetEvent(m_hIntrEvent); }
 
 private:
     static DWORD WINAPI IstStub(LPVOID lpv);

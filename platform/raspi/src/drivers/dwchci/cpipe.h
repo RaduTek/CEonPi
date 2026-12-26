@@ -21,6 +21,15 @@
 class CDwcHcd;
 class CDwcTt;
 
+// One packet of an isochronous transfer
+typedef struct _DWC_ISOCH_PACKET
+{
+    DWORD   dwLength;
+    DWORD   dwError;            // USB_xxx_ERROR
+} DWC_ISOCH_PACKET;
+
+#define DWC_ISOCH_MAX_FRAMES    1024    // packets of one transfer
+
 // Stages of a transfer. Non-control transfers only use the data stage.
 #define DWC_STAGE_SETUP         0
 #define DWC_STAGE_DATA          1
@@ -85,6 +94,13 @@ typedef struct _DWC_TRANSFER
     BOOL    fAttemptIn;
     DWORD   cbAttempt;
     DWORD   dwAttemptPackets;
+
+    // Isochronous transfers (cisoch.cpp)
+    DWORD   dwIsochFrames;      // packets, 0 for all other transfers
+    DWORD   dwIsochNext;        // the packet on the channel or the next to send
+    DWC_ISOCH_PACKET *pIsoch;
+    LPDWORD lpdwIsochErrors;    // the client's arrays
+    LPDWORD lpdwIsochLengths;
 } DWC_TRANSFER;
 
 class CDwcPipe : public CPipeAbs
@@ -129,12 +145,12 @@ public:
 
     // Called by CDwcHcd with the controller lock held. Finished transfers
     // are appended to *ppDone and completed later without the lock.
-    void OnChannelInterrupt(DWORD dwHcint, DWC_TRANSFER **ppDone);
-    void OnDisconnect(DWC_TRANSFER **ppDone);
+    virtual void OnChannelInterrupt(int iChannel, DWORD dwHcint, DWC_TRANSFER **ppDone);
+    virtual void OnDisconnect(DWC_TRANSFER **ppDone);
     // Interrupt pipes: start the poll if it is due. Otherwise returns the
     // milliseconds until it is, 0 = watch every start of frame, or
     // DWC_NO_FRAME_WAIT if the pipe is not waiting.
-    DWORD ServiceFrameWait(void);
+    virtual DWORD ServiceFrameWait(void);
     void Kick(void);
     BOOL IsWaitingForChannel(void) const { return m_fWaitingChannel; }
 
@@ -144,7 +160,7 @@ public:
 
     CDwcPipe *m_pNextPipe;      // list of open pipes, owned by CDwcHcd
 
-private:
+protected:
     void StartAttempt(void);
     void OnSplitInterrupt(DWORD dwHcint, DWORD dwStage, DWORD dwBytesLeft,
                           DWORD dwNextPid, DWC_TRANSFER **ppDone);
@@ -155,7 +171,7 @@ private:
     void ReleaseChannel(void);
     void Finish(DWC_TRANSFER *pTransfer, DWORD dwUsbError, DWC_TRANSFER **ppDone);
     static void AppendDone(DWC_TRANSFER *pTransfer, DWORD dwUsbError, DWC_TRANSFER **ppDone);
-    void AbortOne(DWC_TRANSFER *pTransfer, LPTRANSFER_NOTIFY_ROUTINE lpCancelAddress,
+    virtual void AbortOne(DWC_TRANSFER *pTransfer, LPTRANSFER_NOTIFY_ROUTINE lpCancelAddress,
                   LPVOID lpvNotifyParameter);
     static void Complete(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer);
     static void FreeTransfer(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer);

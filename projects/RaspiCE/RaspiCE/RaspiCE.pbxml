@@ -8,6 +8,7 @@
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_shell" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_toolhelp" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_usb_storage" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_usb_audio" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_fatfs" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_mspart" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_xpskin" />
