@@ -3,7 +3,7 @@
 // (glestest.exe).
 //
 //   glestest [-n loops] [-hold]
-//   glestest -window [-seconds n]
+//   glestest -window [-seconds n] [-stage n] [-fps n]
 //
 // Draws off-screen, reads the pixels back and compares them:
 //
@@ -20,9 +20,10 @@
 // fills some GPU memory and waits to be killed (test of the cleanup).
 // Exit code 0 = all passed.
 //
-// -window draws in a window and takes it through the stages in WindowTest, n
-// seconds each. Only the HDMI output shows the result: the pixels are on a
-// display plane, not in the desktop's memory.
+// -window draws in a window and takes it through the stages in WindowTest (or
+// only one of them, from 1), n seconds each. -fps limits the frame rate.
+// Only the HDMI output shows the result: the pixels are on a display plane,
+// not in the desktop's memory.
 //
 #include <windows.h>
 #include <stdio.h>
@@ -435,6 +436,30 @@ static BOOL TestBuffers(void)
     return fOk;
 }
 
+// glGetError only asks the firmware when a call may have failed: an error must
+// show up at once, exactly once, and also when the call has been sent already
+static BOOL TestErrorChecks(void)
+{
+    int nBad = 0, i;
+
+    while (glGetError() != GL_NO_ERROR) {}
+    glBindTexture(GL_TEXTURE_2D, 0);
+    if (glGetError() != GL_NO_ERROR || glGetError() != GL_NO_ERROR) nBad |= 1;
+    glBindTexture(0x1234, 0);
+    if (glGetError() != GL_INVALID_ENUM || glGetError() != GL_NO_ERROR) nBad |= 2;
+    glUseProgram(0x7777);
+    glFlush();
+    for (i = 0; i < 1000; i++) glClearColor(0, 0, 0, 1);    // fills the buffer several times
+    if (glGetError() != GL_INVALID_VALUE || glGetError() != GL_NO_ERROR) nBad |= 4;
+    glViewport(0, 0, -1, 1);
+    if (glGetError() != GL_INVALID_VALUE || glGetError() != GL_NO_ERROR) nBad |= 8;
+    glClear(1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    if (glGetError() != GL_INVALID_VALUE || glGetError() != GL_NO_ERROR) nBad |= 16;
+    if (nBad != 0) Log(L"errors: glGetError wrong (cases %x)\r\n", nBad);
+    return nBad == 0;
+}
+
 // The firmware compiles when the program is linked: a broken shader gets
 // GL_COMPILE_STATUS 1 and the log "Compiled", and the link fails
 static BOOL TestErrors(void)
@@ -468,7 +493,8 @@ static BOOL TestErrors(void)
         while (glGetError() != GL_NO_ERROR) {}
         glEnable(0x1234);
         e = glGetError();
-        fOk = !fLinked && szLog[0] != 0 && e == GL_INVALID_ENUM && glGetError() == GL_NO_ERROR;
+        fOk = !fLinked && szLog[0] != 0 && e == GL_INVALID_ENUM && glGetError() == GL_NO_ERROR &&
+            TestErrorChecks();
         for (char *q = szLog; *q; q++) if (*q == '\n' || *q == '\r') *q = ' ';
         Log(L"errors: broken program: \"%S\"; bad glEnable: %x\r\n", szLog, e);
     }
@@ -604,7 +630,7 @@ static void DrawWindow(int cx, int cy, int nFrame)
     Box(nFrame * 4 % cx, 50, 20, 20, 1, 0.5f, 0);
 }
 
-static int WindowTest(int nSeconds)
+static int WindowTest(int nSeconds, int nStage, int nFps)
 {
     // x, y, client size (0 = keep), what to do
     static const struct { LPCWSTR psz; int x, y, cx, cy; BOOL fShow, fDraw; int nInterval; BOOL fCover; } s_st[] = {
@@ -634,6 +660,7 @@ static int WindowTest(int nSeconds)
     EGLConfig config;
     EGLint n = 0, cxSurf = 0, cySurf = 0;
     DWORD dwStart, dwMs;
+    LARGE_INTEGER liFreq, liNext, liNow;
     int i, nFrame = 0, nFirst, nFailed = 0;
     GLuint prog;
 
@@ -660,7 +687,10 @@ static int WindowTest(int nSeconds)
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, s_v);
     glEnableVertexAttribArray(0);
 
+    QueryPerformanceFrequency(&liFreq);
+    QueryPerformanceCounter(&liNext);
     for (i = 0; i < sizeof(s_st) / sizeof(s_st[0]); i++) {
+        if (nStage != 0 && nStage != i + 1) continue;
         SetRect(&rc, 0, 0, s_st[i].cx, s_st[i].cy);
         AdjustWindowRectEx(&rc, dwStyle, FALSE, 0);
         ShowWindow(hWnd, s_st[i].fShow ? SW_SHOW : SW_HIDE);
@@ -680,6 +710,10 @@ static int WindowTest(int nSeconds)
             if (s_st[i].fDraw) {
                 GetClientRect(hWnd, &rc);
                 DrawWindow(rc.right, rc.bottom, nFrame++);
+                if (nFps != 0) {
+                    do QueryPerformanceCounter(&liNow); while (liNow.QuadPart < liNext.QuadPart);
+                    liNext.QuadPart = liNow.QuadPart + liFreq.QuadPart / nFps;
+                }
                 if (!eglSwapBuffers(dpy, surf)) {
                     Log(L"eglSwapBuffers: error %x\r\n", eglGetError());
                     nFailed++;
@@ -711,7 +745,7 @@ static int WindowTest(int nSeconds)
 
 int wmain(int argc, WCHAR *argv[])
 {
-    int i, nLoops = 1, nFailed = 0, nSeconds = 3;
+    int i, nLoops = 1, nFailed = 0, nSeconds = 3, nStage = 0, nFps = 0;
     BOOL fWindow = FALSE;
     DWORD dwStart;
 
@@ -724,13 +758,17 @@ int wmain(int argc, WCHAR *argv[])
             fWindow = TRUE;
         } else if (wcscmp(argv[i], L"-seconds") == 0 && i + 1 < argc) {
             nSeconds = _wtoi(argv[++i]);
+        } else if (wcscmp(argv[i], L"-stage") == 0 && i + 1 < argc) {
+            nStage = _wtoi(argv[++i]);
+        } else if (wcscmp(argv[i], L"-fps") == 0 && i + 1 < argc) {
+            nFps = _wtoi(argv[++i]);
         } else {
-            wprintf(L"usage: glestest [-n loops] [-hold] | -window [-seconds n]\r\n");
+            wprintf(L"usage: glestest [-n loops] [-hold] | -window [-seconds n] [-stage n] [-fps n]\r\n");
             return 2;
         }
     }
 
-    if (fWindow) return WindowTest(nSeconds);
+    if (fWindow) return WindowTest(nSeconds, nStage, nFps);
     Info();
     dwStart = GetTickCount();
     for (i = 0; i < nLoops && nFailed == 0; i++) {

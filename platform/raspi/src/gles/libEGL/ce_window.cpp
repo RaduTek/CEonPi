@@ -41,11 +41,18 @@
 #define MAX_SIZE                2048    // EGL_CONFIG_MAX_WIDTH/HEIGHT
 #define TRACK_MS                50
 
+// Shortest time between two swaps of a window, about 250 a second. At 1700 a
+// second (a small window with eglSwapInterval 0 on a Pi 3) the firmware now
+// and then lost an update of vc4disp's video plane, which then stayed on the
+// screen after the player had ended; at 400 it did not.
+#define SWAP_MIN_MS             4
+
 typedef struct {
     HWND  hWnd;                         // NULL = free entry
     DWORD hElement;
     int   cx, cy;                       // last client size that was not empty
     RECT  rcSrc, rcDst;                 // what the firmware was told
+    LONGLONG llSwap;                    // time of the last swap
     BOOL  fShown;
     BOOL  fCovered;                     // behind other windows; set by the thread
 } GLWINDOW;
@@ -323,6 +330,32 @@ void platform_get_dimensions(EGLDisplay, EGLNativeWindowType win, uint32_t *widt
         Follow(p);
         *width = p->cx;
         *height = p->cy;
+    }
+    LeaveCriticalSection(&g_cs);
+}
+
+// Called right before the firmware is told to swap
+void platform_surface_update(uint32_t handle)
+{
+    LARGE_INTEGER liNow, liFreq;
+    LONGLONG llLast = 0, llMs;
+    int i;
+
+    QueryPerformanceFrequency(&liFreq);
+    QueryPerformanceCounter(&liNow);
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < MAX_WINDOWS; i++) {
+        if (g_win[i].hWnd != NULL && g_win[i].hElement == handle) llLast = g_win[i].llSwap;
+    }
+    LeaveCriticalSection(&g_cs);
+    llMs = (liNow.QuadPart - llLast) * 1000 / liFreq.QuadPart;
+    if (llMs >= 0 && llMs < SWAP_MIN_MS) {
+        Sleep((DWORD)(SWAP_MIN_MS - llMs));
+        QueryPerformanceCounter(&liNow);
+    }
+    EnterCriticalSection(&g_cs);
+    for (i = 0; i < MAX_WINDOWS; i++) {
+        if (g_win[i].hWnd != NULL && g_win[i].hElement == handle) g_win[i].llSwap = liNow.QuadPart;
     }
     LeaveCriticalSection(&g_cs);
 }

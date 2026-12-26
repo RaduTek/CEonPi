@@ -2149,10 +2149,11 @@ GL_API GLenum GL_APIENTRY glGetError (void)
 
       if ((result == GL_NO_ERROR) && !thread->async_error_notification) {
          /* Don't query the server if our previous API call was glGetError() */
-         if (0 == thread->glgeterror_hack ) {
+         if (0 == thread->glgeterror_hack && rpc_error_possible(thread)) {
             result = RPC_ENUM_RES(RPC_CALL0_RES(glGetError_impl,
                                                 thread,
                                                 GLGETERROR_ID));
+            if (result == GL_NO_ERROR) rpc_no_error(thread);
          }
 
          if(result != GL_NO_ERROR) {

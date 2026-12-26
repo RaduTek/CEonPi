@@ -124,6 +124,10 @@ struct CLIENT_THREAD_STATE {
 	/* Try to reduce impact of repeated consecutive glGetError() calls */
 	int32_t glgeterror_hack;
 	bool async_error_notification;
+
+	/* CE: calls sent since the server last had no error (ce_rpc.cpp) */
+	uint32_t ce_unchecked;
+	bool ce_new_call;
 };
 
 extern void client_thread_state_init(CLIENT_THREAD_STATE_T *state);

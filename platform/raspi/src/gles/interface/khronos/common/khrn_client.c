@@ -296,6 +296,8 @@ void client_thread_state_init(CLIENT_THREAD_STATE_T *state)
 
 	state->glgeterror_hack = 0;
 	state->async_error_notification = false;
+	state->ce_unchecked = 0;
+	state->ce_new_call = false;
 }
 
 void client_thread_state_term(CLIENT_THREAD_STATE_T *state)

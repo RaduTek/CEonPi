@@ -176,6 +176,19 @@ function Invoke-MkSdCard {
     }
     Write-Log ([string]$nBoot + " boot files copied from sdboot")
 
+    # OpenGL ES on the Pi 1: the default 64 MB of GPU memory do not hold the
+    # 1080p video decoder and a 1280x720 OpenGL ES window together (docs\opengles.md).
+    # A gpu_mem line in config.txt wins.
+    if ($env:BSP_GLES -eq "1" -and $env:_TGTCPU -eq "ARMV6") {
+        $cfg = [System.IO.Path]::Combine($sd, "config.txt")
+        $text = [System.IO.File]::ReadAllText($cfg, [System.Text.Encoding]::Default)
+        if ($text -notmatch '(?m)^\s*gpu_mem') {
+            $text = $text.TrimEnd() + "`r`n`r`n# Added by mksdcard.ps1: OpenGL ES (BSP_GLES)`r`ngpu_mem=96`r`n"
+            [System.IO.File]::WriteAllText($cfg, $text, [System.Text.Encoding]::Default)
+            Write-Log "gpu_mem=96 added to config.txt (OpenGL ES)"
+        }
+    }
+
     # kernel.img (ARMV6, Pi 1 / Zero) or kernel7.img (ARMV7, Pi 2 / 3): the
     # names the firmware loads by default on those boards, so one card can
     # hold both.

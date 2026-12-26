@@ -15,6 +15,11 @@ IF BSP_CEPLAYER
 Directory("\Windows\Desktop"):-File("Media Player.lnk","\Windows\ceplayer.lnk")
 Directory("\Windows\Programs"):-File("Media Player.lnk","\Windows\ceplayer.lnk")
 ENDIF BSP_CEPLAYER
+
+; Gears demo: shortcut in Programs (BSP_GLXGEARS=1)
+IF BSP_GLXGEARS
+Directory("\Windows\Programs"):-File("Gears.lnk","\Windows\glxgears.lnk")
+ENDIF BSP_GLXGEARS
 ; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
 
 ; Volume tray icon: started by Explorer from the Startup folder

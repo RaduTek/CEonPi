@@ -245,6 +245,76 @@ static BYTE *Workspace(DWORD cb)
 }
 
 //------------------------------------------------------------------------------
+// glGetError
+//
+// Asking the firmware takes two thread switches and a wait. It is only asked
+// when a call that can fail went out since it last reported "no error".
+//
+// Microsoft's Silverlight renderer (xamlrenderplugin.dll) calls glGetError
+// after every single call, which took most of a Pi 1's time. In a process
+// that has it loaded, the calls that make up a frame are only checked once a
+// frame, so an error of theirs is reported late. Calls that allocate or
+// compile are always checked at once.
+//
+
+#define UNCHECKED_CALL      1           // may have failed
+#define UNCHECKED_DRAWING   2           // ... one of the calls of a frame
+#define UNCHECKED_FRAME     4           // a frame has ended since the last check
+
+static BOOL g_fLateErrors;
+
+static BOOL IsDrawing(uint32_t id)
+{
+    switch (id) {
+    case GLACTIVETEXTURE_ID:
+    case GLBINDBUFFER_ID:
+    case GLBINDTEXTURE_ID:
+    case GLCLEAR_ID:
+    case GLINTATTRIBPOINTER_ID:
+    case GLINTATTRIB_ID:
+    case GLINTATTRIBENABLE_ID:
+    case GLCLEARCOLOR_ID:
+    case GLINTDRAWELEMENTS_ID:
+    case GLINTCACHECREATE_ID:
+    case GLINTCACHEDELETE_ID:
+    case GLINTCACHEDATA_ID:
+    case GLINTCACHEUSE_ID:
+    case GLTEXSUBIMAGE2D_ID:
+    case GLVIEWPORT_ID:
+    case GLUNIFORM1I_ID_20:
+    case GLUNIFORMMATRIX4FV_ID_20:
+    case GLUSEPROGRAM_ID_20:
+    case EGLINTFLUSH_ID:
+    case EGLINTMAKECURRENT_ID:          // the other context may have an error
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void NoteCall(CLIENT_THREAD_STATE_T *thread, uint32_t id)
+{
+    if (id == GLGETERROR_ID) return;
+    if (id == EGLINTSWAPBUFFERS_ID) {
+        thread->ce_unchecked |= UNCHECKED_FRAME;
+        if (!g_fLateErrors) g_fLateErrors = GetModuleHandle(L"xamlrenderplugin.dll") != NULL;
+    } else {
+        thread->ce_unchecked |= IsDrawing(id) ? UNCHECKED_DRAWING : UNCHECKED_CALL;
+    }
+}
+
+bool rpc_error_possible(CLIENT_THREAD_STATE_T *thread)
+{
+    if (thread->ce_unchecked & UNCHECKED_CALL) return true;
+    if (!(thread->ce_unchecked & UNCHECKED_DRAWING)) return false;
+    return !g_fLateErrors || (thread->ce_unchecked & UNCHECKED_FRAME);
+}
+
+void rpc_no_error(CLIENT_THREAD_STATE_T *thread)
+{
+    thread->ce_unchecked = 0;
+}
+
+//------------------------------------------------------------------------------
 // Interface to the client (khrn_client_rpc.h)
 //
 
@@ -274,11 +344,15 @@ void rpc_end(CLIENT_THREAD_STATE_T *thread)
 // nothing else is not worth sending
 void rpc_flush(CLIENT_THREAD_STATE_T *thread)
 {
+    uint32_t unchecked;
+
     if (thread->merge_pos > CLIENT_MAKE_CURRENT_SIZE) {
         rpc_begin(thread);
         SendMsg(thread, thread->merge_buffer, thread->merge_pos);
         thread->merge_pos = 0;
+        unchecked = thread->ce_unchecked;
         client_send_make_current(thread);
+        thread->ce_unchecked = unchecked;   // still the same context
         vcos_assert(thread->merge_pos == CLIENT_MAKE_CURRENT_SIZE);
         rpc_end(thread);
     }
@@ -309,6 +383,7 @@ void rpc_send_ctrl_begin(CLIENT_THREAD_STATE_T *thread, uint32_t len)
     vcos_assert(len == rpc_pad_ctrl(len));
     if (thread->merge_pos + len > MERGE_BUFFER_SIZE) rpc_flush(thread);
     thread->merge_end = thread->merge_pos + len;
+    thread->ce_new_call = true;
 }
 
 void rpc_send_ctrl_write(CLIENT_THREAD_STATE_T *thread, const uint32_t in[], uint32_t len)
@@ -316,6 +391,11 @@ void rpc_send_ctrl_write(CLIENT_THREAD_STATE_T *thread, const uint32_t in[], uin
     if (thread->merge_pos + rpc_pad_ctrl(len) > MERGE_BUFFER_SIZE) {
         KhrnCeLog("call of %u bytes does not fit the merge buffer\r\n", len);
         return;
+    }
+    // A call starts with its id
+    if (thread->ce_new_call) {
+        thread->ce_new_call = false;
+        NoteCall(thread, in[0]);
     }
     memcpy(thread->merge_buffer + thread->merge_pos, in, len);
     thread->merge_pos += rpc_pad_ctrl(len);

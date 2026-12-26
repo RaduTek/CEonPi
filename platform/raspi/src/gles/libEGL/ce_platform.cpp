@@ -140,7 +140,6 @@ uint32_t khrn_platform_get_window_position(EGLNativeWindowType)
     return 0;
 }
 
-void platform_surface_update(uint32_t) {}
 void platform_dequeue(EGLDisplay, EGLNativeWindowType) {}
 void egl_gce_win_change_image(void) {}
 
