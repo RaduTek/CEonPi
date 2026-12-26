@@ -25,6 +25,10 @@ DWORD OALRtcCheckAlarm(void);
 // cir.c: timestamps a consumer IR receiver edge; SYSINTR_CIR or SYSINTR_NOP
 DWORD OALCirIsr(void);
 
+// usbisoch.c: USB interrupt while dwchci is attached (isochronous packets)
+BOOL OALUsbIsr(UINT32 *pSysIntr);
+void OALUsbInterruptDone(void);
+
 // pcsample.c: records the interrupted PC and thread (diagnostic profiler)
 void OALPcSample(ULONG ra);
 
@@ -340,6 +344,7 @@ void OEMInterruptDone(DWORD dwSysIntr)
 
 	case SYSINTR_USBHOST:
 		{
+			OALUsbInterruptDone();
 			*pIrqEnabIrq1Reg = RASPI_IRQR1_VC_USB;
 		}
 		break;
@@ -616,11 +621,14 @@ VidCON_WriteDebugByteExtern('@');
 		if  (dwBasePend & RASPI_BASE_USB)
 		{
 VidCON_WriteDebugByteExtern('#');
-			// Disable the USB interrupt
-			*pIrqDisabIrq1Reg = RASPI_IRQR1_VC_USB;  
+			if (!OALUsbIsr(&SysIntr))
+			{
+				// Disable the USB interrupt
+				*pIrqDisabIrq1Reg = RASPI_IRQR1_VC_USB;
 
-			// provide the ID
-			SysIntr = SYSINTR_USBHOST;
+				// provide the ID
+				SysIntr = SYSINTR_USBHOST;
+			}
 		}
 		// ------------------------------------
 		// Check for Arasan eMMC (SD host) int

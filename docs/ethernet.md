@@ -38,9 +38,55 @@ FTP to/from the RAM disk (`\Temp`), files checked by checksum in both directions
 | Checked (Debug) | ~3.2 MB/s | ~2.5 MB/s |
 | Release | **~5.6 MB/s** | **~3.8 MB/s** |
 
-The ARM1176 at 700 MHz is the limit, not the wire or USB: during a transfer the CPU is at
-90-100%. Release is about twice as fast as Checked because the debug code paths (notably the
-`hcd2lib` `CPhysMem` allocator filling every allocated and freed block with a pattern) disappear.
+Release is about twice as fast as Checked because the debug code paths (notably the `hcd2lib`
+`CPhysMem` allocator filling every allocated and freed block with a pattern) disappear.
+
+Plain TCP from and to RAM on a Pi 1 Model B, Release, one connection: receives 5.3-7.2 MB/s
+(varies from run to run), sends 5.5 MB/s with 32 KB or larger `send` calls and 6.3-6.5 MB/s with
+4-8 KB ones. The driver is not what limits either direction:
+
+- **Receiving:** about 85% CPU load, most of it per-packet work in `tcpip.dll`, `ndis.dll` and the
+  kernel. `smsc95xx.dll` itself takes 2% and `dwchci.dll` 6%.
+- **Sending:** about 67% CPU load. CE's stack hands over 32 KB (23 packets), then waits for the
+  acknowledgements before the next 32 KB, about 6 ms per round. No registry value for this was
+  found in `afd.dll` or `tcpip.dll`. Applications that send a lot should use 4-8 KB calls.
+
+Tried without a measurable gain, so left out:
+
+- **`BULK_IN_DLY`** 0x4000 and 0x8000: same speed within the spread, transfers already carry 5-7
+  frames. 0xFFFF is slower and adds 1 ms to a round trip; 0x10 doubles the transfers while sending
+  and does not shorten the round trip.
+- **Lending the receive buffers to NDIS** (`NDIS_STATUS_SUCCESS` and `MiniportReturnPacket`) in
+  place of the copy `NDIS_STATUS_RESOURCES` causes: 6.1 against 5.9 MB/s, less than the spread.
+- **TX thread priority** 251 in place of 130: no change.
+
+### Comparison with the Microchip driver
+
+Microchip's own WinCE driver (LAN95xx v1.30.00), built unmodified from its source for ARMV6 in the
+same Release image in place of ours. Pi 1 Model B, plain TCP and UDP from and to RAM, 3 s runs;
+speed, and CPU load in brackets:
+
+| Test | `smsc95xx` (ours) | Microchip, defaults | Microchip, 8 RCBs / 8 TCBs |
+|---|---|---|---|
+| TCP, Pi receives | **5.7-6.3 MB/s** (81-86%) | 2.2-2.7 MB/s (62-74%) | 3.1-3.2 MB/s (85-87%) |
+| TCP, Pi sends, 64 KB calls | **5.5-5.7 MB/s** (68-69%) | 4.8-4.9 MB/s (80-82%) | 4.9-5.0 MB/s (81-82%) |
+| TCP, Pi sends, 8 KB calls | **6.5 MB/s** (84%) | 5.1-5.2 MB/s (89%) | 5.3 MB/s (89%) |
+| UDP, Pi sends | **3.8 MB/s** (100%) | 3.4 MB/s (100%) | not measured |
+| UDP flood from the PC, Pi receives | **4.2 MB/s** (95%) | almost nothing (95%) | not measured |
+
+Two to four runs per TCP figure (one for 8 KB calls with 8 TCBs), one per UDP figure. With its
+defaults (2 receive and 2 transmit buffers of 16 KB) the Microchip driver loses frames: 45
+retransmissions in a 3 s receive run, against about 6 that the test script causes itself. With 8
+buffers the loss is gone and the CPU is the limit. Why it needs more CPU per byte was not profiled.
+
+To run it, `HKLM\SMSC` `NdisLoaded`=1 has to be in the image registry: the driver waits for that
+value for ever and fails to create it itself at boot on this image.
+
+### Loss under CPU load
+
+When something else keeps the CPU busy, retransmissions rise (76 against 6 in one 4 s run): the
+frames are probably dropped in the chip's receive FIFO. Ethernet flow control would address that,
+but the driver does not advertise pause, and the switch it was tried on does not offer it either.
 
 ## Hardware facts
 
@@ -139,22 +185,20 @@ traffic flows:
     SMSC95XX: rx 3172 kB/s 10952 frm 1213 xfer (9.0 frm/xfer) | tx 16 kB/s 1505 frm 407 xfer (3.6 frm/xfer) | cpu ~100% busy
 
 In Debug builds the Info zone also starts a priority-255 spin thread that estimates CPU load
-(`OEMIdle` is a stub, so the kernel's idle time cannot be used). Nothing is logged per frame:
+(`GetIdleTime` counts interrupt handler time as idle, so it reads too low a load). Nothing is logged per frame:
 KITL serial output costs ~30 ms a line.
 
 ## Future work
 
-- **Fewer RX transfers while sending.** During a Pi-to-PC transfer the PC's ACKs arrive as about
-  3000 bulk-IN transfers/s of ~1.3 frames each; each costs an interrupt, a callback and a thread
-  wake-up. A larger `BULK_IN_DLY` would batch them at the cost of some receive latency - to be
-  measured.
-- **Checksum offload** (`COE_CR`): small gain, the checksum is a minor part of the per-byte cost.
-- **Idle power:** `OEMIdle` is a stub (no `WFI`), so the CPU spins when idle. OAL work, separate.
+- **Checksum offload** (`COE_CR`): the software checksum takes 4% of the CPU time receiving and 2%
+  sending, so that is the most it can save.
+- **Flow control** (pause frames) against loss under CPU load; needs a switch that supports it.
 - Power management / Wake-on-LAN, VLAN.
 
 ## Reference sources
 
 FreeBSD `sys/dev/usb/net/if_smsc.c` + `if_smscreg.h` (BSD-2-Clause) is the reference and the source
 of the register definitions. Linux `smsc95xx.c`, U-Boot and USPi/Circle are GPL and were used as
-documentation only. The Microchip WinCE LAN95xx driver was **not** used: its licence makes the
-source confidential.
+documentation only. The Microchip WinCE LAN95xx driver was only compared against (settings and
+speed, see above). No code from it is in this driver and none may be copied: its source is marked
+confidential.

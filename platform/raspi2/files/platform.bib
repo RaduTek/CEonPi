@@ -162,6 +162,11 @@ ENDIF BSP_CIR
 IF BSP_DSITOUCH
     dsitouch.dll       $(_FLATRELEASEDIR)\dsitouch.dll                 NK     SHK
 ENDIF BSP_DSITOUCH
+; USB HID multitouch screens (src\drivers\usbtouch), catalog item "Touch
+; screen: USB HID multitouch" (BSP_USBTOUCH).
+IF BSP_USBTOUCH
+    usbtouch.dll       $(_FLATRELEASEDIR)\usbtouch.dll                 NK     SHK
+ENDIF BSP_USBTOUCH
 IF BSP_DSIBACKLIGHT
     dsibkl.dll         $(_FLATRELEASEDIR)\dsibkl.dll                   NK     SHK
     bklcpl.cpl         $(_FLATRELEASEDIR)\bklcpl.cpl                   NK     SH
@@ -218,6 +223,12 @@ ENDIF BSP_SERTEST
 IF BSP_MEMTEST
     memtest.exe        $(_FLATRELEASEDIR)\memtest.exe                  NK
 ENDIF BSP_MEMTEST
+
+; Disk speed test (src\apps\disktest): speed, CPU load and a data check of a
+; volume. Catalog item "Disk speed test (disktest.exe)" (BSP_DISKTEST).
+IF BSP_DISKTEST
+    disktest.exe       $(_FLATRELEASEDIR)\disktest.exe                 NK
+ENDIF BSP_DISKTEST
 
 ; Multi-core test (src\apps\cputest): processors, throughput, counters and a
 ; cache-coherency ping-pong. Catalog item "Multi-core test (cputest.exe)"

@@ -12,6 +12,7 @@ SOURCES= \
     dwccore.cpp \
     cdwchcd.cpp \
     cpipe.cpp \
+    cisoch.cpp \
     dwctt.cpp
 
 TARGETLIBS= \

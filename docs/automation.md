@@ -24,7 +24,7 @@ and collects the logs, screenshots and HDMI video of the run:
 | `bench.conf` | settings of this bench (not in git) |
 | `vmbuild.py`, `vmbuild.bat` | build in the VM: PC side, VM side |
 | `netboot.py` | network boot server; `bench.py` has it built in |
-| `agent.py`, `capture.py`, `hdmicap.cs`, `playback.py` | parts of `bench.py`: test agent, HDMI recording, playback test |
+| `agent.py`, `capture.py`, `hdmicap.cs`, `playback.py`, `tone.py` | parts of `bench.py`: test agent, HDMI recording, playback test, tone test |
 
 KITL is not used: it slows the boot, and the UART log is enough. Touch, IR, plugging in USB devices
 and judging how smooth a video looks still need a person.
@@ -175,6 +175,25 @@ Open question: 1 of 8 runs on the Pi 1 B failed (match 0.82) although its `video
 picture and passes the same comparison afterwards. The cause is not known. If a run fails, look at
 `video.ts` before blaming the Pi.
 
+### Tone test
+
+    python utils\bench.py tone [--seconds N] [--device N] [--sound hdmi] [--player \Temp\audiotest.exe]
+
+Plays test tones on the running Pi with `audiotest -q` and checks what the capture card's **analog line
+input** records (`--sound hdmi`: the HDMI sound): 1100 Hz left only, 1700 Hz right only, then both for N
+seconds (default 10). It fails on swapped or mixed channels, a wrong frequency or length, gaps, lost or
+repeated samples and clicks. The folder in `temp/runs` gets `tone.wav` and `recording.ts`.
+
+- The HDMI cable must stay connected: the card records only with an HDMI signal.
+- `--device N` plays on output device N; `audiotest` without arguments lists them.
+- Without it the sound goes to the Pi's default output. For the 3.5 mm jack with VideoCore audio, set the applet to
+  Analog ([vcaudio.md](vcaudio.md)): Auto means HDMI when a monitor or the card is connected.
+- If `audiotest` is not in the image (`BSP_AUDIOTEST`), `put` it from the release folder and name it with
+  `--player`.
+- Normal values on the Pi 3 B's jack: level -21.5 dBFS, crosstalk -62 dB, noise and distortion -55 dB,
+  frequency +5 ppm. The card compresses the sound (AAC, 128 kbit/s), so small differences in noise mean
+  nothing.
+
 ## Remote control
 
     python utils\bench.py info
@@ -188,7 +207,7 @@ picture and passes the same comparison afterwards. The cause is not known. If a 
     python utils\bench.py type "some text"
     python utils\bench.py mouse click 40 1010
     python utils\bench.py capture [file.png]
-    python utils\bench.py capture --seconds 10 [file.ts]
+    python utils\bench.py capture --seconds 10 [--sound line] [file.ts]
 
 - `run` waits for the program, shows its output when it ends, and returns 0 only for exit code 0. At
   the timeout (default 60 s) or on Ctrl+C the program is ended, and **output it has not flushed is
@@ -232,7 +251,8 @@ sets the options for `cmdline.txt`.
 
 ## If it does not boot
 
-- **No `DHCP:` line:** the firewall, or a `start.elf` on the card. The DHCP request of a running CE must
+- **No `DHCP:` line:** a USB flash drive in the Pi (with one plugged in it does not network boot: remove it and
+  plug it in once CE runs), the firewall, or a `start.elf` on the card. The DHCP request of a running CE must
   show up as `not a network boot`; if it does not, the problem is on the PC or network side.
 - **`DHCP:` without `TFTP:`:** the reply does not arrive, or the Pi chose another server's offer. In
   Wireshark (`ether host <Pi MAC>`) the Pi's ARP request names the server it chose.
@@ -272,6 +292,18 @@ into `temp/capture`. Traps for changes to it:
   recorder restarts the capture when the signal returns, after 2 s without data, and when the kernel or
   the display driver starts. Each restart must build a new graph: Stop and Run keeps the old resolution.
   The recording has gaps there, and the first seconds after them can have decoding errors.
+
+- The sound input is set on the crossbar (HDMI calls itself S/PDIF; of the two line inputs the first is the
+  socket). The card **keeps the input after the program ends**, so `hdmicap` sets it at every start. On the
+  line input the card passes no HDMI sound on to the monitor and its headphone socket, so `hdmicap` goes back to
+  HDMI when it ends. If it was killed: `bench.py capture --seconds 2`.
+- The line input runs at 48 kHz, but the first start after a change of the input still puts the old
+  input's sample rate into the stream (tones 8 % too low). `hdmicap` drops that start and starts again.
+
+### Tone test
+`tone.py` measures level and phase of both tones in blocks of 10 ms. The frequencies are not multiples of
+1 kHz, so that a lost USB frame (1 ms) shows as a jump of the phase; a loss of exactly 10 ms shows only in
+the length.
 
 ### Playback test
 The video is on an overlay plane, which the agent's screenshot does not show: `playback.py` finds the

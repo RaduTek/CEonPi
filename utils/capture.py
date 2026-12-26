@@ -59,8 +59,10 @@ class Recorder:
     """Records from start() to stop(). segments: (file, time.monotonic() of
     its first data)."""
 
-    def __init__(self, device, folder, log=print):
+    def __init__(self, device, folder, log=print, sound="hdmi"):
+        """sound: "hdmi" or "line", the card's analog input."""
         self.device, self.folder, self.log = device, folder, log
+        self.sound = sound
         self.segments = []
         self.signal = None
         self.error = None
@@ -90,8 +92,8 @@ class Recorder:
         folder = os.path.join(self.folder, "part%d" % self.respawns)
         os.makedirs(folder)
         self.part = folder
-        self.process = subprocess.Popen([self.exe, self.device, folder], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, text=True, errors="replace")
+        self.process = subprocess.Popen([self.exe, self.device, folder, self.sound],
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, errors="replace")
 
     def _read(self):
         while True:

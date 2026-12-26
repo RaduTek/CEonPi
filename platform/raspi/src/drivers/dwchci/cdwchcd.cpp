@@ -19,6 +19,10 @@
 #include <image_cfg.h>
 
 #define DWC_REG_DMA_BUS_OFFSET  TEXT("DmaBusOffset")
+#define DWC_REG_ISOCH_ISR       TEXT("IsochIsr")    // 0: isochronous packets from the thread
+#define DWC_REG_ISOCH_QUEUE_MS  TEXT("IsochQueueMs")
+#define DWC_DEFAULT_ISOCH_QUEUE 50
+#define DWC_MAX_ISOCH_QUEUE     150     // fits in the ring with the client's own transfers
 #define DWC_DEFAULT_BUS_OFFSET  RASPI_DMA_BUS_OFFSET
 #define DWC_PIPE_CACHE_SIZE     8
 #define DWC_PORT_RESET_MS       60      // root port reset, at least 50 ms
@@ -41,13 +45,24 @@ CDwcHcd::CDwcHcd(IN LPVOID pvPddObject, IN CPhysMem *pCPhysMem,
     m_hIntrEvent = NULL;
     m_hPortEvent = NULL;
     m_hIst = NULL;
+    m_dwIstId = 0;
     m_fIntrInitialized = FALSE;
     m_fStop = FALSE;
     m_dwPortChange = 0;
     m_fInReset = FALSE;
     m_fDisableRequested = FALSE;
     m_pPipeList = NULL;
-    m_dwSofWaiters = 0;
+    m_dwFrameWaiters = 0;
+    m_fFrameScan = TRUE;
+    m_dwFrameScanTick = 0;
+    m_dwFrameScanMs = 0;
+    m_fIsochIsr = TRUE;
+    m_dwIsochQueueMs = DWC_DEFAULT_ISOCH_QUEUE;
+    m_pIsoch = NULL;
+    m_pIsochOwner = NULL;
+    m_fMaskChanged = FALSE;
+    m_dwSplitFrame = DWC_NO_FRAME_WAIT;
+    m_fSplitFrameLow = FALSE;
     for (i = 0; i < DWC_MAX_CHANNELS; i++)
         m_apChannelOwner[i] = NULL;
 
@@ -64,6 +79,18 @@ CDwcHcd::CDwcHcd(IN LPVOID pvPddObject, IN CPhysMem *pCPhysMem,
                             (LPBYTE)&dwValue, &cbValue) == ERROR_SUCCESS && dwType == REG_DWORD)
         {
             m_dwDmaBusOffset = dwValue;
+        }
+        cbValue = sizeof(dwValue);
+        if (RegQueryValueEx(hKey, DWC_REG_ISOCH_ISR, NULL, &dwType,
+                            (LPBYTE)&dwValue, &cbValue) == ERROR_SUCCESS && dwType == REG_DWORD)
+        {
+            m_fIsochIsr = (dwValue != 0);
+        }
+        cbValue = sizeof(dwValue);
+        if (RegQueryValueEx(hKey, DWC_REG_ISOCH_QUEUE_MS, NULL, &dwType,
+                            (LPBYTE)&dwValue, &cbValue) == ERROR_SUCCESS && dwType == REG_DWORD)
+        {
+            m_dwIsochQueueMs = (dwValue < DWC_MAX_ISOCH_QUEUE) ? dwValue : DWC_MAX_ISOCH_QUEUE;
         }
         RegCloseKey(hKey);
     }
@@ -108,6 +135,13 @@ void CDwcHcd::StopIst(void)
         InterruptDisable(m_dwSysIntr);
         m_fIntrInitialized = FALSE;
     }
+    if (m_pIsoch != NULL)
+    {
+        DWORD dwAttach = 0;
+        StopIsoch();
+        KernelIoControl(IOCTL_HAL_MY_USBISOCH, &dwAttach, sizeof(dwAttach), NULL, 0, NULL);
+        m_pIsoch = NULL;
+    }
 }
 
 BOOL CDwcHcd::DeviceInitialize(void)
@@ -140,6 +174,16 @@ BOOL CDwcHcd::DeviceInitialize(void)
     if (m_hIntrEvent == NULL || m_hPortEvent == NULL)
         return FALSE;
 
+    if (m_fIsochIsr)
+    {
+        DWORD dwAttach = 1, cbOut = 0;
+        if (!KernelIoControl(IOCTL_HAL_MY_USBISOCH, &dwAttach, sizeof(dwAttach),
+                             &m_pIsoch, sizeof(m_pIsoch), &cbOut))
+            m_pIsoch = NULL;            // an OAL without it
+    }
+    RETAILMSG(1, (TEXT("DWCHCI: isochronous packets from the %s\r\n"),
+                  m_pIsoch ? TEXT("ISR") : TEXT("interrupt thread")));
+
     if (!InterruptInitialize(m_dwSysIntr, m_hIntrEvent, NULL, 0))
     {
         DWCERR((TEXT("DWCHCI: ***ERROR*** InterruptInitialize(%d) failed, error %d\r\n"),
@@ -148,7 +192,7 @@ BOOL CDwcHcd::DeviceInitialize(void)
     }
     m_fIntrInitialized = TRUE;
 
-    m_hIst = CreateThread(NULL, 0, IstStub, this, 0, NULL);
+    m_hIst = CreateThread(NULL, 0, IstStub, this, 0, &m_dwIstId);
     if (m_hIst == NULL)
         return FALSE;
 
@@ -562,18 +606,21 @@ void CDwcHcd::RemovePipe(CDwcPipe *pPipe)
     }
 }
 
-// Interrupt scheduler: turn the start-of-frame interrupt on for the first
-// waiting pipe and off again when the last one stops waiting. Lock held.
-void CDwcHcd::SofWaiterAdd(void)
+// Interrupt scheduler: a pipe starts or stops waiting for its frame. The
+// interrupt thread does the waiting; if another thread issued the transfer,
+// wake it so that it takes the new frame into account. Lock held.
+void CDwcHcd::FrameWaiterAdd(void)
 {
-    if (m_dwSofWaiters++ == 0)
-        m_core.EnableSof();
+    m_fFrameScan = TRUE;
+    m_dwFrameWaiters++;
+    if (GetCurrentThreadId() != m_dwIstId)
+        SetEvent(m_hIntrEvent);
 }
 
-void CDwcHcd::SofWaiterRemove(void)
+void CDwcHcd::FrameWaiterRemove(void)
 {
-    if (m_dwSofWaiters > 0 && --m_dwSofWaiters == 0)
-        m_core.DisableSof();
+    if (m_dwFrameWaiters > 0)
+        m_dwFrameWaiters--;
 }
 
 //-----------------------------------------------------------------------
@@ -635,6 +682,7 @@ void CDwcHcd::HandleDisconnect(DWC_TRANSFER **ppDone)
     DWCINFO((TEXT("DWCHCI: device disconnected\r\n")));
 
     // Nothing will complete any more: stop the channels and fail everything
+    StopIsoch();
     dwStuck = m_core.DisableAllChannels();
     for (i = 0; i < DWC_MAX_CHANNELS; i++)
         m_apChannelOwner[i] = NULL;
@@ -656,7 +704,7 @@ void CDwcHcd::HandleDisconnect(DWC_TRANSFER **ppDone)
             m_core.EnableInterrupts();
         else
             DWCERR((TEXT("DWCHCI: ***ERROR*** controller re-init after disconnect failed\r\n")));
-        m_dwSofWaiters = 0;     // nothing is polling after the reset
+        m_dwFrameWaiters = 0;   // nothing is polling after the reset
     }
 
     m_dwPortChange |= DWC_PC_CONNECT;
@@ -679,7 +727,7 @@ void CDwcHcd::HandleChannels(DWC_TRANSFER **ppDone)
         pOwner = m_apChannelOwner[i];
         if (pOwner != NULL)
         {
-            pOwner->OnChannelInterrupt(dwHcint, ppDone);
+            pOwner->OnChannelInterrupt((int)i, dwHcint, ppDone);
         }
         else
         {
@@ -689,15 +737,124 @@ void CDwcHcd::HandleChannels(DWC_TRANSFER **ppDone)
     }
 }
 
-// Start of frame. Give every interrupt pipe a chance to start the poll
-// whose scheduled frame has arrived. Lock held. Pipes that start a poll
-// only program a channel, so nothing completes here.
-void CDwcHcd::HandleSof(void)
+BOOL CDwcHcd::TakeSplitFrame(DWORD dwFrame, BOOL fLowSpeed, BOOL fForce)
+{
+    if (dwFrame != m_dwSplitFrame)
+    {
+        m_dwSplitFrame = dwFrame;
+        m_fSplitFrameLow = fLowSpeed;
+        return TRUE;
+    }
+    if ((fLowSpeed || m_fSplitFrameLow) && !fForce)
+        return FALSE;
+    m_fSplitFrameLow |= fLowSpeed;
+    return TRUE;
+}
+
+// Start every interrupt poll whose scheduled frame has arrived and prepare the
+// wait for the next one. Returns the timeout for the interrupt thread's wait.
+//
+// The start-of-frame interrupt costs one pass of the interrupt thread each,
+// 8000 a second at high speed, and there is always a pipe waiting (a hub's
+// status pipe). So it is on only while a pipe asks for it; all other waits are
+// timeouts.
+//
+// Lock held. Pipes that start a poll only program a channel, so nothing
+// completes here.
+DWORD CDwcHcd::ServiceFrameWaits(void)
 {
     CDwcPipe *pPipe;
+    DWORD dwMs;
+    DWORD dwMin = DWC_NO_FRAME_WAIT;
+    DWORD dwNow, dwPassed;
 
-    for (pPipe = m_pPipeList; pPipe != NULL; pPipe = pPipe->m_pNextPipe)
-        pPipe->OnSofFrame();
+    if (m_dwFrameWaiters != 0)
+    {
+        // This runs after every interrupt, also when a disk moves thousands of
+        // transfers a second. Look at the pipes only when the next poll is due
+        // or one of them changed.
+        dwNow = GetTickCount();
+        dwPassed = dwNow - m_dwFrameScanTick;
+        if (!m_fFrameScan && dwPassed < m_dwFrameScanMs)
+            return m_dwFrameScanMs - dwPassed;
+        m_fFrameScan = FALSE;   // before the pipes, which may set it again
+
+        // The frame counter means nothing while the port is down. The port
+        // interrupt wakes the thread when it is enabled again; the timeout
+        // only makes sure that a poll cannot get lost.
+        if (!IsPortEnabled())
+        {
+            SetSof(FALSE);
+            m_fFrameScan = TRUE;
+            return DWC_PORT_DOWN_WAIT_MS;
+        }
+
+        for (pPipe = m_pPipeList; pPipe != NULL; pPipe = pPipe->m_pNextPipe)
+        {
+            dwMs = pPipe->ServiceFrameWait();
+            if (dwMs < dwMin)
+                dwMin = dwMs;
+        }
+        // 0 (wait for a microframe) and no wait at all are never kept
+        m_dwFrameScanTick = dwNow;
+        m_dwFrameScanMs = (dwMin == DWC_NO_FRAME_WAIT) ? 0 : dwMin;
+    }
+
+    if (dwMin == 0)
+    {
+        SetSof(TRUE);
+        return INFINITE;
+    }
+    SetSof(FALSE);
+    return (dwMin == DWC_NO_FRAME_WAIT) ? INFINITE : dwMin;
+}
+
+// Start-of-frame interrupts for the interrupt thread. With the OAL's ISR the
+// next InterruptDone makes it so.
+void CDwcHcd::SetSof(BOOL fOn)
+{
+    if (m_pIsoch == NULL)
+    {
+        if (fOn)
+            m_core.EnableSof();
+        else
+            m_core.DisableSof();
+    }
+    else if (m_pIsoch->fThreadSof != (DWORD)fOn)
+    {
+        m_pIsoch->fThreadSof = (DWORD)fOn;
+        m_fMaskChanged = TRUE;
+    }
+}
+
+RASPI_USBISOCH *CDwcHcd::TakeIsoch(CDwcPipe *pPipe)
+{
+    if (m_pIsoch == NULL || (m_pIsochOwner != NULL && m_pIsochOwner != pPipe))
+        return NULL;
+    m_pIsochOwner = pPipe;
+    return m_pIsoch;
+}
+
+void CDwcHcd::GiveIsoch(CDwcPipe *pPipe)
+{
+    if (m_pIsochOwner == pPipe)
+        m_pIsochOwner = NULL;
+}
+
+void CDwcHcd::StopIsoch(void)
+{
+    if (m_pIsoch == NULL)
+        return;
+    InterlockedExchange(&m_pIsoch->fRun, FALSE);
+    // The ISR may be running on another core, for a few microseconds
+    while (InterlockedCompareExchange(&m_pIsoch->fInIsr, 0, 0) != 0)
+        ;
+}
+
+void CDwcHcd::CollectIsoch(DWC_TRANSFER **ppDone)
+{
+    if (m_pIsochOwner != NULL)
+        m_pIsochOwner->OnIsochProgress(ppDone);
 }
 
 DWORD WINAPI CDwcHcd::IstStub(LPVOID lpv)
@@ -707,21 +864,28 @@ DWORD WINAPI CDwcHcd::IstStub(LPVOID lpv)
 
 DWORD CDwcHcd::Ist(void)
 {
-    DWORD dwPend, dwOther;
+    DWORD dwPend, dwOther, dwWait;
+    DWORD dwTimeout = INFINITE;
     DWC_TRANSFER *pDone;
 
     CeSetThreadPriority(GetCurrentThread(), g_IstThreadPriority);
 
     for (;;)
     {
-        WaitForSingleObject(m_hIntrEvent, INFINITE);
+        dwWait = WaitForSingleObject(m_hIntrEvent, dwTimeout);
         if (m_fStop)
             break;
 
         pDone = NULL;
 
         LockHc();
-        dwPend = m_core.Rd(GINTSTS) & m_core.Rd(GINTMSK);
+        // With the OAL's ISR the mask register is not ours: it holds back
+        // everything until InterruptDone, and start of frame is acknowledged
+        dwPend = m_core.Rd(GINTSTS) &
+                 (m_pIsoch ? m_pIsoch->dwThreadMask : m_core.Rd(GINTMSK));
+
+        if (dwPend & (GINTSTS_PRTINT | GINTSTS_DISCONNINT))
+            FrameWaitChanged();
 
         if (dwPend & GINTSTS_PRTINT)
             HandlePort();       // PRTINT clears when the HPRT0 change bits are cleared
@@ -733,10 +897,7 @@ DWORD CDwcHcd::Ist(void)
         }
 
         if (dwPend & GINTSTS_SOF)
-        {
             m_core.Wr(GINTSTS, GINTSTS_SOF);    // acknowledge this frame
-            HandleSof();
-        }
 
         if (dwPend & GINTSTS_HCHINT)
             HandleChannels(&pDone);
@@ -747,12 +908,29 @@ DWORD CDwcHcd::Ist(void)
             DWCWARN((TEXT("DWCHCI: unexpected interrupt bits 0x%08x\r\n"), dwOther));
             m_core.Wr(GINTSTS, dwOther);
         }
+
+        CollectIsoch(&pDone);
+        dwTimeout = ServiceFrameWaits();
+        if (dwWait != WAIT_TIMEOUT)
+            m_fMaskChanged = FALSE;     // InterruptDone follows
         UnlockHc();
 
-        InterruptDone(m_dwSysIntr);
+        // After a timeout the interrupt is not masked (or its event is set
+        // and the next pass handles it)
+        if (dwWait != WAIT_TIMEOUT)
+            InterruptDone(m_dwSysIntr);
 
-        // Client callbacks run without the lock
-        CDwcPipe::CompleteList(this, pDone);
+        if (pDone != NULL)
+        {
+            // Client callbacks run without the lock. They may issue new
+            // transfers and take a while, so look at the frames again.
+            CDwcPipe::CompleteList(this, pDone);
+            LockHc();
+            dwTimeout = ServiceFrameWaits();
+            UnlockHc();
+        }
+        if (m_fMaskChanged)
+            SetEvent(m_hIntrEvent);     // one more pass, for its InterruptDone
     }
     return 0;
 }

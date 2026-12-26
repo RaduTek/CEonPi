@@ -8,6 +8,7 @@
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_shell" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_toolhelp" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_usb_storage" />
+    <Feature Name="Item" CatalogItemId="Item:MS:sysgen_usb_audio" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_fatfs" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_mspart" />
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_xpskin" />
@@ -51,6 +52,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
@@ -68,6 +70,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi1" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -87,6 +90,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
@@ -108,6 +112,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesXaml:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesTest:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GlxGears:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi1" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -129,6 +134,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
@@ -146,6 +152,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi1" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
@@ -183,9 +190,10 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartRts:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
       </FeatureCollection>
@@ -223,9 +231,10 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartRts:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Gles:raspi2" />
@@ -269,9 +278,10 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UartRts:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
       </FeatureCollection>

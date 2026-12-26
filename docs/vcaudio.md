@@ -39,6 +39,8 @@ setting: `VideoCore audio (HDMI/analog)` (auto), `(HDMI)` or `(analog)`. CE's so
 next sound and is saved in the registry (it survives a reboot when the registry is hive-based,
 for example on the SD card with `BSP_SDROOT`).
 
+The same dialog opens from the volume tray icon: right click > **VideoCore Audio Settings**.
+
 The applet writes registry `HKLM\Drivers\BuiltIn\VcAudio`, value **`Destination`**, which can also
 be set in `platform.reg`:
 

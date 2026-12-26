@@ -32,5 +32,7 @@
 #define IDM_EXIT        2001
 #define IDM_SETTINGS    2002
 #define IDM_AUDIODEST   2003
+#define IDM_DEVICE      2100            // + output device number
+#define MAX_DEVICES     32
 
 #endif // __VOLTRAY_RESOURCE_H

@@ -70,19 +70,35 @@ public:
     void EnableInterrupts(void);
     void DisableInterrupts(void);
 
-    // Start-of-frame interrupt. Enabled only while an interrupt pipe is
-    // waiting for its scheduled frame (see the interrupt scheduler).
-    void EnableSof(void)    { Wr(GINTMSK, Rd(GINTMSK) | GINTSTS_SOF); }
-    void DisableSof(void)   { Wr(GINTMSK, Rd(GINTMSK) & ~GINTSTS_SOF); Wr(GINTSTS, GINTSTS_SOF); }
+    // Start-of-frame interrupt: 8000 a second at high speed, so it is enabled
+    // only while a pipe needs it (see CDwcHcd::ServiceFrameWaits).
+    void EnableSof(void)
+    {
+        DWORD dwMask = Rd(GINTMSK);
+        if (!(dwMask & GINTSTS_SOF))
+        {
+            Wr(GINTSTS, GINTSTS_SOF);       // drop the latched, old event
+            Wr(GINTMSK, dwMask | GINTSTS_SOF);
+        }
+    }
+    void DisableSof(void)
+    {
+        DWORD dwMask = Rd(GINTMSK);
+        if (dwMask & GINTSTS_SOF)
+            Wr(GINTMSK, dwMask & ~GINTSTS_SOF);
+    }
 
     // The host frame counter (HFNUM). At high speed it counts microframes,
     // otherwise frames. It wraps at HFNUM_MAX_FRNUM.
     DWORD CurFrame(void) const { return Rd(HFNUM) & HFNUM_MAX_FRNUM; }
-    // TRUE once the counter has reached dwFrame (wrap-safe over half the range)
-    BOOL  FrameReached(DWORD dwFrame) const
+    // Counts until the counter reaches dwFrame, 0 if it has (wrap-safe over
+    // half the range)
+    DWORD FramesUntil(DWORD dwFrame) const
     {
-        return (((CurFrame() - dwFrame) & HFNUM_MAX_FRNUM) < ((HFNUM_MAX_FRNUM + 1) / 2)) ? TRUE : FALSE;
+        DWORD dwLeft = (dwFrame - CurFrame()) & HFNUM_MAX_FRNUM;
+        return (dwLeft <= (HFNUM_MAX_FRNUM + 1) / 2) ? dwLeft : 0;
     }
+    BOOL  FrameReached(DWORD dwFrame) const { return (FramesUntil(dwFrame) == 0) ? TRUE : FALSE; }
 
     // Root port
     DWORD ReadPort(void) const      { return Rd(HPRT0); }

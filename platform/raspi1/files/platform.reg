@@ -190,6 +190,11 @@ IF BSP_USBHOST
    "Dll"="dwchci.dll"
    "Order"=dword:30
    "DmaBusOffset"=dword:40000000
+
+; USB disks: 64 KB per bulk transfer instead of usbmsc.dll's default of 32
+; packets (16 KB). Fewer interrupts and thread switches (docs\usb.md).
+[HKEY_LOCAL_MACHINE\Drivers\USB\ClientDrivers\Mass_Storage_Class]
+   "PacketsPerTransfer"=dword:80
 ENDIF BSP_USBHOST
 ENDIF BSP_NOUSB !
 ; @CESYSGEN ENDIF CE_MODULES_USBD
@@ -553,11 +558,58 @@ IF BSP_DSITOUCH
    "LogTouches"=dword:1
 ENDIF BSP_DSITOUCH
 IF BSP_DSITOUCH !
+IF BSP_USBTOUCH !
 ; Touch Screen (tchproxy) can be in the image without a touch driver. GWES
 ; would then wait 2 minutes for one, with the boot splash on the screen.
 [HKEY_LOCAL_MACHINE\System\GWE\TouchProxy]
    "DriverLoadTimeoutMs"=dword:0
+ENDIF BSP_USBTOUCH !
 ENDIF BSP_DSITOUCH !
+
+; USB HID multitouch screens (src\drivers\usbtouch), catalog item "Touch
+; screen: USB HID multitouch" (BSP_USBTOUCH, choose-one with BSP_DSITOUCH).
+; See docs\usbtouch.md.
+IF BSP_USBTOUCH
+; The touch half, loaded by tchproxy (GWES) with or without a monitor attached.
+[HKEY_LOCAL_MACHINE\Drivers\Touch]
+   "Prefix"="TCH"
+   "Dll"="usbtouch.dll"
+   "Flags"=dword:8                 ; DEVFLAGS_NAKEDENTRIES
+   "Index"=dword:1
+   ; Touch driver class, power-manageable device
+   "IClass"=multi_sz:"{25121442-08CA-48dd-91CC-BFC9F790027C}",
+                     "{A32942B7-920C-486b-B0E6-92A702A99B35}"
+   ; Report thread priority (109); tchproxy runs its thread at it too.
+   "Priority256"=dword:6D
+   ; Fingers reported to CE (1..16); 1 = single touch
+   "MaxContacts"=dword:A
+   ; Orientation (1 = on), applied in this order: swap X and Y, mirror X,
+   ; mirror Y.
+   "SwapXY"=dword:0
+   "FlipX"=dword:0
+   "FlipY"=dword:0
+   ; 0 = quiet, 1 = one line per finger down / up, 2 = also the report
+   ; descriptor and raw reports (all builds)
+   "LogTouches"=dword:0
+; The HID half, loaded by usbhid.dll: usage page 13 (digitizer), usage 4 (touch
+; screen) and 14 (device configuration, to select multitouch mode).
+[HKEY_LOCAL_MACHINE\Drivers\HID\LoadClients\Default\Default\13_4\UsbTouch]
+   "DLL"="usbtouch.dll"
+[HKEY_LOCAL_MACHINE\Drivers\HID\LoadClients\Default\Default\13_14\UsbTouch]
+   "DLL"="usbtouch.dll"
+ENDIF BSP_USBTOUCH
+
+; Internet Explorer: pinch to zoom. GestureCapabilities is a bit mask of the
+; gestures IE accepts; the default in ie7.reg (F10) lacks bit 1, the two finger
+; pan. Set with either touch screen driver. See docs\usbtouch.md.
+IF BSP_USBTOUCH
+[HKEY_CURRENT_USER\Software\Microsoft\Internet Explorer\Gesture]
+   "GestureCapabilities"=dword:F12
+ENDIF BSP_USBTOUCH
+IF BSP_DSITOUCH
+[HKEY_CURRENT_USER\Software\Microsoft\Internet Explorer\Gesture]
+   "GestureCapabilities"=dword:F12
+ENDIF BSP_DSITOUCH
 
 IF BSP_DSIBACKLIGHT
 [HKEY_LOCAL_MACHINE\Drivers\BuiltIn\Backlight]

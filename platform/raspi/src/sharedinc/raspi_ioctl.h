@@ -172,6 +172,12 @@ typedef struct {
 
 #define RASPI_PC_SAMPLES_HDR                (2 * sizeof(DWORD))
 
+// IOCTL_HAL_MY_USBISOCH (kernel mode callers only): dwchci attaches to the OAL's
+// USB interrupt service routine (usbisoch.h). Input: DWORD, 1 = attach, 0 =
+// detach. Output of attach: pointer to the OAL's RASPI_USBISOCH. Call it while
+// the USB interrupt is disabled. Handler: OALIoCtlHalUsbIsoch in usbisoch.c.
+#define IOCTL_HAL_MY_USBISOCH               CTL_CODE(FILE_DEVICE_HAL, 2048+20, METHOD_BUFFERED, FILE_ANY_ACCESS)
+
 // IOCTL_HAL_MY_STATUS_LED (kernel mode callers only): the board's status
 // (ACT) LED, which the OAL picks from the firmware board revision (led.c).
 // Input RASPI_STATUS_LED_REQ.

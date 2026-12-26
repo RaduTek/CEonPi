@@ -13,6 +13,7 @@
 /src/apps/raspinfok
 /src/apps/sertest
 /src/apps/memtest
+/src/apps/disktest
 /src/apps/cputest
 /src/apps/testagent
 /src/apps/vcaudiocpl
@@ -34,6 +35,7 @@
 /src/drivers/cir
 /src/drivers/pl011ser
 /src/drivers/dsitouch
+/src/drivers/usbtouch
 /src/drivers/dsibkl
 /src/apps/bklcpl
 /src/sharedinc
