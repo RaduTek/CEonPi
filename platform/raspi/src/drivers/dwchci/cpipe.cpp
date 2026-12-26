@@ -670,6 +670,7 @@ void CDwcPipe::ScheduleNextInterval(void)
 void CDwcPipe::ScheduleFrame(DWORD dwFrame)
 {
     m_dwNextFrame = dwFrame;
+    m_pHcd->FrameWaitChanged();
     if (!m_fWaitingFrame)
     {
         m_fWaitingFrame = TRUE;

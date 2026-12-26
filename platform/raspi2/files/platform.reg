@@ -820,6 +820,11 @@ IF BSP_USBHOST
    "Dll"="dwchci.dll"
    "Order"=dword:30
    "DmaBusOffset"=dword:C0000000
+
+; USB disks: 64 KB per bulk transfer instead of usbmsc.dll's default of 32
+; packets (16 KB). Fewer interrupts and thread switches (docs\usb.md).
+[HKEY_LOCAL_MACHINE\Drivers\USB\ClientDrivers\Mass_Storage_Class]
+   "PacketsPerTransfer"=dword:80
 ENDIF BSP_USBHOST
 ENDIF BSP_NOUSB !
 ; @CESYSGEN ENDIF CE_MODULES_USBD

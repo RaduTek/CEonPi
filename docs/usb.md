@@ -128,9 +128,16 @@ Source in `platform\raspi1\src\drivers\dwchci`:
 - For split transactions the HCCHAR `MULTICNT` field is the error/retry count: 3 for
   interrupt/isoc, 1 for control/bulk (per dwc2). Behind a high-speed hub `HFNUM` counts
   microframes, so a full/low speed interrupt interval is `bInterval * 8`.
+- **USB disks use 64 KB bulk transfers.** `usbmsc.dll` cuts every request into pieces of `PacketsPerTransfer` packets
+  (registry `Drivers\USB\ClientDrivers\Mass_Storage_Class`, read when the disk is attached; its default 32 = 16 KB,
+  `platform.reg` sets 128 = 64 KB). Each piece costs an interrupt and two thread switches: on a Pi 1, reads in 1 MB
+  blocks run at 36 MB/s with 51 % CPU instead of 81 %. Reads in 64 KB blocks are about 5 % slower (57 % CPU instead
+  of 81 %). Four buffers per direction: 512 KB of RAM per disk. A 4 KB read takes 0.86 ms on a Pi 1, nearly all of it
+  CPU time: it is three transfers (command, data, status).
 - **Interrupt polls are timed by the kernel tick, not by the start-of-frame interrupt.** The
   interrupt thread waits with a timeout until the next poll is due (`ServiceFrameWaits`), so a poll
-  starts up to about 1 ms late. A start-of-frame interrupt comes 8000 times a second at high speed
+  starts up to about 1 ms late. It looks at the pipes only when a poll is due or one changed
+  (`FrameWaitChanged`), not after every interrupt. A start-of-frame interrupt comes 8000 times a second at high speed
   and there is always a pipe waiting (a hub's status pipe): left on, it took a constant 20% of a
   Pi 1's CPU. It is enabled only for the few microframes until a split's reserved start
   microframe, and for high speed endpoints polled more often than once per ms. Trap when measuring:

@@ -86,6 +86,7 @@ public:
 
     // Interrupt pipes waiting for their scheduled frame. Lock held.
     void FrameWaiterAdd(void);
+    void FrameWaitChanged(void)     { m_fFrameScan = TRUE; }
     void FrameWaiterRemove(void);
     void WakeIst(void)              { SetEvent(m_hIntrEvent); }
 
@@ -132,6 +133,10 @@ private:
     DWORD               m_dwSplitFrame;     // frame of the last interrupt split
     BOOL                m_fSplitFrameLow;   // a low speed split started in it
     DWORD               m_dwFrameWaiters;   // interrupt pipes waiting for a frame
+    // Result of the last look at them (ServiceFrameWaits)
+    BOOL                m_fFrameScan;       // it is out of date
+    DWORD               m_dwFrameScanTick;  // tick count when it was made
+    DWORD               m_dwFrameScanMs;    // next poll due after this many ms
 
     BOOL                m_fIsochIsr;        // registry IsochIsr
     DWORD               m_dwIsochQueueMs;   // registry IsochQueueMs

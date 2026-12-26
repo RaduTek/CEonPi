@@ -53,6 +53,9 @@ CDwcHcd::CDwcHcd(IN LPVOID pvPddObject, IN CPhysMem *pCPhysMem,
     m_fDisableRequested = FALSE;
     m_pPipeList = NULL;
     m_dwFrameWaiters = 0;
+    m_fFrameScan = TRUE;
+    m_dwFrameScanTick = 0;
+    m_dwFrameScanMs = 0;
     m_fIsochIsr = TRUE;
     m_dwIsochQueueMs = DWC_DEFAULT_ISOCH_QUEUE;
     m_pIsoch = NULL;
@@ -608,6 +611,7 @@ void CDwcHcd::RemovePipe(CDwcPipe *pPipe)
 // wake it so that it takes the new frame into account. Lock held.
 void CDwcHcd::FrameWaiterAdd(void)
 {
+    m_fFrameScan = TRUE;
     m_dwFrameWaiters++;
     if (GetCurrentThreadId() != m_dwIstId)
         SetEvent(m_hIntrEvent);
@@ -762,15 +766,26 @@ DWORD CDwcHcd::ServiceFrameWaits(void)
     CDwcPipe *pPipe;
     DWORD dwMs;
     DWORD dwMin = DWC_NO_FRAME_WAIT;
+    DWORD dwNow, dwPassed;
 
     if (m_dwFrameWaiters != 0)
     {
+        // This runs after every interrupt, also when a disk moves thousands of
+        // transfers a second. Look at the pipes only when the next poll is due
+        // or one of them changed.
+        dwNow = GetTickCount();
+        dwPassed = dwNow - m_dwFrameScanTick;
+        if (!m_fFrameScan && dwPassed < m_dwFrameScanMs)
+            return m_dwFrameScanMs - dwPassed;
+        m_fFrameScan = FALSE;   // before the pipes, which may set it again
+
         // The frame counter means nothing while the port is down. The port
         // interrupt wakes the thread when it is enabled again; the timeout
         // only makes sure that a poll cannot get lost.
         if (!IsPortEnabled())
         {
             SetSof(FALSE);
+            m_fFrameScan = TRUE;
             return DWC_PORT_DOWN_WAIT_MS;
         }
 
@@ -780,6 +795,9 @@ DWORD CDwcHcd::ServiceFrameWaits(void)
             if (dwMs < dwMin)
                 dwMin = dwMs;
         }
+        // 0 (wait for a microframe) and no wait at all are never kept
+        m_dwFrameScanTick = dwNow;
+        m_dwFrameScanMs = (dwMin == DWC_NO_FRAME_WAIT) ? 0 : dwMin;
     }
 
     if (dwMin == 0)
@@ -865,6 +883,9 @@ DWORD CDwcHcd::Ist(void)
         // everything until InterruptDone, and start of frame is acknowledged
         dwPend = m_core.Rd(GINTSTS) &
                  (m_pIsoch ? m_pIsoch->dwThreadMask : m_core.Rd(GINTMSK));
+
+        if (dwPend & (GINTSTS_PRTINT | GINTSTS_DISCONNINT))
+            FrameWaitChanged();
 
         if (dwPend & GINTSTS_PRTINT)
             HandlePort();       // PRTINT clears when the HPRT0 change bits are cleared
