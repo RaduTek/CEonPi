@@ -60,6 +60,30 @@ Tried without a measurable gain, so left out:
   place of the copy `NDIS_STATUS_RESOURCES` causes: 6.1 against 5.9 MB/s, less than the spread.
 - **TX thread priority** 251 in place of 130: no change.
 
+### Comparison with the Microchip driver
+
+Microchip's own WinCE driver (LAN95xx v1.30.00), built unmodified from its source for ARMV6 in the
+same Release image in place of ours. Pi 1 Model B, plain TCP and UDP from and to RAM, 3 s runs;
+speed, and CPU load in brackets:
+
+| Test | `smsc95xx` (ours) | Microchip, defaults | Microchip, 8 RCBs / 8 TCBs |
+|---|---|---|---|
+| TCP, Pi receives | **5.7-6.3 MB/s** (81-86%) | 2.2-2.7 MB/s (62-74%) | 3.1-3.2 MB/s (85-87%) |
+| TCP, Pi sends, 64 KB calls | **5.5-5.7 MB/s** (68-69%) | 4.8-4.9 MB/s (80-82%) | 4.9-5.0 MB/s (81-82%) |
+| TCP, Pi sends, 8 KB calls | **6.5 MB/s** (84%) | 5.1-5.2 MB/s (89%) | 5.3 MB/s (89%) |
+| UDP, Pi sends | **3.8 MB/s** (100%) | 3.4 MB/s (100%) | not measured |
+| UDP flood from the PC, Pi receives | **4.2 MB/s** (95%) | almost nothing (95%) | not measured |
+
+Two to four runs per TCP figure (one for 8 KB calls with 8 TCBs), one per UDP figure. With its
+defaults (2 receive and 2 transmit buffers of 16 KB) the Microchip driver loses frames: 45
+retransmissions in a 3 s receive run, against about 6 that the test script causes itself. With 8
+buffers the loss is gone and the CPU is the limit. Why it needs more CPU per byte was not profiled.
+
+To run it, `HKLM\SMSC` `NdisLoaded`=1 has to be in the image registry: the driver waits for that
+value for ever and fails to create it itself at boot on this image.
+
+### Loss under CPU load
+
 When something else keeps the CPU busy, retransmissions rise (76 against 6 in one 4 s run): the
 frames are probably dropped in the chip's receive FIFO. Ethernet flow control would address that,
 but the driver does not advertise pause, and the switch it was tried on does not offer it either.
@@ -175,5 +199,6 @@ KITL serial output costs ~30 ms a line.
 
 FreeBSD `sys/dev/usb/net/if_smsc.c` + `if_smscreg.h` (BSD-2-Clause) is the reference and the source
 of the register definitions. Linux `smsc95xx.c`, U-Boot and USPi/Circle are GPL and were used as
-documentation only. The Microchip WinCE LAN95xx driver was **not** used: its licence makes the
-source confidential.
+documentation only. The Microchip WinCE LAN95xx driver was only compared against (settings and
+speed, see above). No code from it is in this driver and none may be copied: its source is marked
+confidential.
