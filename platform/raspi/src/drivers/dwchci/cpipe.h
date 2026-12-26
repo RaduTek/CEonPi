@@ -98,6 +98,8 @@ typedef struct _DWC_TRANSFER
     // Isochronous transfers (cisoch.cpp)
     DWORD   dwIsochFrames;      // packets, 0 for all other transfers
     DWORD   dwIsochNext;        // the packet on the channel or the next to send
+    DWORD   dwIsochQueued;      // packets given to the OAL's ISR
+    BOOL    fReported;          // the client was told that it is complete
     DWC_ISOCH_PACKET *pIsoch;
     LPDWORD lpdwIsochErrors;    // the client's arrays
     LPDWORD lpdwIsochLengths;
@@ -151,6 +153,8 @@ public:
     // milliseconds until it is, 0 = watch every start of frame, or
     // DWC_NO_FRAME_WAIT if the pipe is not waiting.
     virtual DWORD ServiceFrameWait(void);
+    // The OAL's ISR has sent packets of this isochronous pipe
+    virtual void OnIsochProgress(DWC_TRANSFER **ppDone) { UNREFERENCED_PARAMETER(ppDone); }
     void Kick(void);
     BOOL IsWaitingForChannel(void) const { return m_fWaitingChannel; }
 

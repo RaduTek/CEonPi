@@ -1351,7 +1351,7 @@ void CDwcPipe::Complete(CDwcHcd *pHcd, DWC_TRANSFER *pTransfer)
             // transfer ran, so that the client reads the DMA data.
             CacheRangeFlush(pTransfer->lpvBuffer, pTransfer->cbDone, CACHE_SYNC_DISCARD);
         }
-        for (i = 0; i < pTransfer->dwIsochFrames; i++)
+        for (i = 0; i < pTransfer->dwIsochFrames && pTransfer->lpdwIsochErrors != NULL; i++)
         {
             pTransfer->lpdwIsochErrors[i] = pTransfer->pIsoch[i].dwError;
             pTransfer->lpdwIsochLengths[i] =

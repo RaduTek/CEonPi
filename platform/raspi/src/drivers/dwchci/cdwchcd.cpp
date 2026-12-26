@@ -19,6 +19,10 @@
 #include <image_cfg.h>
 
 #define DWC_REG_DMA_BUS_OFFSET  TEXT("DmaBusOffset")
+#define DWC_REG_ISOCH_ISR       TEXT("IsochIsr")    // 0: isochronous packets from the thread
+#define DWC_REG_ISOCH_QUEUE_MS  TEXT("IsochQueueMs")
+#define DWC_DEFAULT_ISOCH_QUEUE 50
+#define DWC_MAX_ISOCH_QUEUE     150     // fits in the ring with the client's own transfers
 #define DWC_DEFAULT_BUS_OFFSET  RASPI_DMA_BUS_OFFSET
 #define DWC_PIPE_CACHE_SIZE     8
 #define DWC_PORT_RESET_MS       60      // root port reset, at least 50 ms
@@ -49,6 +53,11 @@ CDwcHcd::CDwcHcd(IN LPVOID pvPddObject, IN CPhysMem *pCPhysMem,
     m_fDisableRequested = FALSE;
     m_pPipeList = NULL;
     m_dwFrameWaiters = 0;
+    m_fIsochIsr = TRUE;
+    m_dwIsochQueueMs = DWC_DEFAULT_ISOCH_QUEUE;
+    m_pIsoch = NULL;
+    m_pIsochOwner = NULL;
+    m_fMaskChanged = FALSE;
     m_dwSplitFrame = DWC_NO_FRAME_WAIT;
     m_fSplitFrameLow = FALSE;
     for (i = 0; i < DWC_MAX_CHANNELS; i++)
@@ -67,6 +76,18 @@ CDwcHcd::CDwcHcd(IN LPVOID pvPddObject, IN CPhysMem *pCPhysMem,
                             (LPBYTE)&dwValue, &cbValue) == ERROR_SUCCESS && dwType == REG_DWORD)
         {
             m_dwDmaBusOffset = dwValue;
+        }
+        cbValue = sizeof(dwValue);
+        if (RegQueryValueEx(hKey, DWC_REG_ISOCH_ISR, NULL, &dwType,
+                            (LPBYTE)&dwValue, &cbValue) == ERROR_SUCCESS && dwType == REG_DWORD)
+        {
+            m_fIsochIsr = (dwValue != 0);
+        }
+        cbValue = sizeof(dwValue);
+        if (RegQueryValueEx(hKey, DWC_REG_ISOCH_QUEUE_MS, NULL, &dwType,
+                            (LPBYTE)&dwValue, &cbValue) == ERROR_SUCCESS && dwType == REG_DWORD)
+        {
+            m_dwIsochQueueMs = (dwValue < DWC_MAX_ISOCH_QUEUE) ? dwValue : DWC_MAX_ISOCH_QUEUE;
         }
         RegCloseKey(hKey);
     }
@@ -111,6 +132,13 @@ void CDwcHcd::StopIst(void)
         InterruptDisable(m_dwSysIntr);
         m_fIntrInitialized = FALSE;
     }
+    if (m_pIsoch != NULL)
+    {
+        DWORD dwAttach = 0;
+        StopIsoch();
+        KernelIoControl(IOCTL_HAL_MY_USBISOCH, &dwAttach, sizeof(dwAttach), NULL, 0, NULL);
+        m_pIsoch = NULL;
+    }
 }
 
 BOOL CDwcHcd::DeviceInitialize(void)
@@ -142,6 +170,16 @@ BOOL CDwcHcd::DeviceInitialize(void)
     m_hPortEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
     if (m_hIntrEvent == NULL || m_hPortEvent == NULL)
         return FALSE;
+
+    if (m_fIsochIsr)
+    {
+        DWORD dwAttach = 1, cbOut = 0;
+        if (!KernelIoControl(IOCTL_HAL_MY_USBISOCH, &dwAttach, sizeof(dwAttach),
+                             &m_pIsoch, sizeof(m_pIsoch), &cbOut))
+            m_pIsoch = NULL;            // an OAL without it
+    }
+    RETAILMSG(1, (TEXT("DWCHCI: isochronous packets from the %s\r\n"),
+                  m_pIsoch ? TEXT("ISR") : TEXT("interrupt thread")));
 
     if (!InterruptInitialize(m_dwSysIntr, m_hIntrEvent, NULL, 0))
     {
@@ -640,6 +678,7 @@ void CDwcHcd::HandleDisconnect(DWC_TRANSFER **ppDone)
     DWCINFO((TEXT("DWCHCI: device disconnected\r\n")));
 
     // Nothing will complete any more: stop the channels and fail everything
+    StopIsoch();
     dwStuck = m_core.DisableAllChannels();
     for (i = 0; i < DWC_MAX_CHANNELS; i++)
         m_apChannelOwner[i] = NULL;
@@ -731,7 +770,7 @@ DWORD CDwcHcd::ServiceFrameWaits(void)
         // only makes sure that a poll cannot get lost.
         if (!IsPortEnabled())
         {
-            m_core.DisableSof();
+            SetSof(FALSE);
             return DWC_PORT_DOWN_WAIT_MS;
         }
 
@@ -745,11 +784,59 @@ DWORD CDwcHcd::ServiceFrameWaits(void)
 
     if (dwMin == 0)
     {
-        m_core.EnableSof();
+        SetSof(TRUE);
         return INFINITE;
     }
-    m_core.DisableSof();
+    SetSof(FALSE);
     return (dwMin == DWC_NO_FRAME_WAIT) ? INFINITE : dwMin;
+}
+
+// Start-of-frame interrupts for the interrupt thread. With the OAL's ISR the
+// next InterruptDone makes it so.
+void CDwcHcd::SetSof(BOOL fOn)
+{
+    if (m_pIsoch == NULL)
+    {
+        if (fOn)
+            m_core.EnableSof();
+        else
+            m_core.DisableSof();
+    }
+    else if (m_pIsoch->fThreadSof != (DWORD)fOn)
+    {
+        m_pIsoch->fThreadSof = (DWORD)fOn;
+        m_fMaskChanged = TRUE;
+    }
+}
+
+RASPI_USBISOCH *CDwcHcd::TakeIsoch(CDwcPipe *pPipe)
+{
+    if (m_pIsoch == NULL || (m_pIsochOwner != NULL && m_pIsochOwner != pPipe))
+        return NULL;
+    m_pIsochOwner = pPipe;
+    return m_pIsoch;
+}
+
+void CDwcHcd::GiveIsoch(CDwcPipe *pPipe)
+{
+    if (m_pIsochOwner == pPipe)
+        m_pIsochOwner = NULL;
+}
+
+void CDwcHcd::StopIsoch(void)
+{
+    if (m_pIsoch == NULL)
+        return;
+    InterlockedExchange(&m_pIsoch->fRun, FALSE);
+    // The ISR may be running on another core, for a few microseconds
+    while (InterlockedCompareExchange(&m_pIsoch->fInIsr, 0, 0) != 0)
+        ;
+}
+
+void CDwcHcd::CollectIsoch(DWC_TRANSFER **ppDone)
+{
+    if (m_pIsochOwner != NULL)
+        m_pIsochOwner->OnIsochProgress(ppDone);
 }
 
 DWORD WINAPI CDwcHcd::IstStub(LPVOID lpv)
@@ -774,7 +861,10 @@ DWORD CDwcHcd::Ist(void)
         pDone = NULL;
 
         LockHc();
-        dwPend = m_core.Rd(GINTSTS) & m_core.Rd(GINTMSK);
+        // With the OAL's ISR the mask register is not ours: it holds back
+        // everything until InterruptDone, and start of frame is acknowledged
+        dwPend = m_core.Rd(GINTSTS) &
+                 (m_pIsoch ? m_pIsoch->dwThreadMask : m_core.Rd(GINTMSK));
 
         if (dwPend & GINTSTS_PRTINT)
             HandlePort();       // PRTINT clears when the HPRT0 change bits are cleared
@@ -798,7 +888,10 @@ DWORD CDwcHcd::Ist(void)
             m_core.Wr(GINTSTS, dwOther);
         }
 
+        CollectIsoch(&pDone);
         dwTimeout = ServiceFrameWaits();
+        if (dwWait != WAIT_TIMEOUT)
+            m_fMaskChanged = FALSE;     // InterruptDone follows
         UnlockHc();
 
         // After a timeout the interrupt is not masked (or its event is set
@@ -815,6 +908,8 @@ DWORD CDwcHcd::Ist(void)
             dwTimeout = ServiceFrameWaits();
             UnlockHc();
         }
+        if (m_fMaskChanged)
+            SetEvent(m_hIntrEvent);     // one more pass, for its InterruptDone
     }
     return 0;
 }

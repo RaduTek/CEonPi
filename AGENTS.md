@@ -245,7 +245,8 @@ controller so keyboards, mice and USB Ethernet work.
   OS design needs `SYSGEN_USB`, `SYSGEN_USB_HID_CLIENTS`.
 - Core 2.80a at `0x20980000`, `SYSINTR_USBHOST` = 17 (VideoCore IRQ 9), `DmaBusOffset` 0x40000000,
   60 MHz UTMI PHY. Control/bulk/interrupt pipes, hubs with split transactions; isochronous OUT
-  for full speed devices (`cisoch.cpp`), no isochronous IN. CE's `usbaudio.dll` (`SYSGEN_USB_AUDIO`) plays
+  for full speed devices (`cisoch.cpp`, packets sent by the OAL's ISR `oallib\usbisoch.c`, which then owns
+  `GINTMSK`: an OAL change needs `src\oal` rebuilt), no isochronous IN. CE's `usbaudio.dll` (`SYSGEN_USB_AUDIO`) plays
   on a USB DAC through it; `voltray` makes it the default device when it is plugged in.
 - Traps (details in `docs/usb.md`): check `DISCONNINT`/`CONNDET` against `HPRT0.CONNSTS`; splits only
   when the root port runs at HIGH speed (`m_fDoSplit` must not key off `ttContext`); **low speed

@@ -7,13 +7,18 @@
 // misses its frame is dropped and reported, so the stream stays in real time.
 //
 // The controller has no list of future packets (no descriptor DMA): a channel
-// goes out in the next (micro)frame of the given parity. So the interrupt
-// thread arms every packet itself, see ServiceFrameWait.
+// goes out in the next (micro)frame of the given parity. So the driver has to
+// arm every packet in its frame. For a stream with split transactions the OAL's
+// interrupt service routine does that (usbisoch.h); this class fills its ring
+// and collects the finished packets. Otherwise (full speed bus, a second stream
+// at the same time, an OAL without it, registry IsochIsr = 0) the interrupt
+// thread does it, see ServiceFrameWait.
 //
 #ifndef __CISOCH_H__
 #define __CISOCH_H__
 
 #include "cpipe.h"
+#include <usbisoch.h>
 
 // A start-split carries at most this many bytes, the full speed payload of one
 // microframe. A larger packet is sent in two parts, in consecutive microframes.
@@ -33,6 +38,9 @@
 
 // Least time between two lines in the log about lost packets
 #define DWC_ISOCH_LOG_MS            10000
+
+// A stream that starts again within this time had run dry
+#define DWC_ISOCH_DRY_MS            500
 
 class CDwcIsochPipe : public CDwcPipe
 {
@@ -68,6 +76,7 @@ public:
     virtual void OnChannelInterrupt(int iChannel, DWORD dwHcint, DWC_TRANSFER **ppDone);
     virtual void OnDisconnect(DWC_TRANSFER **ppDone);
     virtual DWORD ServiceFrameWait(void);
+    virtual void OnIsochProgress(DWC_TRANSFER **ppDone);
 
 protected:
     virtual void AbortOne(DWC_TRANSFER *pTransfer, LPTRANSFER_NOTIFY_ROUTINE lpCancelAddress,
@@ -78,6 +87,13 @@ private:
     void FreeChannels(void);
     void StreamEnd(void);
     void Arm(DWC_TRANSFER *pTransfer, DWORD dwUnit);
+    BOOL IsrStart(BOOL fAsap, UCHAR bAddress);
+    void IsrFeed(void);
+    void IsrRun(void);
+    void IsrReport(DWC_TRANSFER **ppDone);
+    void IsrCollect(DWC_TRANSFER **ppDone);
+    void IsrAbort(DWC_TRANSFER *pTransfer, LPTRANSFER_NOTIFY_ROUTINE lpCancelAddress,
+                  LPVOID lpvNotifyParameter);
     DWORD FrameMask(void) const { return HFNUM_MAX_FRNUM / m_dwUnitsPerMs; }
 
     const DWORD m_dwSlot;               // bytes per packet in the DMA buffer
@@ -88,12 +104,21 @@ private:
     DWORD   m_dwDueFrame;               // of the next packet, in frames
     DWORD   m_dwArmFrame;               // of the packet on the channels
 
+    RASPI_USBISOCH *m_pIsr;             // the stream runs in the OAL's ISR, or NULL
+    LONG    m_lCollected;               // ring counter up to which packets are collected
+
     // Since the last line in the log (StreamEnd)
     DWORD   m_dwPackets, m_dwLate, m_dwFailed, m_dwLastHcint;
     DWORD   m_dwGaps;                   // times that packets were dropped
     DWORD   m_dwLongest;                // most packets dropped at once
     DWORD   m_dwLongestAt;              // and where: packets since the last line
     DWORD   m_dwLoggedAt;               // tick count, 0 = never
+    // The client was too late or had too little
+    DWORD   m_dwDry, m_dwDryMs, m_dwDryLongest; // queue ran empty, then went on
+    DWORD   m_dwShort;                  // transfers smaller than usual, not the last
+    DWORD   m_dwEndedAt;                // tick count of the last StreamEnd, 0 = never
+    DWORD   m_dwMostFrames;             // packets of the largest transfer
+    BOOL    m_fLastShort;
 };
 
 #endif // __CISOCH_H__

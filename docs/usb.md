@@ -151,19 +151,36 @@ Source in `platform\raspi1\src\drivers\dwchci`:
 (an isochronous OUT split has no complete-split).
 
 - The core has no descriptor DMA, so it cannot be given a list of future packets: a channel goes out in the
-  next (micro)frame of the given parity. The interrupt thread arms every packet in its frame, with the
-  start-of-frame interrupt on while a stream runs. Cost on a Pi 3: 1.6 % of the throughput of four busy
-  CPUs; on a Pi 1: 20 % of the CPU (VideoCore audio: 8 %). An interrupt service routine that filters the
-  start-of-frame interrupts would reduce it.
+  next (micro)frame of the given parity, so every packet has to be armed in its frame.
+- **The OAL's interrupt service routine arms them** (`oallib\usbisoch.c`, shared memory `sharedinc\usbisoch.h`,
+  attached with `IOCTL_HAL_MY_USBISOCH`): `CDwcIsochPipe` fills a ring of 256 packets, the ISR sends one per frame
+  at the start-of-frame interrupt and wakes the interrupt thread at the end of each transfer. It looks at the
+  packet's channels at the next start of frame; they raise no interrupts of their own.
+- While attached, the ISR does not mask the USB interrupt at the interrupt controller but in the core
+  (`GINTMSK`, everything except start of frame) until `OEMInterruptDone`. So packets go out while the interrupt
+  thread works or waits. **`GINTMSK` then belongs to the OAL**: the driver sets `dwThreadMask`, `fThreadSof` and
+  `fRun`, and the next `InterruptDone` applies them; code that writes the register itself would race with the ISR.
+- The interrupt thread arms the packets itself (`ServiceFrameWait`) on a full speed bus, for a second stream at
+  the same time, with an OAL that lacks the IOCTL, or with registry `IsochIsr` = 0 in the driver's key. That costs
+  20 % of the CPU on a Pi 1 and drops packets there (2.4 % during video). The line `DWCHCI: isochronous packets
+  from the ISR` / `interrupt thread` at boot tells which.
+- Cost with the ISR: about 4 % of the CPU on a Pi 1 (VideoCore audio: 8 %), 0.3 % of the four CPUs on a Pi 3.
 - A start-split carries 188 bytes. A larger packet (48 kHz 16-bit stereo: 192) goes out in two parts, BEGIN
   and END, in consecutive microframes. Both are armed at once on two channels with opposite parity, so the
   thread cannot be late for the second. Limit behind a high speed hub: 376 bytes per packet.
-- The first part may start in microframes 0 to 4, so the thread may be about 0.5 ms late. A packet that
+- The first part may start in microframes 0 to 4, so the ISR may be about 0.5 ms late. A packet that
   misses its frame is dropped, never sent twice, and reported (`USB_NOT_ACCESSED_ERROR`). If packets
   were lost, one line comes at the end of a stream, also in Release images: `DWCHCI: isochronous ep ...: N
   packets, N dropped (late) in N gaps, longest N at N, N failed` (counted since the last such line; "at" in
   packets, so ms). At most one line in 10 s, and never more: a line takes 10 ms of the interrupt thread, and one
   per stream made the sound break up on a Pi 1 under network load.
+- **The driver runs up to 50 ms ahead of the client** (registry `IsochQueueMs` in the driver's key, 0 to 150, 0 =
+  off; ISR streams only): a transfer is reported complete while its last packets are still in the ring
+  (`IsrReport`; the data is a copy). `usbaudio.dll` has only two transfers of 25 ms and issues the next one when one
+  is complete; on a Pi 1 the stream ran dry 30 times a second while Media Player read a song from a USB disk
+  (1 ms breaks, some of 22 ms). The price is 50 ms more delay, and errors of reported packets reach only the log.
+- `DWCHCI: ... client late: ran dry N times, N ms, longest N; N short transfers` (with the line above, same limits):
+  the client did not issue the next transfer in time, or issued one with less than the usual data in it.
 - The channels are held for the whole stream. Data is always copied (packets need word alignment).
 
 ### Logging
@@ -205,16 +222,12 @@ BSPs. Tested with a TI PCM2704C DAC (08bb:27c4, 16-bit stereo).
   sends rate / 1000 samples per frame, so a device that has only 44.1 kHz gets 44.0 kHz.
 - Measured with `bench.py tone`: no gaps, frequency +3 ppm, noise and distortion -52 to -57 dB; the same with
   Ethernet traffic and all CPUs busy.
-- **Open:** on a Pi 1 with Ethernet traffic in both directions (1 MB/s each) about 1.4 % of the packets are dropped
-  as late, 1 ms at a time (284 in 20 s); none with a busy CPU alone. During video playback 2.4 % are dropped
-  even without network traffic; with it the CPU is full and the sound also stops for longer stretches. Arming the
-  packets in an interrupt service routine is the planned fix.
+- No packets are lost during video playback, with Ethernet traffic in both directions or with a busy CPU, on a Pi 3
+  and on a Pi 1. Songs played from a USB disk on both match the source file in a recording of the
+  DAC's output, also with other reads from the disk at the same time. Video and Ethernet traffic together are too
+  much for the CPU of a Pi 1 (21 instead of 25 frames/s).
 - Trap when testing: `PlaySound` (`audiotest file.wav` without `-dev`) reads the file in small pieces and pauses,
   on every output device, while something else writes to the same volume. Use `audiotest -q -dev N file.wav`.
-- **Open, not audible so far (Pi 3):** a video in CEPlayer loses 41 to 46 packets (1 ms each) per play, whether it
-  runs 6 or 20 s, in about 22 short gaps. The longest (5 and 9 ms) came within the first 0.1 s, while the
-  display driver sets up the overlay and the cutout. The same sound without video loses none. What delays the
-  interrupt thread there is not known.
 
 ## Hardware facts (verified on a Pi Zero)
 
