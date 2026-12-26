@@ -199,6 +199,12 @@ IF BSP_MEMTEST
     memtest.exe        $(_FLATRELEASEDIR)\memtest.exe                  NK
 ENDIF BSP_MEMTEST
 
+; Disk speed test (src\apps\disktest): speed, CPU load and a data check of a
+; volume. Catalog item "Disk speed test (disktest.exe)" (BSP_DISKTEST).
+IF BSP_DISKTEST
+    disktest.exe       $(_FLATRELEASEDIR)\disktest.exe                 NK
+ENDIF BSP_DISKTEST
+
 ; Multi-core test (src\apps\cputest): processors, throughput, counters and a
 ; cache-coherency ping-pong. Catalog item "Multi-core test (cputest.exe)"
 ; (BSP_CPUTEST).

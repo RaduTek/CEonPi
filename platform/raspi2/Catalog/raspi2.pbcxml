@@ -43,6 +43,7 @@
     <BspItemId>Item:CEonPi:IrTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SerTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:MemTest:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:DiskTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:CpuTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:TestAgent:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:AudioTest:raspi2</BspItemId>
@@ -295,6 +296,17 @@
     <SourceCode>
       <Title>MEMORY TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\MEMTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DiskTest:raspi2">
+    <Title>Disk speed test (disktest.exe)</Title>
+    <Description>Console test app for a volume, for example a USB drive: "disktest FOLDER [MB]" writes and reads one file of its own (default 32 MB) in several block sizes, shows MB/s, the slowest call and the CPU load, checks the data and deletes the file. Other files are not touched. Sets BSP_DISKTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DISKTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>DISK SPEED TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\DISKTEST</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:TestAgent:raspi2">

@@ -50,6 +50,7 @@
     <BspItemId>Item:CEonPi:UartCom1:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:SerTest:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:MemTest:raspi1</BspItemId>
+    <BspItemId>Item:CEonPi:DiskTest:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:CpuTest:raspi1</BspItemId>
     <BspItemId>Item:CEonPi:TestAgent:raspi1</BspItemId>
   </Bsp>
@@ -97,6 +98,17 @@
     <SourceCode>
       <Title>MEMORY TEST SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\MEMTEST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:DiskTest:raspi1">
+    <Title>Disk speed test (disktest.exe)</Title>
+    <Description>Console test app for a volume, for example a USB drive: "disktest FOLDER [MB]" writes and reads one file of its own (default 32 MB) in several block sizes, shows MB/s, the slowest call and the CPU load, checks the data and deletes the file. Other files are not touched. Sets BSP_DISKTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_DISKTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>DISK SPEED TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI1\SRC\APPS\DISKTEST</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:TestAgent:raspi1">

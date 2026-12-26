@@ -20,6 +20,7 @@ src\apps\raspinfocpl
 src\apps\raspinfok
 src\apps\sertest
 src\apps\memtest
+src\apps\disktest
 src\apps\cputest
 src\apps\testagent
 src\apps\voltray

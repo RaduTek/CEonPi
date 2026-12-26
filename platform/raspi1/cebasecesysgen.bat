@@ -88,9 +88,10 @@ if "%BSP_VOLTRAY%"=="1" set SYSGEN_STANDARDSHELL=1
 @REM the command processor)
 if "%BSP_SERTEST%"=="1" set SYSGEN_CONSOLE=1
 
-@REM "Memory test (memtest.exe)" and "Multi-core test (cputest.exe)": Console
-@REM Window (console apps)
+@REM "Memory test (memtest.exe)", "Disk speed test (disktest.exe)" and
+@REM "Multi-core test (cputest.exe)": Console Window (console apps)
 if "%BSP_MEMTEST%"=="1" set SYSGEN_CONSOLE=1
+if "%BSP_DISKTEST%"=="1" set SYSGEN_CONSOLE=1
 if "%BSP_CPUTEST%"=="1" set SYSGEN_CONSOLE=1
 
 @REM "Test agent (testagent.exe)": Winsock
