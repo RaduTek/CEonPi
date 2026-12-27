@@ -24,6 +24,9 @@ Thumbs.db
 # Test bench settings (private data; template: utils/bench.conf.example)
 /utils/bench.conf
 
+# OS designs outside this repository (template: utils/designs.conf.example)
+/utils/designs.conf
+
 # Exported SDKs: keep only the .sdkcfg
 projects/RaspiCE/RaspiCE/SDKs/*/MSI/
 projects/RaspiCE/RaspiCE/SDKs/*/obj/

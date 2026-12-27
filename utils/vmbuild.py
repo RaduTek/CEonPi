@@ -8,6 +8,8 @@ Usage: python vmbuild.py full raspi1 Release [--clean]   like Build Solution
        python vmbuild.py env raspi1 Release              only the environment
        python vmbuild.py status
 
+--design NAME builds another OS design than RaspiCE (utils/designs.conf).
+
 Job and answer are files in temp/build of the shared working tree, one folder
 per job: build.log, result.txt, job.bat, env.txt. Exit code 0 = built, 1 =
 failed, 2 = no answer from the VM. Standard library only. See
@@ -19,6 +21,9 @@ import os
 import re
 import sys
 import time
+
+sys.dont_write_bytecode = True      # no __pycache__ in the repo
+import designs
 
 JOBROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                         os.pardir, "temp", "build"))
@@ -58,7 +63,7 @@ def worker_state(wait=15):
     return None
 
 
-def run(action, bsp, config, folder="", clean=False, show=print):
+def run(action, bsp, config, folder="", clean=False, show=print, design=designs.DEFAULT):
     """Runs one job in the VM. Returns (passed, message, job folder)."""
     state = worker_state()
     if state is None:
@@ -70,8 +75,8 @@ def run(action, bsp, config, folder="", clean=False, show=print):
     jobdir = os.path.join(JOBROOT, job)
     tmp = os.path.join(JOBROOT, "job.tmp")
     with open(tmp, "w", encoding="ascii", newline="\r\n") as f:
-        f.write("id=%s\naction=%s\nbsp=%s\nconfig=%s\ndir=%s\nclean=%d\n" % (
-            job, action, bsp, config, folder, clean))
+        f.write("id=%s\naction=%s\ndesign=%s\nbsp=%s\nconfig=%s\ndir=%s\nclean=%d\n" % (
+            job, action, design, bsp, config, folder, clean))
     os.rename(tmp, os.path.join(JOBROOT, "job.txt"))    # fails if one is waiting
     show("job %s" % job)
 
@@ -130,7 +135,8 @@ def main():
     for name in ("full", "bsp", "makeimg", "dir", "env"):
         p = sub.add_parser(name)
         p.add_argument("bsp", choices=("raspi1", "raspi2"))
-        p.add_argument("config", choices=("Release", "Checked", "Debug"))
+        p.add_argument("config", choices=designs.CONFIGS)
+        p.add_argument("--design", default=designs.DEFAULT, help="OS design (default %(default)s)")
         if name == "dir":
             p.add_argument("dir", help="folder in the BSP, e.g. src/drivers/vchiq")
             p.add_argument("--image", action="store_true", help="makeimg afterwards")
@@ -143,13 +149,15 @@ def main():
             state = worker_state()
             print("not running" if state is None else state)
             return 2 if state is None else 0
+        designs.load(args.design)
         jobs = [(args.action, getattr(args, "dir", "").replace("/", "\\").strip("\\"),
                  getattr(args, "clean", False))]
         if getattr(args, "image", False):
             jobs.append(("makeimg", "", False))
         for action, folder, clean in jobs:
             t = time.monotonic()
-            passed, message, jobdir = run(action, args.bsp, args.config, folder, clean)
+            passed, message, jobdir = run(action, args.bsp, args.config, folder, clean,
+                                          design=args.design)
             print("%s: %s, %d s%s" % (action, "PASSED" if passed else "FAILED",
                                       time.monotonic() - t,
                                       "" if passed else " (%s)" % message))
@@ -159,7 +167,7 @@ def main():
                 print("log: %s" % os.path.join(jobdir, "build.log"))
                 return 1
         return 0
-    except (VmError, OSError) as e:
+    except (VmError, designs.DesignError, OSError) as e:
         print("vmbuild: %s" % e, file=sys.stderr)
         return 2
 

@@ -244,6 +244,17 @@ In the VM, start `utils\vmbuild.bat` and leave its window open. Then, on the PC:
 - Exit code: 0 built, 1 failed (the error lines are printed), 2 no answer from the VM. The logs are in
   `temp/build`, one folder per job.
 
+## Other OS designs
+`vmbuild.py`, `netboot.py` and `bench.py` (`boot`, `test`) take `--design NAME` for an OS design outside this repository:
+1. Copy `utils/designs.conf.example` to `utils/designs.conf` (gitignored) and add `NAME = path of the .pbxml`, relative to this
+   repository. The path must be right on the PC and in the VM. Restart `vmbuild.bat`.
+2. If the design has no desktop, put a `design.conf` beside the `.pbxml`: section `[up]` with `file` (on the Pi) and `text`. The image
+   counts as up once the file has the text. Without it the bench waits for the taskbar.
+
+The configurations are `Release`, `Checked`, `Debug` and `Test`; `Test` is for a design whose `Release` has no test agent. With a
+`design.conf` the video test is skipped and a desktop of one colour is accepted: look at `overview.png`. The first build of a design
+has to be `full`.
+
 ## Network boot without the bench
 
     python utils\netboot.py raspi2 Release --window 16

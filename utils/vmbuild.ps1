@@ -23,12 +23,24 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Repo = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)
-$Design = Join-Path $Repo 'projects\RaspiCE\RaspiCE'
+# Only these OS designs are built: RaspiCE and those in designs.conf, read at the start
+$Designs = @{ 'RaspiCE' = (Join-Path $Repo 'projects\RaspiCE\RaspiCE\RaspiCE.pbxml') }
 $JobRoot = Join-Path $Repo 'temp\build'
 $Cpu = @{ 'raspi1' = 'ARMV6'; 'raspi2' = 'ARMV7' }
 $Kernel = @{ 'raspi1' = 'kernel.img'; 'raspi2' = 'kernel7.img' }
 $Encoding = [Text.Encoding]::Default
 $script:Beat = 0
+
+function Read-Designs([string]$Path) {
+    if (-not (Test-Path $Path)) { return }
+    foreach ($line in [IO.File]::ReadAllLines($Path, $Encoding)) {
+        if ($line -match '\A([A-Za-z0-9_]+) *= *([A-Za-z0-9_.\\ -]+\.pbxml) *\z') {
+            if (-not $Designs.ContainsKey($matches[1])) {
+                $Designs[$matches[1]] = [IO.Path]::GetFullPath((Join-Path $Repo $matches[2].Trim()))
+            }
+        } elseif ($line -notmatch '\A\s*(#|\z)') { Write-Host "vmbuild: line in designs.conf ignored: $line" }
+    }
+}
 
 function Write-Lines([string]$Path, [string[]]$Lines) {
     [IO.File]::WriteAllLines($Path, $Lines, $Encoding)
@@ -41,7 +53,7 @@ function Write-Beat([string]$State) {
 }
 
 function Read-Job([string]$Path) {
-    $job = @{ 'action' = ''; 'id' = ''; 'bsp' = ''; 'config' = ''; 'dir' = ''; 'clean' = '0' }
+    $job = @{ 'action' = ''; 'id' = ''; 'design' = 'RaspiCE'; 'bsp' = ''; 'config' = ''; 'dir' = ''; 'clean' = '0' }
     foreach ($line in [IO.File]::ReadAllLines($Path, $Encoding)) {
         $i = $line.IndexOf('=')
         if ($i -gt 0) { $job[$line.Substring(0, $i).Trim()] = $line.Substring($i + 1).Trim() }
@@ -52,8 +64,10 @@ function Read-Job([string]$Path) {
 # Returns an error text, or '' if the job is fine.
 function Test-Job($Job) {
     if (@('full', 'bsp', 'makeimg', 'dir', 'env') -cnotcontains $Job.action) { return 'unknown action' }
+    if (-not $Designs.ContainsKey($Job.design)) { return 'unknown design (designs.conf is read when vmbuild.bat starts)' }
+    if (-not (Test-Path $Designs[$Job.design])) { return "no $($Designs[$Job.design])" }
     if (@('raspi1', 'raspi2') -cnotcontains $Job.bsp) { return 'unknown bsp' }
-    if (@('Release', 'Checked', 'Debug') -cnotcontains $Job.config) { return 'unknown config' }
+    if (@('Release', 'Checked', 'Debug', 'Test') -cnotcontains $Job.config) { return 'unknown config' }
     if (@('0', '1') -cnotcontains $Job.clean) { return 'clean must be 0 or 1' }
     if ($Job.clean -eq '1' -and @('full', 'dir') -cnotcontains $Job.action) { return 'clean works with full and dir only' }
     if ($Job.action -eq 'dir') {
@@ -73,11 +87,12 @@ function Test-Job($Job) {
 
 function New-JobScript($Job, [string]$Folder) {
     $cfg = "$($Job.bsp) $($Cpu[$Job.bsp]) $($Job.config)"
-    $rel = Join-Path $Design ("RelDir\" + $cfg.Replace(' ', '_'))
+    $pbxml = $Designs[$Job.design]
+    $rel = Join-Path (Split-Path -Parent $pbxml) ("RelDir\" + $cfg.Replace(' ', '_'))
     $s = @(
         '@echo off',
         "set `"_WINCEROOT=$WinceRoot`"",
-        "`"$PbDir\pbxmlutils.exe`" /getbuildenv /workspace `"$Design\RaspiCE.pbxml`" /config `"$cfg`" > `"$Folder\env.bat`"",
+        "`"$PbDir\pbxmlutils.exe`" /getbuildenv /workspace `"$pbxml`" /config `"$cfg`" > `"$Folder\env.bat`"",
         'if not "%ERRORLEVEL%"=="0" (',
         '    echo VMBUILD: ERROR: pbxmlutils failed',
         '    exit /b 90',
@@ -146,7 +161,7 @@ function Invoke-Job($Job) {
     if ($Job.id -notmatch '\A[0-9]{8}-[0-9]{6}-[a-z0-9]{1,8}\z') { Write-Host 'job without a valid id, ignored'; return }
     $folder = Join-Path $JobRoot $Job.id
     [IO.Directory]::CreateDirectory($folder) | Out-Null
-    $text = "$($Job.action) $($Job.bsp) $($Job.config) $($Job.dir)".Trim()
+    $text = "$($Job.design): $($Job.action) $($Job.bsp) $($Job.config) $($Job.dir)".Trim()
     Write-Host "$(Get-Date -Format 'HH:mm:ss')  $text"
     $start = Get-Date
     $exit = -1
@@ -180,6 +195,8 @@ if (-not $created) { Write-Host 'vmbuild: already running.'; exit 1 }
 if (-not (Test-Path "$PbDir\pbxmlutils.exe")) { Write-Host "vmbuild: no pbxmlutils.exe in $PbDir"; exit 1 }
 
 [IO.Directory]::CreateDirectory($JobRoot) | Out-Null
+Read-Designs (Join-Path $Repo 'utils\designs.conf')
+Write-Host "vmbuild: OS designs: $(($Designs.Keys | Sort-Object) -join ', ')"
 $next = Join-Path $JobRoot 'job.txt'
 $taken = Join-Path $JobRoot 'job.run'
 foreach ($old in $next, $taken) { if (Test-Path $old) { [IO.File]::Delete($old) } }
