@@ -128,6 +128,24 @@ def error_lines(jobdir, limit=30):
     return out[:limit]
 
 
+def subproject_failed(jobdir):
+    """blddemo goes on, and ends with 0, when a subproject of the OS design has errors."""
+    inside = False
+    try:
+        with open(os.path.join(jobdir, "build.log"), encoding="cp1252",
+                  errors="replace") as f:
+            for line in f:
+                if "BUILDMSG: Building P" in line and "User Projects" in line:
+                    inside = True
+                elif "BUILDMSG: Done Building P" in line and "User Projects" in line:
+                    inside = False
+                elif inside and "ERRORE]" in line:
+                    return True
+    except OSError:
+        pass
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="action", required=True)
@@ -158,6 +176,8 @@ def main():
             t = time.monotonic()
             passed, message, jobdir = run(action, args.bsp, args.config, folder, clean,
                                           design=args.design)
+            if passed and action in ("full", "bsp") and subproject_failed(jobdir):
+                passed, message = False, "a subproject of the OS design failed"
             print("%s: %s, %d s%s" % (action, "PASSED" if passed else "FAILED",
                                       time.monotonic() - t,
                                       "" if passed else " (%s)" % message))

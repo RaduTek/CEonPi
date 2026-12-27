@@ -243,6 +243,8 @@ In the VM, start `utils\vmbuild.bat` and leave its window open. Then, on the PC:
   job while it sees another build.
 - Exit code: 0 built, 1 failed (the error lines are printed), 2 no answer from the VM. The logs are in
   `temp/build`, one folder per job.
+- Subprojects of the OS design are built by `full` and `bsp`. Platform Builder goes on after an error in one and still makes
+  an image; `vmbuild.py` then reports the build as failed.
 
 ## Other OS designs
 `vmbuild.py`, `netboot.py` and `bench.py` (`boot`, `test`) take `--design NAME` for an OS design outside this repository:
