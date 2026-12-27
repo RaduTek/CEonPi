@@ -14,10 +14,12 @@ it the calls through `vchiq.dll`.
   (`BSP_XRPLUGIN_OPENGL`, see below); "Gears demo" (`BSP_GLXGEARS`); "OpenGL ES tests"
   (`BSP_GLESTEST`).
 - The card needs the full `start.elf`; `start_cd.elf` (`gpu_mem=16`) has no OpenGL ES.
-- GPU memory on the Pi 1: with `BSP_GLES` the build adds `gpu_mem=96` to the card's `config.txt`
-  (`mksdcard.ps1`), unless that file sets `gpu_mem` itself. With the firmware's default split a 1280x720
-  window and a 1080p video did not fit together: the second one failed (`eglGetError` 0x3003, or a
-  black video). It costs Windows CE 32 MB. The Pi 3 works with its default.
+- GPU memory: with `BSP_GLES` the build adds `gpu_mem=96` (Pi 1) or `gpu_mem=128` (Pi 3) to the card's
+  `config.txt` (`mksdcard.ps1`), unless that file sets `gpu_mem` itself. With the firmware's default
+  split (64 MB, 76 MB) OpenGL ES and a 1080p video do not fit together: on the Pi 1 the second one
+  failed (`eglGetError` 0x3003, or a black video), on the Pi 3 the decoder stopped with `vcvdec:
+  decoder ERROR event ... status ENOSPC` next to a program with 10 to 20 MB of textures. It costs
+  Windows CE 32 MB on the Pi 1 and 52 MB on the Pi 3. `gltest` prints the free GPU memory.
 - Programs use Microsoft's headers `EGL\egl.h` and `GLES2\gl2.h` (`public\common\sdk\inc`) and link
   `libEGL.lib` and `libGLESv2.lib`. Extension functions come from `eglGetProcAddress`.
 - **An SDK made by Platform Builder does not contain them** (its sysgen step leaves the `EGL` and `GLES2`

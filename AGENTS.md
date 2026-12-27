@@ -322,8 +322,8 @@ controller so keyboards, mice and USB Ethernet work.
   `slbench`, `gltest`).
 - A window surface is a dispmanx plane above the desktop and video (`ce_window.cpp`): it covers menus and
   dialogs, and screenshots do not show it (use `bench.py capture`).
-- Pi 1: `mksdcard.ps1` adds `gpu_mem=96` to `config.txt` with `BSP_GLES` (video + a GL window did not fit in
-  the default). `glGetError` is answered locally when nothing can have failed; with the Silverlight
+- `mksdcard.ps1` adds `gpu_mem=96` (Pi 1) or `128` (Pi 3) to `config.txt` with `BSP_GLES` (1080p video +
+  OpenGL ES do not fit in the default: decoder `ENOSPC`). `glGetError` is answered locally when nothing can have failed; with the Silverlight
   renderer loaded, errors of drawing calls come up to a frame late.
 - Traps: the firmware compiles shaders at link time (`GL_COMPILE_STATUS` is always 1); a process
   cannot end while a thread of it waits in `IOCTL_VCHIQ_MSG_RECV` (no `INFINITE` in background
