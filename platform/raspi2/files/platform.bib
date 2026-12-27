@@ -268,8 +268,11 @@ FILES
     font.bmp    $(_FLATRELEASEDIR)\BootConsoleFont.8.bmp		  NK	U
     splash.bmp  $(_FLATRELEASEDIR)\splash_logo.24.bmp		  NK	U
     splashsm.bmp $(_FLATRELEASEDIR)\windowsce_rect.bmp		  NK	U
+; BSP_NOSPLASHBAR=1: only the logo, the OAL draws no bar without these files
+IF BSP_NOSPLASHBAR !
     ldbar.bmp   $(_FLATRELEASEDIR)\loading_bar.bmp		  NK	U
     ldfill.bmp  $(_FLATRELEASEDIR)\loading_bar_fill.bmp		  NK	U
+ENDIF BSP_NOSPLASHBAR !
 ; Shortcuts (files\*.lnk, used by platform.dat)
 IF BSP_POWEROFF
     poweroff.lnk $(_FLATRELEASEDIR)\poweroff.lnk		  NK	SH

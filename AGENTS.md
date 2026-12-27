@@ -186,7 +186,8 @@ controller so keyboards, mice and USB Ethernet work.
   `splash.bmp` + marquee bar (`ldbar.bmp`/`ldfill.bmp`, animated from the Timer 3 tick ISR, stopped
   by `ddi.c` `SetMode`); in on-screen log mode (KITL / `BSP_USEVIDASDEBUGPORT=1`) only `splashsm.bmp`
   top-left, with the full-width console scrolling below it. The BMPs are uncompressed (`U`) FILES
-  entries in `platform.bib`.
+  entries in `platform.bib`. `BSP_NOSPLASHBAR=1` (environment variable, no catalog item) leaves the bar
+  out: makeimg only, the OAL draws no bar when its files are missing.
 
 ## Pi 2/3 BSP (`raspi2`) - working on a Pi 3: SD root, USB, Ethernet, apps, VideoCore
 - **Read `docs/raspi2.md`.** BCM2836/2837, ARMV7 (Cortex-A7 / A53 in AArch32), test boards two
