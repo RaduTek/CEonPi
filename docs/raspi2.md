@@ -20,8 +20,8 @@ Pi 2 (Cortex-A7) and the Pi 3 B+ (its LAN7515 Ethernet would need a new `lan78xx
 - In the VM: junction the BSP into the CE tree (`mklink /J C:\WINCE700\platform\raspi2
   C:\Dev\CEonPi\platform\raspi2`; delete an old `raspi2` junction first, it pointed at the BSP
   now called raspi1), then run `utils\mkjunctions.bat`.
-- OS design: `projects/RaspiCE` has `raspi2 ARMV7 Debug/Release/Checked` configurations.
-  Debug and Checked have serial KITL with RTS (verified on a Pi 3: Platform Builder connects,
+- OS design: `projects/RaspiCE` has `raspi2 ARMV7 Release/Checked` configurations, each also as `_Test` with the test agent.
+  Checked has serial KITL with RTS (verified on a Pi 3: Platform Builder connects,
   hardware flow control on); Release has no KITL and sends the debug log to UART0 (add
   "On-screen debug output" to show it on the screen as well).
 - Catalog items (`Catalog/raspi2.pbcxml`): "UART0: KITL and serial debug log" (`BSP_UART_KITL`),

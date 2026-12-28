@@ -5,6 +5,7 @@ Usage: python vmbuild.py full raspi1 Release [--clean]   like Build Solution
        python vmbuild.py bsp raspi1 Release              like Build Current BSP
        python vmbuild.py dir raspi1 Release src/oal [--clean] [--image]
        python vmbuild.py makeimg raspi1 Release
+       python vmbuild.py sdk SDK1                        like Build SDK (after full)
        python vmbuild.py env raspi1 Release              only the environment
        python vmbuild.py status
 
@@ -146,6 +147,49 @@ def subproject_failed(jobdir):
     return False
 
 
+def build(action, bsp, config, folder="", clean=False, design=designs.DEFAULT):
+    """run(), and prints the outcome. True = built."""
+    t = time.monotonic()
+    passed, message, jobdir = run(action, bsp, config, folder, clean, design=design)
+    if passed and action in ("full", "bsp") and subproject_failed(jobdir):
+        passed, message = False, "a subproject of the OS design failed"
+    if passed and action == "sdk":
+        # buildsdk leaves out a CPU whose build is not up to date, and ends with 0
+        with open(os.path.join(jobdir, "build.log"), encoding="cp1252", errors="replace") as f:
+            warnings = [line.strip() for line in f if line.startswith("Warning:")]
+        if warnings:
+            passed, message = False, warnings[0]
+    print("%s: %s, %d s%s" % (action, "PASSED" if passed else "FAILED",
+                              time.monotonic() - t,
+                              "" if passed else " (%s)" % message))
+    if not passed:
+        for line in error_lines(jobdir):
+            print("  " + line[:300])
+        print("log: %s" % os.path.join(jobdir, "build.log"))
+    return passed
+
+
+def sdk_target(name, design=designs.DEFAULT):
+    """(BSP, configuration) that the SDK is made from.
+
+    Only one CPU is possible: both are "ARMv4I" in an SDK, and the libraries of the
+    second one replace those of the first without an error."""
+    path = os.path.join(designs.load(design).folder, "SDKs", name, name + ".sdkcfg")
+    with open(path, encoding="cp1252") as f:
+        found = re.findall(r'"Included">1</Property>\s*<Property NAME="Configuration">'
+                           r"(raspi\d) ARMV\d (\w+)<", f.read())
+    if len(found) != 1:
+        raise designs.DesignError("SDK %s: must be for exactly one CPU family, has %d" % (
+            name, len(found)))
+    return found[0]
+
+
+def build_sdk(name, design=designs.DEFAULT):
+    """In the environment of its own BSP: in another one buildsdk calls the build out of date."""
+    bsp, config = sdk_target(name, design)
+    return build("sdk", bsp, config, name, design=design)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="action", required=True)
@@ -160,6 +204,9 @@ def main():
             p.add_argument("--image", action="store_true", help="makeimg afterwards")
         if name in ("full", "dir"):
             p.add_argument("--clean", action="store_true", help="rebuild everything")
+    p = sub.add_parser("sdk")
+    p.add_argument("sdk", help="folder in SDKs of the OS design, e.g. SDK1")
+    p.add_argument("--design", default=designs.DEFAULT, help="OS design (default %(default)s)")
     args = ap.parse_args()
 
     try:
@@ -168,23 +215,14 @@ def main():
             print("not running" if state is None else state)
             return 2 if state is None else 0
         designs.load(args.design)
+        if args.action == "sdk":
+            return 0 if build_sdk(args.sdk, args.design) else 1
         jobs = [(args.action, getattr(args, "dir", "").replace("/", "\\").strip("\\"),
                  getattr(args, "clean", False))]
         if getattr(args, "image", False):
             jobs.append(("makeimg", "", False))
         for action, folder, clean in jobs:
-            t = time.monotonic()
-            passed, message, jobdir = run(action, args.bsp, args.config, folder, clean,
-                                          design=args.design)
-            if passed and action in ("full", "bsp") and subproject_failed(jobdir):
-                passed, message = False, "a subproject of the OS design failed"
-            print("%s: %s, %d s%s" % (action, "PASSED" if passed else "FAILED",
-                                      time.monotonic() - t,
-                                      "" if passed else " (%s)" % message))
-            if not passed:
-                for line in error_lines(jobdir):
-                    print("  " + line[:300])
-                print("log: %s" % os.path.join(jobdir, "build.log"))
+            if not build(action, args.bsp, args.config, folder, clean, args.design):
                 return 1
         return 0
     except (VmError, designs.DesignError, OSError) as e:

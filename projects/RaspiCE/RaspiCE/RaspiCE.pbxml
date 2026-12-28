@@ -45,7 +45,7 @@
     <Feature Name="Item" CatalogItemId="Item:MS:sysgen_dotnetv35" />
   </FeatureCollection>
   <ConfigurationCollection Name="Configurations" EnforceUniqueItems="False">
-    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Debug" FriendlyName="raspi1 ARMV6 Debug">
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Retail" FriendlyName="raspi1 ARMV6 Release">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi1" />
@@ -68,13 +68,18 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Gles:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesXaml:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesTest:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlxGears:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi1" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
         <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNODEBUGGER" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNOKITL" OptionValue="1" />
       </BuildOptionCollection>
       <StringDictionary Name="EnvironmentVariables" />
       <LocaleInfo Name="LocaleInformation" />
@@ -83,7 +88,7 @@
       <BoardSupportPackage Name="Bsp" PlatformFolder="raspi1" FriendlyName="raspi1: ARMV6" />
       <Cpu Name="Cpu" CpuName="ARMV6" />
     </Configuration>
-    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Retail" FriendlyName="raspi1 ARMV6 Release">
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Retail" FriendlyName="raspi1 ARMV6 Release_Test">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi1" />
@@ -150,6 +155,45 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi1" />
+      </FeatureCollection>
+      <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
+      <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNOKITL" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNODEBUGGER" OptionValue="1" />
+      </BuildOptionCollection>
+      <StringDictionary Name="EnvironmentVariables" />
+      <LocaleInfo Name="LocaleInformation" />
+      <CustomBuildActions Name="CustomBuildActions" />
+      <PBPEntryCollection Name="PBProjectOptions" EnforceUniqueItems="False" />
+      <BoardSupportPackage Name="Bsp" PlatformFolder="raspi1" FriendlyName="raspi1: ARMV6" />
+      <Cpu Name="Cpu" CpuName="ARMV6" />
+    </Configuration>
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Checked" FriendlyName="raspi1 ARMV6 Checked_Test">
+      <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:OsdTest:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Vchiq:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVdec:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVrend:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi1" />
@@ -167,7 +211,7 @@
       <BoardSupportPackage Name="Bsp" PlatformFolder="raspi1" FriendlyName="raspi1: ARMV6" />
       <Cpu Name="Cpu" CpuName="ARMV6" />
     </Configuration>
-    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Debug" FriendlyName="raspi2 ARMV7 Debug">
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Retail" FriendlyName="raspi2 ARMV7 Release">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
@@ -195,11 +239,16 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
-        <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Gles:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesXaml:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlxGears:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
         <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNODEBUGGER" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNOKITL" OptionValue="1" />
       </BuildOptionCollection>
       <StringDictionary Name="EnvironmentVariables" />
       <LocaleInfo Name="LocaleInformation" />
@@ -208,7 +257,7 @@
       <BoardSupportPackage Name="Bsp" PlatformFolder="raspi2" FriendlyName="raspi2: ARMV7" />
       <Cpu Name="Cpu" CpuName="ARMV7" />
     </Configuration>
-    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Retail" FriendlyName="raspi2 ARMV7 Release">
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Retail" FriendlyName="raspi2 ARMV7 Release_Test">
       <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
@@ -283,6 +332,48 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
+      </FeatureCollection>
+      <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
+      <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGEBOOT" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNODEBUGGER" OptionValue="1" />
+        <BuildOption Name="Item" OptionId="BuildOption:MS:IMGNOKITL" OptionValue="1" />
+      </BuildOptionCollection>
+      <StringDictionary Name="EnvironmentVariables" />
+      <LocaleInfo Name="LocaleInformation" />
+      <CustomBuildActions Name="CustomBuildActions" />
+      <PBPEntryCollection Name="PBProjectOptions" EnforceUniqueItems="False" />
+      <BoardSupportPackage Name="Bsp" PlatformFolder="raspi2" FriendlyName="raspi2: ARMV7" />
+      <Cpu Name="Cpu" CpuName="ARMV7" />
+    </Configuration>
+    <Configuration Name="Item" TargetBinFilename="nk.bin" BuildType="Checked" FriendlyName="raspi2 ARMV7 Checked_Test">
+      <FeatureCollection Name="BspFeatures" EnforceUniqueItems="True">
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdHost:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:PowerOff:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:IdleMon:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:RaspInfo:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:CePlayer:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Vchiq:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VcAudio:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:VolTray:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVdec:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowVcVrend:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowAacDec:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DshowLpcm:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Cir:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartKitl:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UartRts:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
@@ -301,5 +392,6 @@
   </ConfigurationCollection>
   <SdkCollection Name="SDKs">
     <Sdk Name="Item" Filename="%pbworkspaceroot%\SDKs\SDK1\SDK1.sdkcfg" />
+    <Sdk Name="Item" Filename="%pbworkspaceroot%\SDKs\SDK2\SDK2.sdkcfg" />
   </SdkCollection>
 </Workspace>

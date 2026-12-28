@@ -3,10 +3,10 @@
 # Start it with vmbuild.bat in the VM and leave the window open. It waits for
 # jobs from vmbuild.py (on the PC) in temp\build of the working tree and runs
 # them one at a time. A job is one of a fixed list: full, bsp, makeimg, dir,
-# env. Nothing from the job file reaches a command line unchecked.
+# sdk, env. Nothing from the job file reaches a command line unchecked.
 #
 # temp\build:
-#   worker.txt          rewritten every second while the worker runs
+#   worker.txt          rewritten every second while the worker runs; lists the actions
 #   job.txt             the next job, "name=value" lines; taken by the worker
 #   <id>\job.bat        what was run
 #   <id>\env.bat        the build environment from pbxmlutils
@@ -28,6 +28,7 @@ $Designs = @{ 'RaspiCE' = (Join-Path $Repo 'projects\RaspiCE\RaspiCE\RaspiCE.pbx
 $JobRoot = Join-Path $Repo 'temp\build'
 $Cpu = @{ 'raspi1' = 'ARMV6'; 'raspi2' = 'ARMV7' }
 $Kernel = @{ 'raspi1' = 'kernel.img'; 'raspi2' = 'kernel7.img' }
+$Actions = @('full', 'bsp', 'makeimg', 'dir', 'sdk', 'env')
 $Encoding = [Text.Encoding]::Default
 $script:Beat = 0
 
@@ -49,7 +50,7 @@ function Write-Lines([string]$Path, [string[]]$Lines) {
 function Write-Beat([string]$State) {
     $script:Beat++
     # The PC may be reading the file at this moment: the next beat follows soon
-    try { Write-Lines (Join-Path $JobRoot 'worker.txt') @("beat=$($script:Beat)", "state=$State") } catch { }
+    try { Write-Lines (Join-Path $JobRoot 'worker.txt') @("beat=$($script:Beat)", "state=$State", "actions=$($Actions -join ',')") } catch { }
 }
 
 function Read-Job([string]$Path) {
@@ -61,13 +62,26 @@ function Read-Job([string]$Path) {
     return $job
 }
 
+# An SDK of the OS design is SDKs\<name>\<name>.sdkcfg beside the .pbxml
+function Get-SdkConfig($Job) {
+    return (Join-Path (Split-Path -Parent $Designs[$Job.design]) "SDKs\$($Job.dir)\$($Job.dir).sdkcfg")
+}
+
+# The .msi that the SDK configuration names
+function Get-SdkMsi($Job) {
+    $text = [IO.File]::ReadAllText((Get-SdkConfig $Job), $Encoding)
+    if ($text -notmatch '<Property NAME="MSI file">([^<]+)</Property>') { throw 'no MSI file in the .sdkcfg' }
+    $root = Split-Path -Parent $Designs[$Job.design]
+    return ($matches[1].Trim() -replace '%pbworkspaceroot%', $root.Replace('$', '$$'))
+}
+
 # Returns an error text, or '' if the job is fine.
 function Test-Job($Job) {
-    if (@('full', 'bsp', 'makeimg', 'dir', 'env') -cnotcontains $Job.action) { return 'unknown action' }
+    if ($Actions -cnotcontains $Job.action) { return 'unknown action' }
     if (-not $Designs.ContainsKey($Job.design)) { return 'unknown design (designs.conf is read when vmbuild.bat starts)' }
     if (-not (Test-Path $Designs[$Job.design])) { return "no $($Designs[$Job.design])" }
     if (@('raspi1', 'raspi2') -cnotcontains $Job.bsp) { return 'unknown bsp' }
-    if (@('Release', 'Checked', 'Debug', 'Test') -cnotcontains $Job.config) { return 'unknown config' }
+    if (@('Release', 'Checked', 'Release_Test', 'Checked_Test', 'Test') -cnotcontains $Job.config) { return 'unknown config' }
     if (@('0', '1') -cnotcontains $Job.clean) { return 'clean must be 0 or 1' }
     if ($Job.clean -eq '1' -and @('full', 'dir') -cnotcontains $Job.action) { return 'clean works with full and dir only' }
     if ($Job.action -eq 'dir') {
@@ -76,6 +90,16 @@ function Test-Job($Job) {
         $dir = Join-Path $WinceRoot "platform\$($Job.bsp)\$($Job.dir)"
         if (-not ((Test-Path "$dir\sources") -or (Test-Path "$dir\dirs"))) {
             return "no sources or dirs file in $dir"
+        }
+    }
+    if ($Job.action -eq 'sdk') {
+        if ($Job.dir -notmatch '\A[A-Za-z0-9_]+\z') { return 'bad SDK name' }
+        $cfg = Get-SdkConfig $Job
+        if (-not (Test-Path $cfg)) { return "no $cfg" }
+        if (-not (Test-Path "$PbDir\buildsdk.exe")) {
+            $found = @(Get-ChildItem (Split-Path -Parent $PbDir) -Recurse -Include '*sdk*.exe' -ErrorAction SilentlyContinue |
+                ForEach-Object { $_.FullName })
+            return "no buildsdk.exe in $PbDir (found: $($found -join '; '))"
         }
     }
     # Two builds at a time share build.log and the output folders
@@ -118,6 +142,7 @@ function New-JobScript($Job, [string]$Folder) {
             $s += 'call blddemo -qbsp'
         }
         'makeimg' { $s += 'call makeimg' }
+        'sdk' { $s += "`"$PbDir\buildsdk.exe`" `"$pbxml`" `"$(Get-SdkConfig $Job)`"" }
         'dir' {
             $s += "cd /d `"%_TARGETPLATROOT%\$($Job.dir)`""
             $s += 'if not "%ERRORLEVEL%"=="0" exit /b 92'
@@ -176,6 +201,11 @@ function Invoke-Job($Job) {
                 $img = Join-Path $rel "sdcard\$($Kernel[$Job.bsp])"
                 if (-not (Test-Path $img)) { $message = "no $img" }
                 elseif ((Get-Item $img).LastWriteTime -lt $start) { $message = "$img was not made again" }
+            }
+            elseif ($Job.action -eq 'sdk') {
+                $msi = Get-SdkMsi $Job
+                if (-not (Test-Path $msi)) { $message = "no $msi" }
+                elseif ((Get-Item $msi).LastWriteTime -lt $start) { $message = "$msi was not made again" }
             }
         }
     } catch {

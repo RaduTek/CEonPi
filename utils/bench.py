@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Test bench: power cycle the Pi, boot an image and check that CE comes up.
 
-Usage: python bench.py boot raspi2 Release      network boot, log and verdict
-       python bench.py boot raspi2 Release --sd the image on the SD card
-       python bench.py test raspi2 Release [--build bsp]   build, boot, run tests
+Usage: python bench.py boot raspi2 Release_Test      network boot, log and verdict
+       python bench.py boot raspi2 Release_Test --sd the image on the SD card
+       python bench.py test raspi2 Release_Test [--build bsp]   build, boot, run tests
        python bench.py on | off | cycle | status    the smart plug
        python bench.py info | restart | pair        the test agent on the Pi
        python bench.py run [--timeout S] PROGRAM [ARGUMENTS]     output, exit code
