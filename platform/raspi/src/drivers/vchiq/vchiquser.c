@@ -28,6 +28,12 @@
 // VideoCore (e.g. a decoder writing a frame) may still be using it. Without
 // release callbacks (SmemClientVersion 0) such blocks are never freed.
 //
+// Registry KeepMemory (KB, default 0): up to this much of released blocks is
+// kept for the next MEM_ALLOC of the same size instead of going back to the
+// kernel. On a board with little memory the free pages are soon scattered,
+// and a 1080p decoder finds no 3 MB in one piece any more. A program that
+// allocates and frees a set of blocks early keeps it available that way.
+//
 #include <windows.h>
 #include <nkintr.h>
 #include <ceddk.h>
@@ -91,6 +97,13 @@ typedef struct {
 static CRITICAL_SECTION g_csFreeing;
 static VCQ_MEM *g_freeing;
 static volatile LONG g_nextMemId = 0x100;   // below: the driver's own probes
+
+// Released blocks for the next MEM_ALLOC of their size (g_csFreeing held)
+#define VCQ_KEEP_LEAST          (256 * 1024)    // smaller ones are always found
+#define VCQ_KEEP_WAIT_MS        250             // for a block the VideoCore still has
+#define VCQ_KEEP_POLL_MS        2
+static VCQ_MEM *g_kept;
+static DWORD g_cbKept, g_cbKeep;
 
 // MEM_STATS: user blocks from a successful MEM_ALLOC until RELEASED
 static volatile LONG g_nBlocks, g_cbBlocks, g_nAllocs, g_nReleased;
@@ -518,6 +531,70 @@ static void FreeMemNow(VCQ_MEM *b)
     LocalFree(b);
 }
 
+// Nobody uses the block any more, neither here nor on the VideoCore
+static void KeepOrFree(VCQ_MEM *b)
+{
+    BOOL fKeep;
+
+    EnterCriticalSection(&g_csFreeing);
+    fKeep = b->cb >= VCQ_KEEP_LEAST && g_cbKept + b->cb <= g_cbKeep;
+    if (fKeep) {
+        b->next = g_kept;
+        g_kept = b;
+        g_cbKept += b->cb;
+    }
+    LeaveCriticalSection(&g_csFreeing);
+    if (!fKeep) FreeMemNow(b);
+}
+
+// A kept block of this size, 0: of any size
+static VCQ_MEM *TakeKept(DWORD cb)
+{
+    VCQ_MEM **pp, *b = NULL;
+
+    EnterCriticalSection(&g_csFreeing);
+    for (pp = &g_kept; *pp != NULL; pp = &(*pp)->next) {
+        if (cb == 0 || (*pp)->cb == cb) {
+            b = *pp;
+            *pp = b->next;
+            g_cbKept -= b->cb;
+            break;
+        }
+    }
+    LeaveCriticalSection(&g_csFreeing);
+    return b;
+}
+
+// Is a block of this size on its way back from the VideoCore?
+static BOOL IsFreeing(DWORD cb)
+{
+    VCQ_MEM *b;
+
+    EnterCriticalSection(&g_csFreeing);
+    for (b = g_freeing; b != NULL && b->cb != cb; b = b->next) ;
+    LeaveCriticalSection(&g_csFreeing);
+    return b != NULL;
+}
+
+// A kept block of this size. One that has been freed, but not yet reported as
+// RELEASED, is worth waiting for: with new memory in its place both would be
+// taken, 3 MB for every picture of a 1080p decoder.
+static VCQ_MEM *WaitForKept(DWORD cb)
+{
+    DWORD dwStart = GetTickCount();
+    VCQ_MEM *b = TakeKept(cb);
+
+    if (b != NULL || g_cbKeep == 0 || cb < VCQ_KEEP_LEAST || !IsFreeing(cb)) return b;
+    do {
+        Sleep(VCQ_KEEP_POLL_MS);
+        b = TakeKept(cb);
+    } while (b == NULL && IsFreeing(cb) && GetTickCount() - dwStart < VCQ_KEEP_WAIT_MS);
+    if (b == NULL) b = TakeKept(cb);
+    vchiq_ce_log("user: waited %u ms for a block of %u KB: %s", GetTickCount() - dwStart,
+        cb / 1024, b != NULL ? "released" : "still in use, taking new memory");
+    return b;
+}
+
 // VCHIQ slot handler thread (vcsm.c)
 static void OnReleased(DWORD dwKernelId)
 {
@@ -531,14 +608,16 @@ static void OnReleased(DWORD dwKernelId)
             break;
         }
     }
-    LeaveCriticalSection(&g_csFreeing);
-    if (b == NULL) {
-        vchiq_ce_log("user: RELEASED for unknown kernel id 0x%x", dwKernelId);
-    } else {
+    if (b != NULL) {
+        // From one list to the other without a gap (WaitForKept)
         InterlockedDecrement(&g_nBlocks);
         InterlockedExchangeAdd(&g_cbBlocks, -(LONG)b->cb);
         InterlockedIncrement(&g_nReleased);
-        FreeMemNow(b);
+        KeepOrFree(b);
+    }
+    LeaveCriticalSection(&g_csFreeing);
+    if (b == NULL) {
+        vchiq_ce_log("user: RELEASED for unknown kernel id 0x%x", dwKernelId);
     }
 }
 
@@ -606,7 +685,7 @@ static BOOL MemAlloc(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn, PBYTE pBufOut,
     DWORD dwLenOut, PDWORD pdwActualOut)
 {
     VCHIQ_MEM_INFO *pInfo = (VCHIQ_MEM_INFO *)pBufOut;
-    VCQ_MEM *b;
+    VCQ_MEM *b, *other;
     DWORD cb, dwCaller = GetCallerVMProcessId();
 
     if (pBufIn == NULL || dwLenIn < sizeof(DWORD) || pInfo == NULL ||
@@ -621,16 +700,26 @@ static BOOL MemAlloc(VCQ_OPEN *o, PBYTE pBufIn, DWORD dwLenIn, PBYTE pBufOut,
     }
     cb = (cb + PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 
-    b = (VCQ_MEM *)LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, sizeof(*b));
+    b = WaitForKept(cb);
     if (b == NULL) {
-        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-        return FALSE;
+        b = (VCQ_MEM *)LocalAlloc(LMEM_FIXED | LMEM_ZEROINIT, sizeof(*b));
+        if (b == NULL) {
+            SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return FALSE;
+        }
+        b->cb = cb;
     }
-    b->cb = cb;
     b->dwId = (DWORD)InterlockedIncrement((LONG *)&g_nextMemId);
     b->dwOwner = dwCaller;
 
-    b->pKernel = (BYTE *)AllocPhysMem(cb, PAGE_READWRITE | PAGE_NOCACHE, 0, 0, &b->pa);
+    while (b->pKernel == NULL) {
+        b->pKernel = (BYTE *)AllocPhysMem(cb, PAGE_READWRITE | PAGE_NOCACHE, 0, 0, &b->pa);
+        if (b->pKernel != NULL) break;
+        // Kept blocks of other sizes must not stand in the way
+        other = TakeKept(0);
+        if (other == NULL) break;
+        FreeMemNow(other);
+    }
     if (b->pKernel == NULL) {
         vchiq_ce_log("user: cannot allocate %u contiguous bytes", cb);
         LocalFree(b);
@@ -731,9 +820,10 @@ static BOOL MemStats(PBYTE pBufOut, DWORD dwLenOut, PDWORD pdwActualOut)
 // Stream interface
 //
 
-BOOL VcqUserInit(void)
+BOOL VcqUserInit(DWORD dwKeepKB)
 {
     InitializeCriticalSection(&g_csFreeing);
+    g_cbKeep = dwKeepKB * 1024;
 
     VcsmSetReleasedCallback(OnReleased);
     return TRUE;

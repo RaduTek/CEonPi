@@ -26,6 +26,8 @@
 //   RemoteTimeoutMs    wait for the VideoCore after VCHIQ_INIT (default 1000)
 //   SmemClientVersion  shared memory protocol announced to the firmware
 //                      (default 2: release callbacks; 0 = do not announce)
+//   KeepMemory         KB of released MEM_ALLOC blocks kept for the next ones
+//                      (default 0; see vchiquser.c)
 //   Probe              1 (default) = log the firmware answers at load
 //
 #include <windows.h>
@@ -45,6 +47,7 @@
 #define REG_LOG_LEVEL           L"LogLevel"
 #define REG_REMOTE_TIMEOUT      L"RemoteTimeoutMs"
 #define REG_SMEM_VERSION        L"SmemClientVersion"
+#define REG_KEEP_MEMORY         L"KeepMemory"
 #define REG_PROBE               L"Probe"
 #define REG_IMPORT_ALIAS        L"SmemImportAlias"
 
@@ -62,6 +65,7 @@
 #define OPEN_READY_WAIT_MS      10000
 
 static DWORD g_dwSmemVersion = DEFAULT_SMEM_VERSION;
+static DWORD g_dwKeepKB;                // default 0: nothing
 static BOOL g_fProbe = TRUE;
 static HANDLE g_hReadyEvent;            // user-mode interface usable
 static volatile LONG g_fReady;
@@ -199,7 +203,7 @@ static DWORD WINAPI ConnectThread(LPVOID pv)
             VchiqCeRemoteVersion(), VchiqCeDoorbellCount()));
 
         // The user-mode interface needs the shared memory service
-        if (OpenServices() && VcqUserInit()) {
+        if (OpenServices() && VcqUserInit(g_dwKeepKB)) {
             InterlockedExchange((LONG *)&g_fReady, 1);
             SetEvent(g_hReadyEvent);
         }
@@ -258,6 +262,7 @@ DWORD VCQ_Init(LPCTSTR pContext, LPCVOID lpvBusContext)
     cfg.dwRemoteTimeoutMs = RegReadDword(hKey, REG_REMOTE_TIMEOUT,
         DEFAULT_REMOTE_TIMEOUT);
     g_dwSmemVersion = RegReadDword(hKey, REG_SMEM_VERSION, DEFAULT_SMEM_VERSION);
+    g_dwKeepKB = RegReadDword(hKey, REG_KEEP_MEMORY, 0);
     g_fProbe = (RegReadDword(hKey, REG_PROBE, 1) != 0);
     g_dwVcsmImportAlias = RegReadDword(hKey, REG_IMPORT_ALIAS, VCSM_DEFAULT_IMPORT_ALIAS) &
         0xC0000000;

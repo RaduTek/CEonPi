@@ -192,10 +192,11 @@ function Invoke-MkSdCard {
 
     # OpenGL ES: the default GPU memory (Pi 1: 64 MB, Pi 3: 76 MB) does not hold
     # the 1080p video decoder and an OpenGL ES program together (docs\opengles.md).
-    # A gpu_mem line in config.txt wins.
+    # BSP_GPUMEM (MB) sets another size; a gpu_mem line in config.txt wins.
     if ($env:BSP_GLES -eq "1") {
         $gpuMem = "96"
         if ($env:_TGTCPU -eq "ARMV7") { $gpuMem = "128" }
+        if ($env:BSP_GPUMEM -match '^\d+$') { $gpuMem = $env:BSP_GPUMEM }
         $cfg = [System.IO.Path]::Combine($sd, "config.txt")
         $text = [System.IO.File]::ReadAllText($cfg, [System.Text.Encoding]::Default)
         if ($text -notmatch '(?m)^\s*gpu_mem') {

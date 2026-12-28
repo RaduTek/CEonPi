@@ -15,7 +15,8 @@ it the calls through `vchiq.dll`.
   (`BSP_GLESTEST`).
 - The card needs the full `start.elf`; `start_cd.elf` (`gpu_mem=16`) has no OpenGL ES.
 - GPU memory: with `BSP_GLES` the build adds `gpu_mem=96` (Pi 1) or `gpu_mem=128` (Pi 3) to the card's
-  `config.txt` (`mksdcard.ps1`), unless that file sets `gpu_mem` itself. With the firmware's default
+  `config.txt` (`mksdcard.ps1`), unless that file sets `gpu_mem` itself; the environment variable
+  `BSP_GPUMEM` (MB, e.g. in an OS design's `postWINCE.bat`) sets another size. With the firmware's default
   split (64 MB, 76 MB) OpenGL ES and a 1080p video do not fit together: on the Pi 1 the second one
   failed (`eglGetError` 0x3003, or a black video), on the Pi 3 the decoder stopped with `vcvdec:
   decoder ERROR event ... status ENOSPC` next to a program with 10 to 20 MB of textures. It costs

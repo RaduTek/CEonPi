@@ -29,7 +29,10 @@ built on it: `docs/dshow.md`. Plan file: `~/.claude/plans/vc4-hwdecode.md`.
   **H3 verified 2026-11-29:** user-mode interface `VCQ1:` (`src\sharedinc\vchiqapi.h`, `vchiquser.c`: service
   open/close, message send/receive via per-service queues, MEM_ALLOC/FREE = contiguous uncached block
   mapped into the caller with `VirtualAllocCopyEx` and imported via SMEM, freed only after RELEASED;
-  handle close = services first, then memory). MMAL client `src\Common\vcmmal` (`vcmmal.lib`,
+  handle close = services first, then memory). Registry `KeepMemory` (KB, default 0): released blocks of
+  256 KB and more stay with the driver for the next MEM_ALLOC of the same size, up to this total. For
+  boards with little memory: once the free pages are scattered, a 1080p decoder finds no 3 MB in one
+  piece ("cannot allocate 3133440 contiguous bytes") even with 40 MB free. MMAL client `src\Common\vcmmal` (`vcmmal.lib`,
   `src\sharedinc\vcmmal.h`; wire structs `src\sharedinc\mmalwire.h` from userland, struct typedefs end in `_MSG`
   because the message-id macros have the bare names). Traps: the port-info reply's `found` field is
   never set by the firmware (Linux: "unused"), check `status` only. `vdectest.exe` (`BSP_VDECTEST`)
