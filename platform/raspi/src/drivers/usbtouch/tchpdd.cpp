@@ -8,6 +8,7 @@
 //
 #include "usbtouch.h"
 #include <image_cfg.h>
+#include <raspi_rotate.h>
 
 #define TOUCH_KEY               L"Drivers\\Touch"
 #define FW_TAG_GET_PHYS_SIZE    0x00040003  // out: width, height (pixels)
@@ -144,6 +145,7 @@ void TpFrameContact(DWORD dwHidId, DWORD nx, DWORD dx, DWORD ny, DWORD dy)
         nx = dx - 1 - nx;
     if (g_tp.fFlipY)
         ny = dy - 1 - ny;
+    RaspiRotatePoint(g_tp.dwRotation, &nx, &dx, &ny, &dy);
     x = (INT)((ULONGLONG)nx * g_tp.dwScreenWidth * TOUCH_SCALING_FACTOR / dx);
     y = (INT)((ULONGLONG)ny * g_tp.dwScreenHeight * TOUCH_SCALING_FACTOR / dy);
 
@@ -355,6 +357,8 @@ static void WINAPI TchPdd_PowerDown(DWORD hPddContext)
 extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO *pMddIfc,
                                     TCH_PDD_INTERFACE_INFO *pPddIfc, DWORD hMddContext)
 {
+    RASPI_DISPLAY_ROTATION rot;
+
     UNREFERENCED_PARAMETER(pszActiveKey);
 
     if (g_tp.hMddContext != 0) {
@@ -363,6 +367,8 @@ extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO
     }
 
     TpReadRegistry();
+    RaspiGetDisplayRotation(&rot);
+    g_tp.dwRotation = (rot.dwRotation + rot.dwPanelRotation) & 3;
     if (!ReadScreenSize()) {
         RETAILMSG(1, (L"USBTOUCH: display size query failed\r\n"));
         return 0;
@@ -380,8 +386,8 @@ extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO
     g_tp.hMddContext = hMddContext;
     LeaveCriticalSection(&g_tp.cs);
 
-    RETAILMSG(1, (L"USBTOUCH: touch driver loaded, screen %ux%u, %u contacts, swap %u flip %u/%u (%08X)\r\n",
+    RETAILMSG(1, (L"USBTOUCH: touch driver loaded, screen %ux%u, %u contacts, swap %u flip %u/%u, rotation %u (%08X)\r\n",
                   g_tp.dwScreenWidth, g_tp.dwScreenHeight, g_tp.dwMaxContacts,
-                  g_tp.fSwapXY, g_tp.fFlipX, g_tp.fFlipY, &g_tp));
+                  g_tp.fSwapXY, g_tp.fFlipX, g_tp.fFlipY, g_tp.dwRotation * 90, &g_tp));
     return (DWORD)&g_tp;
 }

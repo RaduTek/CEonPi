@@ -5,6 +5,43 @@ RawFrameBuffer, the DirectDraw YV12 video overlay, the ARGB UI plane, the colour
 32 bpp desktop. Application-facing documentation of the overlay escape: `docs/overlay.md`. Hardware
 video decode (VCHIQ/MMAL) that feeds the overlay: `docs/hwdecode.md`.
 
+## Rotation
+
+One line in `config.txt`, read at power on:
+
+| Setting | Display | Values |
+|---|---|---|
+| `display_lcd_rotate` | DSI | 0, 1, 2, 3 = 0, 90, 180, 270 degrees clockwise |
+| `display_hdmi_rotate` | HDMI | the same |
+| `lcd_rotate` | DSI | 2 = 180 degrees, done by the panel itself; not every panel can (`docs/dsidisplay.md`) |
+
+The firmware turns the whole output: desktop, boot splash, hardware cursor, video overlay, cutout, UI
+plane and OpenGL ES windows. It reports the turned size, so CE runs on an ordinary 1080x1920 screen and
+no driver has rotation code. `dsitouch` and `usbtouch` turn their coordinates
+(`src\sharedinc\raspi_rotate.h`). Mirroring (`0x10000`, `0x20000`) is not supported by them.
+
+180 degrees costs nothing. **90 and 270 cost speed at 1080p**, because the firmware composes each picture
+in memory first. Measured at 60 Hz, 0 degrees against 270:
+
+| | Pi 1 1080p | Pi 1 720p, 270 only | Pi 3 1080p |
+|---|---|---|---|
+| 1080p25 H.264 in a window | 25 -> 14.7 fps | 25 fps | plays, not measured |
+| `glxgears` | 60 -> 17 fps | 50 fps | 60 -> 24 fps |
+| Plane update, average | 1.8 -> 25 ms | not measured | 2 -> 10 ms |
+
+So on a Pi 1 use 720p (`hdmi_group=1`, `hdmi_mode=4`) with 90 or 270. Moving pictures can tear at these
+angles. One plane update can take 100 ms: the reply timeouts in `vc4disp` (`MBOX_ASYNC_POLLS`,
+`OVL_WAIT_MS`, `UI_WAIT_MS`) must stay well above that, or the driver falls back to busy-waiting mailbox
+calls. 1080p video plays rotated with `gpu_mem=64` (Pi 1), but not with an OpenGL ES program next to it.
+
+No property tag returns the angle. `OEMInit` asks with the firmware's text command (`get_config`, tag
+`0x00030080`, `oallib\disprot.c`), logs `[OAL] Display <id> ..., rotate: ...` and answers
+`IOCTL_HAL_MY_GET_DISPLAY_ROTATION`. A name that is not in `config.txt` may come back unanswered; it counts as 0.
+Display id 0 is the DSI display, 2 is HDMI.
+
+For tests, `ignore_lcd=1` makes a Pi with both displays use HDMI
+(`bench.py boot ... --config ignore_lcd=1 --config display_hdmi_rotate=1`).
+
 > Moved verbatim from `CLAUDE.md` on 2026-11-30 (milestone notes D0-D4, V0-V2, planes).
 
 ### Display driver: vc4disp (started 2026-11-23)

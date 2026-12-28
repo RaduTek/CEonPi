@@ -545,7 +545,8 @@ IF BSP_DSITOUCH
    "PanelWidth"=dword:320
    "PanelHeight"=dword:1E0
    ; Orientation (1 = on), applied in this order: swap X and Y, mirror X,
-   ; mirror Y. For a display turned with lcd_rotate in config.txt.
+   ; mirror Y. For a sensor mounted differently from the panel; the driver
+   ; follows the rotation set in config.txt by itself.
    "SwapXY"=dword:0
    "FlipX"=dword:0
    "FlipY"=dword:0
@@ -582,7 +583,8 @@ IF BSP_USBTOUCH
    ; Fingers reported to CE (1..16); 1 = single touch
    "MaxContacts"=dword:A
    ; Orientation (1 = on), applied in this order: swap X and Y, mirror X,
-   ; mirror Y.
+   ; mirror Y. For a sensor mounted differently from the screen; the driver
+   ; follows the rotation set in config.txt by itself.
    "SwapXY"=dword:0
    "FlipX"=dword:0
    "FlipY"=dword:0

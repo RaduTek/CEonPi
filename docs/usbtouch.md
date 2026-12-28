@@ -24,7 +24,7 @@ Registry, `HKLM\Drivers\Touch` (`platform.reg`):
 | Value | Default | Meaning |
 |---|---|---|
 | `MaxContacts` | 10 | Fingers reported to CE, 1..16; 1 = single touch |
-| `SwapXY`, `FlipX`, `FlipY` | 0 | Orientation, applied in this order: swap, mirror X, mirror Y |
+| `SwapXY`, `FlipX`, `FlipY` | 0 | For a sensor mounted differently from the screen, applied in this order: swap, mirror X, mirror Y. Not needed for a [rotated display](display.md#rotation) |
 | `Priority256` | 109 | Report thread priority (tchproxy uses it for its thread too) |
 | `LogTouches` | 0 | All builds: 1 = one line per finger down/up, 2 = also the report descriptor and raw reports |
 
@@ -81,6 +81,8 @@ Details:
 - **Fingers.** Each link collection with X, Y and a tip switch is one finger. X
   and Y are scaled from the logical range in the descriptor to the desktop size
   (firmware tag `0x00040003`) in quarter pixels, marked as calibrated.
+- **Rotation.** The sensor does not turn with the picture. The driver asks the OAL for the angle set in
+  `config.txt` when it loads and turns the coordinates, after `SwapXY`/`FlipX`/`FlipY`.
 - **Frames.** The contact count says how many fingers a frame has. The ELO has
   room for 5 in a report: with more, a second report follows with contact count
   0 and the same scan time. The driver reports a frame when it is complete, and

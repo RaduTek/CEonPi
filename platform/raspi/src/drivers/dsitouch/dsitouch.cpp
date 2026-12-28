@@ -31,6 +31,7 @@
 #include <tchstream.h>
 #include <tchstreamddsi.h>
 #include <image_cfg.h>
+#include <raspi_rotate.h>
 
 //------------------------------------------------------------------------------
 // Firmware property tags (frame buffer group, allowed by the OAL's
@@ -87,6 +88,9 @@ typedef struct {
     DWORD   dwBusOffset;
     DWORD   dwPriority;
     DWORD   dwLogTouches;
+
+    // Clockwise turn of the picture against the sensor, in 90 degree steps
+    DWORD   dwRotation;
 
     // Desktop size (the firmware's physical display size)
     DWORD   dwScreenWidth;
@@ -187,8 +191,10 @@ static void ReadScreenSize(void)
         g_ts.dwScreenHeight = adw[1];
     } else {
         // Assume the panel fills the screen
-        g_ts.dwScreenWidth = g_ts.fSwapXY ? g_ts.dwPanelHeight : g_ts.dwPanelWidth;
-        g_ts.dwScreenHeight = g_ts.fSwapXY ? g_ts.dwPanelWidth : g_ts.dwPanelHeight;
+        BOOL fSwap = (g_ts.fSwapXY != 0) != ((g_ts.dwRotation & 1) != 0);
+
+        g_ts.dwScreenWidth = fSwap ? g_ts.dwPanelHeight : g_ts.dwPanelWidth;
+        g_ts.dwScreenHeight = fSwap ? g_ts.dwPanelWidth : g_ts.dwPanelHeight;
         RETAILMSG(1, (L"DSITOUCH: display size query failed, assuming %ux%u\r\n",
                       g_ts.dwScreenWidth, g_ts.dwScreenHeight));
     }
@@ -265,6 +271,7 @@ static void ToScreen(INT *px, INT *py)
 {
     INT x = *px, y = *py, t;
     INT w = (INT)g_ts.dwPanelWidth, h = (INT)g_ts.dwPanelHeight;
+    DWORD dwX, dwY, dwW, dwH;
 
     if (g_ts.fSwapXY) {
         t = x; x = y; y = t;
@@ -279,8 +286,10 @@ static void ToScreen(INT *px, INT *py)
     if (g_ts.fFlipY)
         y = h - 1 - y;
 
-    *px = x * (INT)g_ts.dwScreenWidth / w;
-    *py = y * (INT)g_ts.dwScreenHeight / h;
+    dwX = x; dwY = y; dwW = w; dwH = h;
+    RaspiRotatePoint(g_ts.dwRotation, &dwX, &dwW, &dwY, &dwH);
+    *px = (INT)(dwX * g_ts.dwScreenWidth / dwW);
+    *py = (INT)(dwY * g_ts.dwScreenHeight / dwH);
 }
 
 static void ReportUp(void)
@@ -296,7 +305,7 @@ static void ProcessFrame(const BYTE *pRegs)
     DWORD nPoints = pRegs[TS_NPOINTS_OFFSET], i, dwEvent, dwId;
     const BYTE *p;
     BOOL fFound = FALSE;
-    INT x = 0, y = 0;
+    INT x = 0, y = 0, xRaw, yRaw;
 
     if (nPoints > TS_MAX_POINTS)
         nPoints = TS_MAX_POINTS;
@@ -319,11 +328,13 @@ static void ProcessFrame(const BYTE *pRegs)
 
     if (fFound) {
         DEBUGMSG(g_ts.dwLogTouches > 1, (L"DSITOUCH: raw %d,%d id %u\r\n", x, y, g_ts.dwId));
+        xRaw = x;
+        yRaw = y;
         ToScreen(&x, &y);
         if (!g_ts.fDown) {
             g_ts.fDown = TRUE;
             Report(TOUCHEVENTF_DOWN | TOUCHEVENTF_INRANGE, x, y);
-            DEBUGMSG(g_ts.dwLogTouches, (L"DSITOUCH: down %d,%d\r\n", x, y));
+            DEBUGMSG(g_ts.dwLogTouches, (L"DSITOUCH: down %d,%d (sensor %d,%d)\r\n", x, y, xRaw, yRaw));
         } else if ((x != g_ts.xLast) || (y != g_ts.yLast)) {
             Report(TOUCHEVENTF_MOVE | TOUCHEVENTF_INRANGE, x, y);
         }
@@ -529,12 +540,17 @@ static void WINAPI TchPdd_PowerDown(DWORD hPddContext)
 extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO *pMddIfc,
                                     TCH_PDD_INTERFACE_INFO *pPddIfc, DWORD hMddContext)
 {
+    RASPI_DISPLAY_ROTATION rot;
+
     if (g_ts.pRegs != NULL) {
         RETAILMSG(1, (L"DSITOUCH: only one instance is supported\r\n"));
         return 0;
     }
 
     ReadRegistry(pszActiveKey);
+    // Not dwPanelRotation: see "Rotation" in docs\dsidisplay.md
+    RaspiGetDisplayRotation(&rot);
+    g_ts.dwRotation = rot.dwRotation;
     ReadScreenSize();
     if (!SetupBuffer())
         return 0;
@@ -550,8 +566,9 @@ extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO
     pPddIfc->pfnPowerDown = TchPdd_PowerDown;
     pPddIfc->pfnPowerUp = TchPdd_PowerUp;
 
-    RETAILMSG(1, (L"DSITOUCH: panel %ux%u -> screen %ux%u, swap %u flip %u/%u, poll %u ms\r\n",
+    RETAILMSG(1, (L"DSITOUCH: panel %ux%u -> screen %ux%u, swap %u flip %u/%u, rotation %u (panel %u), poll %u ms\r\n",
                   g_ts.dwPanelWidth, g_ts.dwPanelHeight, g_ts.dwScreenWidth,
-                  g_ts.dwScreenHeight, g_ts.fSwapXY, g_ts.fFlipX, g_ts.fFlipY, g_ts.dwPollMs));
+                  g_ts.dwScreenHeight, g_ts.fSwapXY, g_ts.fFlipX, g_ts.fFlipY,
+                  rot.dwRotation * 90, rot.dwPanelRotation * 90, g_ts.dwPollMs));
     return (DWORD)&g_ts;
 }

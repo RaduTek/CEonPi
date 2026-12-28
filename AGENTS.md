@@ -306,6 +306,13 @@ controller so keyboards, mice and USB Ethernet work.
   plane below it; HVS ARGB is premultiplied; the firmware's reply does not mean the HVS left the
   old buffer (reuse after a refresh).
 
+## Display rotation - working (Pi 1 and Pi 3)
+- **Read "Rotation" in `docs/display.md`.** `display_lcd_rotate` / `display_hdmi_rotate` in `config.txt`: the
+  firmware turns the desktop, cursor and all planes and reports the turned size. The OAL (`disprot.c`) reads the
+  angle; `dsitouch` and `usbtouch` turn their coordinates (`raspi_rotate.h`).
+- Traps: with `lcd_rotate=2` the firmware turns the DSI touch itself, with `display_lcd_rotate` it does
+  not; 90/270 at 1080p make plane updates take up to 100 ms and video slow on a Pi 1 (use 720p).
+
 ## Hardware video decode (VCHIQ / MMAL) - working (H1-H6)
 - **Read `docs/hwdecode.md`.** `src\drivers\vchiq` (`BSP_VCHIQ`, `SYSINTR_VCHIQ` = 21), MMAL client
   `src\Common\vcmmal`, test app `src\apps\vdectest` (`BSP_VDECTEST`). H.264, MPEG-4 Part 2, H.263,

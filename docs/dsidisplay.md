@@ -36,7 +36,7 @@ Touch registry, `HKLM\Drivers\Touch` (`platform.reg`):
 | Value | Default | Meaning |
 |---|---|---|
 | `PanelWidth`, `PanelHeight` | 800, 480 | The touch controller's coordinate range; samples are scaled from it to the desktop size |
-| `SwapXY`, `FlipX`, `FlipY` | 0 | Orientation, applied in this order: swap, mirror X, mirror Y (for a display turned with `lcd_rotate`) |
+| `SwapXY`, `FlipX`, `FlipY` | 0 | For a sensor mounted differently from the panel, applied in this order: swap, mirror X, mirror Y. Not needed for a [rotated display](display.md#rotation) |
 | `PollMs` | 17 | Poll interval; the firmware copies the controller about 60 times a second |
 | `Priority256` | 109 | Poll thread priority (tchproxy uses it for its thread too) |
 | `LogTouches` | 1 | Debug builds only (`DEBUGMSG`): 0 quiet, 1 one line per finger down/up, 2 also every raw sample |
@@ -74,6 +74,10 @@ the Brightness applet.
   go to the MDD as `TOUCHEVENTF_CALIBRATED` in quarter pixels (tchproxy's
   `SUBPIXEL_ACCURACY` 4), so tchproxy skips its calibration. The desktop size
   comes from the firmware (tag `0x00040003`, physical display size).
+- Rotation ([display.md](display.md#rotation)): with `display_lcd_rotate` the firmware leaves the touch
+  coordinates as the sensor has them, and the driver turns them. With `lcd_rotate=2` the firmware turns
+  them itself, so the driver only logs that setting. **The 5" test panel ignores `lcd_rotate`**: the
+  picture stays upright and the touch is inverted on both axes. Use `display_lcd_rotate=2` there.
 - Power: sampling continues in D0..D2 (so a touch ends the user-idle dimming),
   pauses in D3/D4.
 

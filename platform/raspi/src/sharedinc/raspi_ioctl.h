@@ -178,6 +178,22 @@ typedef struct {
 // the USB interrupt is disabled. Handler: OALIoCtlHalUsbIsoch in usbisoch.c.
 #define IOCTL_HAL_MY_USBISOCH               CTL_CODE(FILE_DEVICE_HAL, 2048+20, METHOD_BUFFERED, FILE_ANY_ACCESS)
 
+// IOCTL_HAL_MY_GET_DISPLAY_ROTATION (kernel mode callers only): how config.txt
+// turns the picture, for the touch drivers (raspi_rotate.h). Output: one
+// RASPI_DISPLAY_ROTATION. Handler: OALIoCtlHalGetDisplayRotation in disprot.c.
+#define IOCTL_HAL_MY_GET_DISPLAY_ROTATION   CTL_CODE(FILE_DEVICE_HAL, 2048+21, METHOD_BUFFERED, FILE_ANY_ACCESS)
+
+#define RASPI_DISPLAY_LCD                   0       // DSI display
+#define RASPI_DISPLAY_HDMI                  2
+#define RASPI_DISPLAY_UNKNOWN               0xFFFFFFFF
+
+typedef struct {
+	DWORD dwDisplay;        // RASPI_DISPLAY_xxx (the firmware's display id)
+	DWORD dwRotation;       // display_lcd_rotate or display_hdmi_rotate:
+	                        // clockwise, in steps of 90 degrees (0..3)
+	DWORD dwPanelRotation;  // lcd_rotate (the panel's own scan direction)
+} RASPI_DISPLAY_ROTATION;
+
 // IOCTL_HAL_MY_STATUS_LED (kernel mode callers only): the board's status
 // (ACT) LED, which the OAL picks from the firmware board revision (led.c).
 // Input RASPI_STATUS_LED_REQ.

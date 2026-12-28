@@ -17,6 +17,11 @@ hdmi_force_hotplug=1
 #hdmi_group=1 	# 0=EDID, 1=CEA, 2=DMT
 #hdmi_mode=4  	# 4=720p, 5=1080i, 16=1080p
 
+# Rotate the picture clockwise: 0=0, 1=90, 2=180, 3=270 degrees.
+# Touch screens follow. 90 and 270 are slow at 1080p on a Pi 1: use 720p.
+#display_lcd_rotate=1	# DSI display
+#display_hdmi_rotate=1	# HDMI
+
 # Composite TV output
 #sdtv_mode=0 	# 0=NTSC, 2=PAL, 16=480p NTSC, 18=576p PAL
 #sdtv_aspect=3 	# 1=4:3, 2=14:9, 3=16:9
