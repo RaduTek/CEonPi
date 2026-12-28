@@ -82,6 +82,23 @@ function New-Folder([string] $path) {
     [void] [System.IO.Directory]::CreateDirectory($path)
 }
 
+# Empties a folder, but keeps it. Windows deletes a folder that is open somewhere
+# (Explorer, a prompt) only when it is closed; one made again right after the
+# delete then disappears, too. What is still listed has not gone yet.
+function Clear-Folder([string] $path) {
+    try {
+        foreach ($e in [System.IO.Directory]::GetFileSystemEntries($path)) {
+            Remove-Item -LiteralPath $e -Recurse -Force
+        }
+        for ($i = 0; $i -lt 50; $i++) {
+            if ([System.IO.Directory]::GetFileSystemEntries($path).Length -eq 0) { return }
+            Start-Sleep -Milliseconds 200
+        }
+    }
+    catch { Stop-Script ("cannot empty " + $path + ": " + $_.Exception.Message) }
+    Stop-Script ("cannot empty " + $path + " (is something in it open?)")
+}
+
 # Maps a CE path ("\Windows\Desktop", "Windows", "") to a folder under sdcard.
 function Get-SdPath([string] $root, [string] $cePath) {
     $p = $cePath -replace '^\\+', '' -replace '\\+$', ''
@@ -151,11 +168,8 @@ function Invoke-MkSdCard {
     }
 
     $sd = [System.IO.Path]::Combine($frd, "sdcard")
-    if ([System.IO.Directory]::Exists($sd)) {
-        try { Remove-Item -LiteralPath $sd -Recurse -Force }
-        catch { Stop-Script ("cannot delete " + $sd + " (is a file in it open?)") }
-    }
     New-Folder $sd
+    Clear-Folder $sd
 
     # Firmware, licence and config.txt from sdboot. The first four are needed to
     # boot at all; the rest of the folder is copied as it is.
@@ -175,6 +189,22 @@ function Invoke-MkSdCard {
         $nBoot++
     }
     Write-Log ([string]$nBoot + " boot files copied from sdboot")
+
+    # OpenGL ES: the default GPU memory (Pi 1: 64 MB, Pi 3: 76 MB) does not hold
+    # the 1080p video decoder and an OpenGL ES program together (docs\opengles.md).
+    # BSP_GPUMEM (MB) sets another size; a gpu_mem line in config.txt wins.
+    if ($env:BSP_GLES -eq "1") {
+        $gpuMem = "96"
+        if ($env:_TGTCPU -eq "ARMV7") { $gpuMem = "128" }
+        if ($env:BSP_GPUMEM -match '^\d+$') { $gpuMem = $env:BSP_GPUMEM }
+        $cfg = [System.IO.Path]::Combine($sd, "config.txt")
+        $text = [System.IO.File]::ReadAllText($cfg, [System.Text.Encoding]::Default)
+        if ($text -notmatch '(?m)^\s*gpu_mem') {
+            $text = $text.TrimEnd() + "`r`n`r`n# Added by mksdcard.ps1: OpenGL ES (BSP_GLES)`r`ngpu_mem=" + $gpuMem + "`r`n"
+            [System.IO.File]::WriteAllText($cfg, $text, [System.Text.Encoding]::Default)
+            Write-Log ("gpu_mem=" + $gpuMem + " added to config.txt (OpenGL ES)")
+        }
+    }
 
     # kernel.img (ARMV6, Pi 1 / Zero) or kernel7.img (ARMV7, Pi 2 / 3): the
     # names the firmware loads by default on those boards, so one card can

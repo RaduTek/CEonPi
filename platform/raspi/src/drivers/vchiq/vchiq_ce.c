@@ -13,9 +13,10 @@
 //    polls the core's events and calls InterruptDone. remote_event_signal
 //    rings the VideoCore through BELL2.
 //  - Bulk transfers: page lists (vchiq_pagelist.h) built from LockPages.
-//    Nothing in the current users needs bulk transfers (MMAL is planned
-//    with zero-copy buffers), so this path is UNTESTED. Receive buffers must
-//    be cache-line aligned (no "fragments" handling).
+//    Used by VCQ1:'s BULK_SEND/BULK_RECV (vchiquser.c, kernel buffers) for
+//    OpenGL ES; verified on a Pi 1 B and a Pi 3 B (gltest). Buffers must be
+//    kernel memory; receive buffers must start on a cache line and own
+//    their last one (no "fragments" handling).
 //  - The Linux autosuspend machinery (vchiq_arm.c) is not ported: use counts
 //    are plain counters, suspend is never requested. The VideoCore's
 //    REMOTE_USE requests are acknowledged by a small keep-alive thread, as
@@ -341,9 +342,10 @@ VCHIQ_STATUS_T vchiq_prepare_bulk_data(VCHIQ_BULK_T *bulk,
 
     if (memhandle != VCHI_MEM_HANDLE_INVALID || size <= 0) return VCHIQ_ERROR;
 
-    // A receive into a partial cache line would need the fragments copy
-    // (FreeBSD create_pagelist / free_pagelist); not done here.
-    if (dir == VCHIQ_BULK_RECEIVE && (((addr | (DWORD)size) & (CACHE_LINE_SIZE - 1)) != 0)) {
+    // A receive into a shared cache line would need the fragments copy
+    // (FreeBSD create_pagelist / free_pagelist); not done here. The start is
+    // checked; the caller must own the whole last line when size is odd.
+    if (dir == VCHIQ_BULK_RECEIVE && (addr & (CACHE_LINE_SIZE - 1)) != 0) {
         vchiq_ce_log("bulk receive at 0x%08x, %d bytes: not cache-line aligned "
             "(not supported)", addr, size);
         return VCHIQ_ERROR;

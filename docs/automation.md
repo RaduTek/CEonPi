@@ -12,6 +12,9 @@ and collects the logs, screenshots and HDMI video of the run:
 3. **Power cycle:** a smart plug switches the Pi off and on. UART log and HDMI recording start.
 4. **Network boot:** the Pi loads the firmware and kernel from the build's `sdcard` folder on the
    PC. The SD card stays in the Pi, as the root of the CE file system (`docs/sdroot.md`).
+   **Only the boot files come over the network.** The other files of `sdcard` (shortcuts, `Program Files`,
+   modules moved out of the image with `BSP_SDOFFLOAD`) have to be copied to the card by hand or with
+   `bench.py put` when they change.
 5. **Boot check:** the kernel starts, the display driver loads, the USB hub comes up at high speed
    and CE answers ping.
 6. **Tests:** `testagent.exe` on the Pi runs the test programs and takes a screenshot; the capture
@@ -240,6 +243,19 @@ In the VM, start `utils\vmbuild.bat` and leave its window open. Then, on the PC:
   job while it sees another build.
 - Exit code: 0 built, 1 failed (the error lines are printed), 2 no answer from the VM. The logs are in
   `temp/build`, one folder per job.
+- Subprojects of the OS design are built by `full` and `bsp`. Platform Builder goes on after an error in one and still makes
+  an image; `vmbuild.py` then reports the build as failed.
+
+## Other OS designs
+`vmbuild.py`, `netboot.py` and `bench.py` (`boot`, `test`) take `--design NAME` for an OS design outside this repository:
+1. Copy `utils/designs.conf.example` to `utils/designs.conf` (gitignored) and add `NAME = path of the .pbxml`, relative to this
+   repository. The path must be right on the PC and in the VM. Restart `vmbuild.bat`.
+2. If the design has no desktop, put a `design.conf` beside the `.pbxml`: section `[up]` with `file` (on the Pi) and `text`. The image
+   counts as up once the file has the text. Without it the bench waits for the taskbar.
+
+The configurations are `Release`, `Checked`, `Debug` and `Test`; `Test` is for a design whose `Release` has no test agent. With a
+`design.conf` the video test is skipped and a desktop of one colour is accepted: look at `overview.png`. The first build of a design
+has to be `full`.
 
 ## Network boot without the bench
 

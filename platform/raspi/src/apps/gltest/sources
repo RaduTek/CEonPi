@@ -1,0 +1,16 @@
+# OpenGL ES firmware probe (src\apps\gltest, gltest.exe).
+#
+# Console app: checks that the VideoCore firmware's OpenGL ES server answers
+# through vchiq.dll (VCQ1:); see gltest.cpp. Needs BSP_VCHIQ=1 and the
+# full start.elf (start_cd.elf has no GL server).
+
+TARGETNAME=gltest
+TARGETTYPE=PROGRAM
+EXEENTRY=mainWCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    gltest.cpp

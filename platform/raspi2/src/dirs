@@ -5,3 +5,4 @@ DIRS= common \
 	drivers \
 	apps    \
 	dshow   \
+	gles    \

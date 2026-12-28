@@ -26,11 +26,10 @@ import sys
 import threading
 import time
 
-RELDIR = os.path.normpath(os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), os.pardir,
-    "projects", "RaspiCE", "RaspiCE", "RelDir"))
+sys.dont_write_bytecode = True      # no __pycache__ in the repo
+import designs
+
 CONF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "bench.conf")
-CPU = {"raspi1": "ARMV6", "raspi2": "ARMV7"}
 
 # MAC prefixes of the Raspberry Pi Foundation / Raspberry Pi Trading.
 PI_OUIS = ("b8:27:eb", "dc:a6:32", "e4:5f:01", "28:cd:c1", "d8:3a:dd", "2c:cf:67")
@@ -391,9 +390,10 @@ def main():
     except (configparser.Error, ValueError) as e:
         sys.exit("netboot: %s: %s" % (CONF, e))
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("bsp", nargs="?", choices=sorted(CPU), default="raspi2")
+    ap.add_argument("bsp", nargs="?", choices=sorted(designs.CPU), default="raspi2")
     ap.add_argument("config", nargs="?", default="Release",
-                    choices=("Release", "Checked", "Debug"))
+                    choices=designs.CONFIGS)
+    ap.add_argument("--design", default=designs.DEFAULT, help="OS design (default %(default)s)")
     ap.add_argument("--root", help="folder to serve instead of the build's sdcard folder")
     ap.add_argument("--ip", help="address of this PC on the Pi's network")
     ap.add_argument("--window", type=int, default=conf_window, choices=range(1, 17), metavar="N",
@@ -403,8 +403,10 @@ def main():
     if not 1 <= args.window <= 16:
         sys.exit("netboot: window must be 1 to 16")
 
-    root = args.root or os.path.join(
-        RELDIR, "%s_%s_%s" % (args.bsp, CPU[args.bsp], args.config), "sdcard")
+    try:
+        root = args.root or designs.load(args.design).card(args.bsp, args.config)
+    except designs.DesignError as e:
+        sys.exit("netboot: %s" % e)
     if not os.path.isfile(os.path.join(root, "start.elf")):
         sys.exit("netboot: no start.elf in %s (was the image made?)" % root)
     ip = args.ip or conf_ip or default_ip()

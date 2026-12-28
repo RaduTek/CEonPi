@@ -30,6 +30,8 @@ src\drivers\vchiq
 src\drivers\vc4disp
 src\drivers\vcaudio
 src\apps\vdectest
+src\apps\gltest
+src\gles
 src\apps\vcaudiocpl
 src\drivers\cir
 src\drivers\pl011ser

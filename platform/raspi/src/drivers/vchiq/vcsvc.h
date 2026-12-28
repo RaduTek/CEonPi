@@ -74,7 +74,7 @@ void VcsmSetReleasedCallback(VCSM_RELEASED_FN pfn);
 //------------------------------------------------------------------------------
 // User-mode interface (vchiquser.c): VCQ_Open/Close/IOControl
 //
-BOOL  VcqUserInit(void);
+BOOL  VcqUserInit(DWORD dwKeepKB);
 DWORD VcqUserOpen(void);
 BOOL  VcqUserClose(DWORD hOpen);
 BOOL  VcqUserIoControl(DWORD hOpen, DWORD dwCode, PBYTE pBufIn, DWORD dwLenIn,

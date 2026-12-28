@@ -108,6 +108,10 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GdiBench:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:MemTest:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Gles:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesXaml:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesTest:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlxGears:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DiskTest:raspi1" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
@@ -233,6 +237,10 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:Gles:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesXaml:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesTest:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:GlxGears:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
       <BuildOptionCollection Name="BuildOptions" EnforceUniqueItems="True">

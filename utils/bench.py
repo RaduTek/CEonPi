@@ -50,6 +50,7 @@ import time
 sys.dont_write_bytecode = True      # no __pycache__ in the repo
 import agent
 import capture
+import designs
 import netboot
 import playback
 import tone
@@ -253,8 +254,9 @@ class Tests(threading.Thread):
     thread keeps following the UART. results: (name, passed/failed/skipped,
     seconds, text)."""
 
-    def __init__(self, run, config, args):
+    def __init__(self, run, config, args, design):
         super().__init__(daemon=True)
+        self.design = design
         self.run_log, self.config, self.args = run, config, args
         self.recorder = None        # set by boot()
         self.key = setting(config, "agent", "key")
@@ -314,11 +316,22 @@ class Tests(threading.Thread):
         end = time.monotonic() + DESKTOP_TIMEOUT_S
         while True:
             values = agent.info(self.address, self.key)
-            if values["desktop"] == "1":
+            if self.is_up(values):
                 return "up, uptime %.0f s" % (int(values["uptime_ms"]) / 1000)
             if time.monotonic() > end:
-                raise TestFailed("no taskbar after %d s" % DESKTOP_TIMEOUT_S)
+                raise TestFailed("%s after %d s" % (
+                    'no "%s" in %s' % (self.design.up_text, self.design.up_file)
+                    if self.design.up_file else "no taskbar", DESKTOP_TIMEOUT_S))
             time.sleep(1)
+
+    def is_up(self, values):
+        if not self.design.up_file:
+            return values["desktop"] == "1"
+        try:
+            data = agent.get(self.address, self.key, self.design.up_file)
+        except agent.AgentError:        # not there yet
+            return False
+        return self.design.up_text.encode() in data
 
     def program(self, line, may_be_missing):
         try:
@@ -343,6 +356,8 @@ class Tests(threading.Thread):
         picture = agent.capture(self.address, self.key)
         agent.save(os.path.join(self.run_log.folder, "screenshot.png"), agent.png(*picture))
         if agent.is_blank(*picture):
+            if self.design.up_file:         # its program may draw with OpenGL ES only
+                return "%dx%d, one colour: see overview.png" % picture[:2]
             raise TestFailed("the screen has only one colour")
         return "%dx%d" % picture[:2]
 
@@ -352,6 +367,8 @@ class Tests(threading.Thread):
         recorder = self.recorder
         if not recorder:
             raise TestSkipped("no video capture")
+        if self.design.up_file:
+            raise TestSkipped("no Start menu in this OS design")
         esc = [agent.parse_chord("esc")]
         for attempt in range(2):
             before = recorder.wait_picture()
@@ -450,7 +467,8 @@ class Run:
 def build(args):
     """Builds in the VM. Returns False if the build failed."""
     start = time.monotonic()
-    passed, message, jobdir = vmbuild.run(args.build, args.bsp, args.config)
+    passed, message, jobdir = vmbuild.run(args.build, args.bsp, args.config,
+                                          design=args.design)
     print("build %s: %s, %d s %s" % (args.build, "PASSED" if passed else "FAILED",
                                      time.monotonic() - start, message))
     if not passed:
@@ -533,8 +551,8 @@ def play_command(args, config):
 
 
 def boot(args, config, with_tests=False):
-    root = os.path.join(netboot.RELDIR, "%s_%s_%s" % (
-        args.bsp, netboot.CPU[args.bsp], args.config), "sdcard")
+    design = designs.load(args.design)
+    root = design.card(args.bsp, args.config)
     if not args.sd and not os.path.isfile(os.path.join(root, "start.elf")):
         raise BenchError("no start.elf in %s (was the image made?)" % root)
     options = args.cmdline or ""
@@ -548,10 +566,11 @@ def boot(args, config, with_tests=False):
 
     # Everything that can fail on the PC comes before the power is touched.
     with open_port(config) as port:
-        run = Run(os.path.join(REPO, "temp", "runs", "%s-%s-%s%s%s" % (
-            time.strftime("%Y%m%d-%H%M%S"), args.bsp, args.config,
+        run = Run(os.path.join(REPO, "temp", "runs", "%s%s-%s-%s%s%s" % (
+            time.strftime("%Y%m%d-%H%M%S"),
+            "" if args.design == designs.DEFAULT else "-" + args.design, args.bsp, args.config,
             "-sd" if args.sd else "", "-test" if with_tests else "")))
-        tests = Tests(run, config, args) if with_tests else None
+        tests = Tests(run, config, args, design) if with_tests else None
         if tests and args.play:
             playback.excerpt(args.play, os.path.join(run.folder, "clip.mp4"), PLAY_SECONDS)
         if not args.sd:
@@ -838,7 +857,8 @@ def add_agent_parsers(sub):
 
 def add_boot_arguments(b):
     b.add_argument("bsp", choices=("raspi1", "raspi2"))
-    b.add_argument("config", choices=("Release", "Checked", "Debug"))
+    b.add_argument("config", choices=designs.CONFIGS)
+    b.add_argument("--design", default=designs.DEFAULT, help="OS design (default %(default)s)")
     b.add_argument("--force", action="store_true", help=FORCE_HELP)
     b.add_argument("--sd", action="store_true",
                    help="do not serve the image, the Pi boots from its SD card")
@@ -925,8 +945,8 @@ def main():
         else:
             plug.set(True)
         return 0
-    except (BenchError, agent.AgentError, vmbuild.VmError, capture.CaptureError,
-            OSError) as e:
+    except (BenchError, agent.AgentError, vmbuild.VmError, designs.DesignError,
+            capture.CaptureError, OSError) as e:
         print("bench: %s" % e, file=sys.stderr)
         return 2
 

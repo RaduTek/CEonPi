@@ -270,6 +270,17 @@ VCHIQ_STATUS_T vchiq_open_service(
 	const VCHIQ_SERVICE_PARAMS_T *params,
 	VCHIQ_SERVICE_HANDLE_T       *phandle)
 {
+	return vchiq_open_service_as(instance, params, phandle,
+		(int)(uintptr_t)current);
+}
+
+/* CEonPi: with the client id given by the caller */
+VCHIQ_STATUS_T vchiq_open_service_as(
+	VCHIQ_INSTANCE_T              instance,
+	const VCHIQ_SERVICE_PARAMS_T *params,
+	VCHIQ_SERVICE_HANDLE_T       *phandle,
+	int                           client_id)
+{
 	VCHIQ_STATUS_T   status = VCHIQ_ERROR;
 	VCHIQ_STATE_T   *state = instance->state;
 	VCHIQ_SERVICE_T *service = NULL;
@@ -290,8 +301,7 @@ VCHIQ_STATUS_T vchiq_open_service(
 
 	if (service) {
 		*phandle = service->handle;
-		status = vchiq_open_service_internal(service,
-		    (uintptr_t)current);
+		status = vchiq_open_service_internal(service, client_id);
 		if (status != VCHIQ_SUCCESS) {
 			vchiq_remove_service(service->handle);
 			*phandle = VCHIQ_SERVICE_HANDLE_INVALID;

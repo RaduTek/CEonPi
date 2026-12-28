@@ -186,7 +186,8 @@ controller so keyboards, mice and USB Ethernet work.
   `splash.bmp` + marquee bar (`ldbar.bmp`/`ldfill.bmp`, animated from the Timer 3 tick ISR, stopped
   by `ddi.c` `SetMode`); in on-screen log mode (KITL / `BSP_USEVIDASDEBUGPORT=1`) only `splashsm.bmp`
   top-left, with the full-width console scrolling below it. The BMPs are uncompressed (`U`) FILES
-  entries in `platform.bib`.
+  entries in `platform.bib`. `BSP_NOSPLASHBAR=1` (environment variable, no catalog item) leaves the bar
+  out: makeimg only, the OAL draws no bar when its files are missing.
 
 ## Pi 2/3 BSP (`raspi2`) - working on a Pi 3: SD root, USB, Ethernet, apps, VideoCore
 - **Read `docs/raspi2.md`.** BCM2836/2837, ARMV7 (Cortex-A7 / A53 in AArch32), test boards two
@@ -313,6 +314,22 @@ controller so keyboards, mice and USB Ethernet work.
   **before** its FREE is sent; elementary streams are read in 64 KB chunks; the decoder does not
   answer EOS for VC-1/MPEG-4 (time out). MPEG-2/VC-1 need a firmware licence; the user's local
   `start.elf` patch must never be committed (`LICENCE.broadcom`).
+
+## OpenGL ES 2.0 (`src\gles`) - working: windows, off-screen, Silverlight
+- **Read `docs/opengles.md`.** `libEGL.dll` (Broadcom's client from Raspberry Pi userland + our CE
+  layers, all state) and `libGLESv2.dll` (jump stubs) over `vchiq.dll`; the GL server is in
+  `start.elf` (not in `start_cd.elf`). Items `BSP_GLES`, `BSP_XRPLUGIN_OPENGL`
+  (Microsoft's Silverlight renderer on it), `BSP_GLXGEARS`, `BSP_GLESTEST` (`glestest`, `glesbench`,
+  `slbench`, `gltest`).
+- A window surface is a dispmanx plane above the desktop and video (`ce_window.cpp`): it covers menus and
+  dialogs, and screenshots do not show it (use `bench.py capture`).
+- `mksdcard.ps1` adds `gpu_mem=96` (Pi 1) or `128` (Pi 3) to `config.txt` with `BSP_GLES` (1080p video +
+  OpenGL ES do not fit in the default: decoder `ENOSPC`). `glGetError` is answered locally when nothing can have failed; with the Silverlight
+  renderer loaded, errors of drawing calls come up to a frame late.
+- Traps: the firmware compiles shaders at link time (`GL_COMPILE_STATUS` is always 1); a process
+  cannot end while a thread of it waits in `IOCTL_VCHIQ_MSG_RECV` (no `INFINITE` in background
+  threads); unlimited window swaps make the firmware lose vc4disp plane updates (`SWAP_MIN_MS`); the
+  DLLs' ordinals must stay Microsoft's; upstream files stay as unchanged as possible (list in `src\gles\README.txt`).
 
 ## DirectShow filters - in progress (2026-11-30)
 - **Read `docs/dshow.md`** (state, what CE 7's splitters deliver, build traps, the open fdk-aac

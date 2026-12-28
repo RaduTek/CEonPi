@@ -1,0 +1,17 @@
+# slbench.exe: Silverlight for Windows Embedded animation test
+# (src\gles\slbench). In the image with BSP_GLESTEST=1. Loads the runtime
+# (SYSGEN_XAML_RUNTIME) at run time, so it builds without it.
+
+TARGETNAME=slbench
+TARGETTYPE=PROGRAM
+EXEENTRY=mainWCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ole32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\oleaut32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\uuid.lib \
+
+SOURCES= \
+    slbench.cpp
