@@ -134,6 +134,8 @@ networks and in test images.
     python utils\bench.py boot raspi1 Release_Test --reset-registry [system|all]
     python utils\bench.py boot raspi1 Release_Test --cmdline "ce.xyz=1"
 
+`--config "display_hdmi_rotate=1"` adds a line to the served `config.txt`, also for this boot only (repeatable; network boot, not with `--sd`).
+
 The bench serves a `cmdline.txt` for this boot only (network boot, not with `--sd`). The OAL (`cmdline.c`) reads it and logs every
 option that starts with `ce.`. On an SD card the file works too, but at every boot until it is removed.
 
@@ -290,7 +292,7 @@ has to be `full`.
 
 Serves the image and records nothing. Leave it running and power cycle the Pi by hand; it picks up a new
 image by itself. `--ip` selects the network interface, `--root` serves another folder, `--cmdline`
-sets the options for `cmdline.txt`.
+sets the options for `cmdline.txt`, `--config` adds a line to `config.txt`.
 
 ## If it does not boot
 

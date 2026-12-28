@@ -187,6 +187,13 @@ class FileStore:
                 hit = self.cache[path] = (key, data)
             return hit[1]
 
+    def add_config(self, lines):
+        """Serves the folder's config.txt with these lines at its end."""
+        path = self.resolve("config.txt")
+        text = self.read(path) if path else b""
+        self.extra["config.txt"] = text.rstrip() + b"".join(
+            b"\r\n" + s.encode("ascii") for s in ["", "[all]"] + lines) + b"\r\n"
+
     def preload(self):
         for name in sorted(os.listdir(self.root)):
             path = os.path.join(self.root, name)
@@ -399,6 +406,8 @@ def main():
     ap.add_argument("--window", type=int, default=conf_window, choices=range(1, 17), metavar="N",
                     help="send up to N blocks ahead (1-16, 1 = standard TFTP; default here %(default)s)")
     ap.add_argument("--cmdline", help="text to serve as cmdline.txt")
+    ap.add_argument("--config", dest="config_lines", action="append", metavar="LINE",
+                    help="one more line for config.txt, such as display_hdmi_rotate=1; repeatable")
     args = ap.parse_args()
     if not 1 <= args.window <= 16:
         sys.exit("netboot: window must be 1 to 16")
@@ -414,6 +423,8 @@ def main():
     store = FileStore(root)
     if args.cmdline:
         store.extra["cmdline.txt"] = args.cmdline.encode("ascii") + b"\n"
+    if args.config_lines:
+        store.add_config(args.config_lines)
     log("serving %s" % store.root)
     for name in ("kernel.img", "kernel7.img"):
         path = os.path.join(root, name)
