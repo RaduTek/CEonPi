@@ -8,8 +8,7 @@
 #   - every file in sdboot (platform\raspi\files\sdboot, reached through the
 #     BSP's files\sdboot junction and copied to the release dir by
 #     Copy Files to Release Directory): the Raspberry Pi firmware
-#     (bootcode.bin, start.elf, fixup.dat, the cut-down start_cd.elf /
-#     fixup_cd.dat), LICENCE.broadcom and our config.txt.
+#     (bootcode.bin, start.elf, fixup.dat), LICENCE.broadcom and our config.txt.
 #   - sdcard\kernel.img (ARMV6) or sdcard\kernel7.img (ARMV7): nk.nb0 cut at
 #     the real image end (see below).
 #     nk.nb0 itself stays in place.

@@ -54,6 +54,7 @@ public:
     DWORD   dwPriority;
     DWORD   dwLog;
 
+    DWORD   dwRotation;                 // the picture's turn, 90 degree steps clockwise
     DWORD   dwScreenWidth;
     DWORD   dwScreenHeight;
 

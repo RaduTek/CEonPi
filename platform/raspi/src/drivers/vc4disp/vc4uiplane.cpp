@@ -49,8 +49,8 @@
 #define UI_PLANE_ID             2
 #define UI_LAYER_ABOVE_OVL      2           // m_ovlLayer (fb+1) + 2 = fb+3
 
-#define UI_WAIT_MS              100
-#define UI_DESTROY_WAIT_MS      300
+#define UI_WAIT_MS              500
+#define UI_DESTROY_WAIT_MS      1000
 
 //------------------------------------------------------------------------------
 //

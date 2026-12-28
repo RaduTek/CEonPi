@@ -30,13 +30,15 @@ echo Selected: %BSP%
 echo.
 
 echo Select build variant:
-choice /c CDR /n /m "[C]hecked, [D]ebug or [R]elease? "
-if errorlevel 3 (
-    set "CFG=Release"
+choice /c 1234 /n /m "[1] Release, [2] Checked, [3] Release_Test or [4] Checked_Test? "
+if errorlevel 4 (
+    set "CFG=Checked_Test"
+) else if errorlevel 3 (
+    set "CFG=Release_Test"
 ) else if errorlevel 2 (
-    set "CFG=Debug"
-) else (
     set "CFG=Checked"
+) else (
+    set "CFG=Release"
 )
 set "SRC=%BASE%\%BSP%_%CFG%\sdcard"
 echo Selected: %CFG%

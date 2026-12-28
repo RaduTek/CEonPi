@@ -18,6 +18,12 @@ BuildARMV*.dat
 bldsys.out
 /temp
 
+# Distribution files made by utils/release.py
+/release/
+
+# Python bytecode
+__pycache__/
+
 # Other files
 Thumbs.db
 

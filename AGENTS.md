@@ -55,7 +55,9 @@ controller so keyboards, mice and USB Ethernet work.
   `platform/raspi2`: the BCM2836/2837 BSP (Pi 2, 3; ARMV7), in bring-up (see "Pi 2/3 BSP" below).
   `platform/raspi`: code shared by both (see "Shared code"). `projects/RaspiCE`: the OS design, with
   configurations for both BSPs (`raspi1 ARMV6 ...`, `raspi2 ARMV7 ...`); OS components are shared,
-  each configuration selects its own BSP catalog items.
+  each configuration selects its own BSP catalog items. `Release` and `Checked` are for distribution
+  (`utils\release.py`); `Release_Test` and `Checked_Test` are the same plus the test agent, for the
+  bench. Change catalog items in both of a pair. There is no Debug configuration.
   The BSP was called `raspi2` (ARMV6) until 2026-12-03; an OS design still naming `raspi2`
   would pick up the ARMV7 BSP. Paths below are relative to `platform/raspi1/`.
 - **Shared code:** a folder in `platform/raspi` reaches a BSP through a directory junction at the
@@ -104,7 +106,7 @@ controller so keyboards, mice and USB Ethernet work.
   neither the image is headless (untested). `BSP_NODISPLAY` (standard, `common.bib`/`.reg`) stays the
   outer gate. `BSP_NOUSB` is a **standard** variable read by the public `common.bib`/`common.reg`
   (drops the whole USB stack), so keep it as an outer gate, never repurpose it. The sample design
-  `projects/RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in all three configurations.
+  `projects/RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in every configuration.
   Video/media items: `BSP_VCHIQ`, `BSP_VDECTEST`, `BSP_VID32`, the DirectShow items
   `BSP_DSPROBE`, `BSP_DSHOW_VCVDEC`, `BSP_DSHOW_AACDEC`; audio is a choose-one group (`Device Drivers\Audio`):
   `BSP_VCAUDIO` (VideoCore, HDMI + analog) or `BSP_AUDIO` (PWM, analog only, no VCHIQ) (see the
@@ -165,8 +167,8 @@ controller so keyboards, mice and USB Ethernet work.
   (256 MB) with `gpu_mem=32` -> RAM ends at ~`0x8E000000`, ~199 MB for CE (was ~103 MB); Pi Zero
   (512 MB) with default GPU memory -> ~422 MB. The `[OAL]` log line from `OEMInit` is not in the KITL
   log (KITL is not connected yet); confirm from the kernel's `Total Memory Sections` line.
-  `gpu_mem=16` does not boot with only `start.elf`/`fixup.dat` on the card (LED 4 flashes; probably
-  needs the cut-down `start_cd.elf`/`fixup_cd.dat`, untested).
+  `gpu_mem=16` does not boot with only `start.elf`/`fixup.dat` on the card (LED 4 flashes). The
+  firmware's cut-down `start_cd.elf`/`fixup_cd.dat` are left out on purpose: we need the GPU memory.
 - Status (ACT) LED: heartbeat, 1 s on / 1 s off (`docs/statusled.md`). `OALLedInit` (`led.c`)
   picks it from the firmware board revision: GPIO16 active low (Pi 1 A/B), GPIO47 (B+/A+/Pi 2;
   active low on the Zero), GPIO29 (Pi 3 B+), toggled by the tick ISR; on the Pi 3 B it is
@@ -259,10 +261,10 @@ controller so keyboards, mice and USB Ethernet work.
 - **Read `docs/automation.md`** (the flow, everyday commands, setup, reference).
   `python utils\netboot.py raspi2 Checked --window 16` serves the build's `sdcard` folder; the Pi's
   card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
-- **`python utils\bench.py test raspi2 Release --build bsp`** builds, boots and runs `cputest`,
+- **`python utils\bench.py test raspi2 Release_Test --build bsp`** builds, boots and runs `cputest`,
   `memtest`, `--run "program args"` and a screenshot (2 min, exit code 0 = passed). The run's folder
   has `overview.png`: the HDMI output from power on, from the capture card (OBS must be closed).
-- `python utils\bench.py boot raspi2 Release` power cycles the Pi, serves the image, logs the UART to
+- `python utils\bench.py boot raspi2 Release_Test` power cycles the Pi, serves the image, logs the UART to
   `temp/runs` and gives a verdict. It first shuts a running CE down through `testagent.exe`
   (`BSP_TESTAGENT`; `bench.py info|restart|pair|run|start|get|put|screenshot|keys|type|mouse`; from
   Git Bash with `MSYS_NO_PATHCONV=1`). `put` + `run` try a new exe without a new image.
@@ -303,6 +305,13 @@ controller so keyboards, mice and USB Ethernet work.
   **only one "Set plane" tag per mailbox message** works; the firmware framebuffer never shows a
   plane below it; HVS ARGB is premultiplied; the firmware's reply does not mean the HVS left the
   old buffer (reuse after a refresh).
+
+## Display rotation - working (Pi 1 and Pi 3)
+- **Read "Rotation" in `docs/display.md`.** `display_lcd_rotate` / `display_hdmi_rotate` in `config.txt`: the
+  firmware turns the desktop, cursor and all planes and reports the turned size. The OAL (`disprot.c`) reads the
+  angle; `dsitouch` and `usbtouch` turn their coordinates (`raspi_rotate.h`).
+- Traps: with `lcd_rotate=2` the firmware turns the DSI touch itself, with `display_lcd_rotate` it does
+  not; 90/270 at 1080p make plane updates take up to 100 ms and video slow on a Pi 1 (use 720p).
 
 ## Hardware video decode (VCHIQ / MMAL) - working (H1-H6)
 - **Read `docs/hwdecode.md`.** `src\drivers\vchiq` (`BSP_VCHIQ`, `SYSINTR_VCHIQ` = 21), MMAL client
@@ -452,8 +461,8 @@ controller so keyboards, mice and USB Ethernet work.
   first touch test); tchproxy is gated by `CE_MODULES_TOUCH` alone.
 
 ## USB HID multitouch (`usbtouch`) - working on a Pi 1 and a Pi 3 (2026-12-26)
-- **Read `docs/usbtouch.md`.** `src\drivers\usbtouch` (`BSP_USBTOUCH`, choose-one with
-  `BSP_DSITOUCH`): one DLL that is both a HID client (`usbhid.dll`, `Drivers\HID\LoadClients\...\13_4`)
+- **Read `docs/usbtouch.md`.** `src\drivers\usbtouch` (`BSP_USBTOUCH`; with
+  `BSP_DSITOUCH` too, it hands over to `dsitouch.dll` if that finds a panel at boot): one DLL that is both a HID client (`usbhid.dll`, `Drivers\HID\LoadClients\...\13_4`)
   and a touch stream PDD (`Drivers\Touch`, loaded also without a monitor). Tested with an ELO
   monitor (10 fingers, 5 per report). `LogTouches`=2 logs the descriptor and raw reports.
 - Traps: every finger that is down must be in each sample set; feature reports need their report
@@ -506,7 +515,7 @@ projects all drive the USB controller. For the SD host, FreeBSD `bcm2835_sdhci.c
   release dir* step (`NMAKE ... U1077: 'if'`, no `LNK` lines) while the link itself reports
   `0 Errors`: an active **KITL connection holds a lock on the release-dir DLL**. Stop the
   KITL/debugger connection, then rebuild. Confirm by comparing the cesysgen target DLL timestamp
-  (newer) with the one in `...\RelDir\raspi1_ARMV6_Debug\` (stale).
+  (newer) with the one in `...\RelDir\raspi1_ARMV6_Checked\` (stale).
 - `U1073: don't know how to make '...\cesysgen\oak\lib\<cpu>\<cfg>\oemmain.lib'` in `oalexe`:
   a BSP-only build (`blddemo -qbsp`: Build Current BSP and Subprojects, Sysgen BSP) ran after a
   catalog item or SYSGEN change. blddemo sees "Sysgen or _TGT setting's changed", cleans the

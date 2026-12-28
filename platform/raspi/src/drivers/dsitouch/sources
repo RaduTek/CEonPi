@@ -9,7 +9,7 @@ TARGETNAME=dsitouch
 TARGETTYPE=DYNLINK
 # The MDD has DllMain
 DLLENTRY=_DllMainCRTStartup
-DEFFILE=$(_COMMONOAKROOT)\inc\tchstream.def
+DEFFILE=dsitouch.def
 
 SOURCELIBS= \
     $(_COMMONOAKROOT)\lib\$(_CPUINDPATH)\tchstreammdd.lib \

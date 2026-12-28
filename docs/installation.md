@@ -5,8 +5,6 @@ This is very easy. An SD card of any size is needed, formatted to a single FAT p
     bootcode.bin       Raspberry Pi firmware
     start.elf          Raspberry Pi firmware
     fixup.dat          Raspberry Pi firmware
-    start_cd.elf       cut-down firmware, used with gpu_mem=16
-    fixup_cd.dat       cut-down firmware, used with gpu_mem=16
     LICENCE.broadcom   firmware licence
     config.txt
     kernel.img

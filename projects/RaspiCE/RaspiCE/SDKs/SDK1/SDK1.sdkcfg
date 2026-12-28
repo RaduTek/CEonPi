@@ -62,11 +62,11 @@
 			<Property NAME="TCP/IP">{D8E78E43-D8D6-4e57-8AD4-2164254C16D5}</Property>
 		</PropertyBag>
 	</PropertyBag>
-	<Property NAME="SDK name">RaspiCE_Pi2</Property>
-	<Property NAME="Product name">RaspiCE_Pi2</Property>
-	<Property NAME="MSI file">%pbworkspaceroot%\SDKs\SDK1\MSI\RaspiCE_Pi2.msi</Property>
+	<Property NAME="SDK name">RaspiCE_Pi1</Property>
+	<Property NAME="Product name">RaspiCE_Pi1</Property>
+	<Property NAME="MSI file">%pbworkspaceroot%\SDKs\SDK1\MSI\RaspiCE_Pi1.msi</Property>
 	<Property NAME="Locale">1033</Property>
-	<Property NAME="Product GUID">{b1b5c2bd-97d7-4d57-93a2-08901b2179ba}</Property>
+	<Property NAME="Product GUID">{668818d2-adcc-404e-ad8a-b3d21a3477d4}</Property>
 	<Property NAME="Product version">1.0.0</Property>
 	<Property NAME="Manufacturer">RaduTek</Property>
 	<Property NAME="Manufacturer Website">http://radutek.uk</Property>
@@ -118,4 +118,4 @@
 	</PropertyBag>
 	<PropertyBag NAME="CPU Configs"/>
 	<PropertyBag NAME="CPUs"/>
-	<PropertyBag NAME="Added Files"/><PropertyBag NAME="CPU Families"><PropertyBag NAME="ARMV6"><Property NAME="Included">0</Property><Property NAME="Configuration"></Property></PropertyBag><PropertyBag NAME="ARMV7"><Property NAME="Included">1</Property><Property NAME="Configuration">raspi2 ARMV7 Release</Property></PropertyBag></PropertyBag></Root>
+	<PropertyBag NAME="Added Files"/><PropertyBag NAME="CPU Families"><PropertyBag NAME="ARMV6"><Property NAME="Included">1</Property><Property NAME="Configuration">raspi1 ARMV6 Release</Property></PropertyBag><PropertyBag NAME="ARMV7"><Property NAME="Included">0</Property><Property NAME="Configuration"></Property></PropertyBag></PropertyBag></Root>

@@ -77,8 +77,8 @@
 #define OVL_PLANE_ID            1
 
 // Longest wait for the firmware to answer a plane update
-#define OVL_WAIT_MS             100
-#define OVL_DESTROY_WAIT_MS     300
+#define OVL_WAIT_MS             500
+#define OVL_DESTROY_WAIT_MS     1000
 
 // Black: Y 16, U and V 128 (BT.601 limited range)
 #define OVL_BLACK_Y             0x10101010

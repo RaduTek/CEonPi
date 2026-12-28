@@ -361,8 +361,6 @@ IF BSP_SDHOST
    "\\bootcode.bin"=dword:0
    "\\start.elf"=dword:0
    "\\fixup.dat"=dword:0
-   "\\start_cd.elf"=dword:0
-   "\\fixup_cd.dat"=dword:0
    "\\config.txt"=dword:0
    "\\kernel.img"=dword:0
    "\\overlays"=dword:0
@@ -529,6 +527,9 @@ ENDIF BSP_CIR
 ; (BSP_DSITOUCH) and "Backlight: DSI display (firmware)" (BSP_DSIBACKLIGHT).
 ; See docs\dsidisplay.md.
 IF BSP_DSITOUCH
+; With the USB touch driver in the image too, tchproxy loads usbtouch.dll (its
+; Drivers\Touch key is below), which tries dsitouch.dll first.
+IF BSP_USBTOUCH !
 ; Under Drivers\Touch, not Drivers\BuiltIn: tchproxy (GWES) loads the driver
 ; itself and carries on if it fails (no touch screen found). A BuiltIn
 ; driver that fails to load makes GWES wait up to 2 minutes for it.
@@ -542,12 +543,15 @@ IF BSP_DSITOUCH
                      "{A32942B7-920C-486b-B0E6-92A702A99B35}"
    ; Poll thread priority (109); tchproxy runs its thread at it too.
    "Priority256"=dword:6D
+ENDIF BSP_USBTOUCH !
+[HKEY_LOCAL_MACHINE\Drivers\Touch\Dsi]
    ; Touch controller coordinate range (800 x 480 on the 7" display);
    ; samples are scaled from it to the desktop size.
    "PanelWidth"=dword:320
    "PanelHeight"=dword:1E0
    ; Orientation (1 = on), applied in this order: swap X and Y, mirror X,
-   ; mirror Y. For a display turned with lcd_rotate in config.txt.
+   ; mirror Y. For a sensor mounted differently from the panel; the driver
+   ; follows the rotation set in config.txt by itself.
    "SwapXY"=dword:0
    "FlipX"=dword:0
    "FlipY"=dword:0
@@ -567,8 +571,8 @@ ENDIF BSP_USBTOUCH !
 ENDIF BSP_DSITOUCH !
 
 ; USB HID multitouch screens (src\drivers\usbtouch), catalog item "Touch
-; screen: USB HID multitouch" (BSP_USBTOUCH, choose-one with BSP_DSITOUCH).
-; See docs\usbtouch.md.
+; screen: USB HID multitouch" (BSP_USBTOUCH). With BSP_DSITOUCH as well, a
+; DSI touch screen found at boot is used instead. See docs\usbtouch.md.
 IF BSP_USBTOUCH
 ; The touch half, loaded by tchproxy (GWES) with or without a monitor attached.
 [HKEY_LOCAL_MACHINE\Drivers\Touch]
@@ -584,7 +588,8 @@ IF BSP_USBTOUCH
    ; Fingers reported to CE (1..16); 1 = single touch
    "MaxContacts"=dword:A
    ; Orientation (1 = on), applied in this order: swap X and Y, mirror X,
-   ; mirror Y.
+   ; mirror Y. For a sensor mounted differently from the screen; the driver
+   ; follows the rotation set in config.txt by itself.
    "SwapXY"=dword:0
    "FlipX"=dword:0
    "FlipY"=dword:0

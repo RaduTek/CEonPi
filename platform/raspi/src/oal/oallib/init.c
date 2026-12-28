@@ -169,6 +169,7 @@ void OALMpInit(void);
 void OALLedInit(void);
 // cmdline.c
 void OALCmdLineInit(void);
+void OALDisplayRotationInit(void);
 // ioctl.c: codes of the last property answer
 extern DWORD g_adwPropLastAnswer[3];
 static void ResetUsedUsbHub(void);
@@ -515,6 +516,9 @@ void OEMInit(void)
 
 	// Options from cmdline.txt (cmdline.c)
 	OALCmdLineInit();
+
+	// Display rotation from config.txt, for the touch drivers (disprot.c)
+	OALDisplayRotationInit();
 
 	// Run the ARM at its maximum clock (the firmware starts it at the minimum).
 	SetArmClockMax();

@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Test bench: power cycle the Pi, boot an image and check that CE comes up.
 
-Usage: python bench.py boot raspi2 Release      network boot, log and verdict
-       python bench.py boot raspi2 Release --sd the image on the SD card
-       python bench.py test raspi2 Release [--build bsp]   build, boot, run tests
+Usage: python bench.py boot raspi2 Release_Test      network boot, log and verdict
+       python bench.py boot raspi2 Release_Test --sd the image on the SD card
+       python bench.py test raspi2 Release_Test [--build bsp]   build, boot, run tests
        python bench.py on | off | cycle | status    the smart plug
        python bench.py info | restart | pair        the test agent on the Pi
        python bench.py run [--timeout S] PROGRAM [ARGUMENTS]     output, exit code
@@ -560,6 +560,8 @@ def boot(args, config, with_tests=False):
         options = (options + " ce.resetreg=" + args.reset_registry).strip()
     if options and args.sd:
         raise BenchError("with --sd the options come from cmdline.txt on the card")
+    if args.config_lines and args.sd:
+        raise BenchError("with --sd the settings come from config.txt on the card")
     plug = Plug(config)
     off_seconds = number(config, "plug", "off_seconds")
     window = args.window or number(config, "netboot", "window")
@@ -580,6 +582,9 @@ def boot(args, config, with_tests=False):
             if options:
                 store.extra["cmdline.txt"] = options.encode("ascii") + b"\n"
                 run.log("cmdline.txt: " + options)
+            if args.config_lines:
+                store.add_config(args.config_lines)
+                run.log("config.txt: + " + ", ".join(args.config_lines))
             store.preload()
             try:
                 netboot.tftp_loop(store, ip, window=window)
@@ -866,6 +871,9 @@ def add_boot_arguments(b):
                    help="start with the image's registry: the system part, or all, which also "
                         "deletes the user profile folders")
     b.add_argument("--cmdline", help="options for cmdline.txt at this boot")
+    b.add_argument("--config", dest="config_lines", action="append", metavar="LINE",
+                   help="one more line for config.txt at this boot, such as "
+                        "display_hdmi_rotate=1; repeatable")
     b.add_argument("--no-video", action="store_true",
                    help="do not record with the capture card")
     b.add_argument("--window", type=int, choices=range(1, 17), metavar="N",

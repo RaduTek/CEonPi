@@ -38,8 +38,10 @@
 // Message buffer: one page, uncached (a message is at most ~30 DWORDs)
 #define MBOX_MSG_ALLOC          PAGE_SIZE
 
-// Longest wait for an asynchronous reply, in 1 ms polls
-#define MBOX_ASYNC_POLLS        100
+// Longest wait for an asynchronous reply, in 1 ms polls. With the display
+// turned by 90 or 270 degrees the firmware takes 18 ms on average and more
+// than 60 ms at times, for each plane.
+#define MBOX_ASYNC_POLLS        500
 
 // Thread priority: above applications, below GWES's input threads
 #define MBOX_THREAD_PRIO        110

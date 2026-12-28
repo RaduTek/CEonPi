@@ -85,6 +85,10 @@ BOOL OALIoCtlHalGetPcSamples(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 BOOL OALIoCtlHalStatusLed(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 						  VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
 
+// Display rotation set in config.txt (disprot.c).
+BOOL OALIoCtlHalGetDisplayRotation(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
+								   VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
+
 // USB isochronous packets from the ISR: attach / detach (usbisoch.c).
 BOOL OALIoCtlHalUsbIsoch(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,
 						 VOID *pOutBuffer, UINT32 outSize, UINT32 *pOutSize);
@@ -149,6 +153,7 @@ const OAL_IOCTL_HANDLER g_MyoalIoCtlTable[] =
 { IOCTL_HAL_MY_GET_BOARD_INFO,                0,  OALIoCtlHalGetBoardInfo        },
 { IOCTL_HAL_MY_MAILBOX_PROPERTY,              0,  OALIoCtlHalMailboxProperty     },
 { IOCTL_HAL_MY_MAILBOX_ASYNC,                 0,  OALIoCtlHalMailboxAsync        },
+{ IOCTL_HAL_MY_GET_DISPLAY_ROTATION,          0,  OALIoCtlHalGetDisplayRotation  },
 { IOCTL_HAL_MY_CIR,                           0,  OALIoCtlHalCir                 },
 { IOCTL_HAL_MY_USBISOCH,                      0,  OALIoCtlHalUsbIsoch            },
 { IOCTL_HAL_MY_GET_PC_SAMPLES,                0,  OALIoCtlHalGetPcSamples        },

@@ -9,7 +9,8 @@ REPO = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)),
 CONF = os.path.join(REPO, "utils", "designs.conf")
 DEFAULT = "RaspiCE"
 CPU = {"raspi1": "ARMV6", "raspi2": "ARMV7"}
-CONFIGS = ("Release", "Checked", "Debug", "Test")
+# The _Test ones (Test in other designs) have the test agent, which bench.py needs
+CONFIGS = ("Release", "Checked", "Release_Test", "Checked_Test", "Test")
 
 
 class DesignError(Exception):

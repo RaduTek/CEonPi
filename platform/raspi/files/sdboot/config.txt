@@ -3,7 +3,7 @@
 
 # ====== Video Settings ======
 
-# VideoCore memory in MB; the rest is CE RAM. 16 needs start_cd.elf/fixup_cd.dat.
+# VideoCore memory in MB; the rest is CE RAM. 16 does not boot.
 #gpu_mem=32
 
 # Use the whole screen (needed at 1080p).
@@ -16,6 +16,11 @@ hdmi_force_hotplug=1
 # More info: https://www.raspberrypi.com/documentation/computers/legacy_config_txt.html#hdmi_group
 #hdmi_group=1 	# 0=EDID, 1=CEA, 2=DMT
 #hdmi_mode=4  	# 4=720p, 5=1080i, 16=1080p
+
+# Rotate the picture clockwise: 0=0, 1=90, 2=180, 3=270 degrees.
+# Touch screens follow. 90 and 270 are slow at 1080p on a Pi 1: use 720p.
+#display_lcd_rotate=1	# DSI display
+#display_hdmi_rotate=1	# HDMI
 
 # Composite TV output
 #sdtv_mode=0 	# 0=NTSC, 2=PAL, 16=480p NTSC, 18=576p PAL

@@ -3,7 +3,7 @@
 One command on the PC builds an image in the VM, boots it on the Pi over the network, runs tests
 and collects the logs, screenshots and HDMI video of the run:
 
-    python utils\bench.py test raspi2 Release --build bsp
+    python utils\bench.py test raspi2 Release_Test --build bsp
 
 ## The flow
 
@@ -26,6 +26,7 @@ and collects the logs, screenshots and HDMI video of the run:
 | `bench.py` | the command to use: power, boot, tests, remote control |
 | `bench.conf` | settings of this bench (not in git) |
 | `vmbuild.py`, `vmbuild.bat` | build in the VM: PC side, VM side |
+| `release.py` | builds everything for distribution: card archives and the SDKs |
 | `netboot.py` | network boot server; `bench.py` has it built in |
 | `agent.py`, `capture.py`, `hdmicap.cs`, `playback.py`, `tone.py` | parts of `bench.py`: test agent, HDMI recording, playback test, tone test |
 
@@ -36,13 +37,16 @@ and judging how smooth a video looks still need a person.
 
 | Task | Command |
 |---|---|
-| Changed BSP code | `python utils\bench.py test raspi2 Release --build bsp` |
-| Changed catalog items or OS components | `python utils\bench.py test raspi2 Release --build full` |
+| Changed BSP code | `python utils\bench.py test raspi2 Release_Test --build bsp` |
+| Changed catalog items or OS components | `python utils\bench.py test raspi2 Release_Test --build full` |
 | Changed `platform.reg` | add `--reset-registry` to the command |
-| Test the last image again | `python utils\bench.py test raspi2 Release` |
-| Only see whether it boots | `python utils\bench.py boot raspi2 Release` |
+| Test the last image again | `python utils\bench.py test raspi2 Release_Test` |
+| Only see whether it boots | `python utils\bench.py boot raspi2 Release_Test` |
 | Try a new program without a new image | `bench.py put`, then `bench.py run` |
 | Use the Pi from the PC | `bench.py screenshot`, `keys`, `type`, `mouse`, `run` |
+
+RaspiCE has four configurations for each BSP. `Release` and `Checked` are for distribution. `Release_Test` and `Checked_Test` are
+the same plus the test agent: the bench needs one of these. **After a change to catalog items, change both** of a pair.
 
 Before a run:
 
@@ -114,7 +118,7 @@ networks and in test images.
 
 ## Boot and power
 
-    python utils\bench.py boot raspi2 Release
+    python utils\bench.py boot raspi2 Release_Test
     python utils\bench.py on | off | cycle | status
 
 - `boot` does steps 2 to 5 of the flow and then watches 10 s more for a crash (`--settle`). CE must be
@@ -127,8 +131,10 @@ networks and in test images.
 
 ### Options for one boot
 
-    python utils\bench.py boot raspi1 Release --reset-registry [system|all]
-    python utils\bench.py boot raspi1 Release --cmdline "ce.xyz=1"
+    python utils\bench.py boot raspi1 Release_Test --reset-registry [system|all]
+    python utils\bench.py boot raspi1 Release_Test --cmdline "ce.xyz=1"
+
+`--config "display_hdmi_rotate=1"` adds a line to the served `config.txt`, also for this boot only (repeatable; network boot, not with `--sd`).
 
 The bench serves a `cmdline.txt` for this boot only (network boot, not with `--sd`). The OAL (`cmdline.c`) reads it and logs every
 option that starts with `ce.`. On an SD card the file works too, but at every boot until it is removed.
@@ -141,7 +147,7 @@ option that starts with `ce.`. On an SD card the file works too, but at every bo
 
 ## Tests
 
-    python utils\bench.py test raspi2 Release --run "memtest 200 -p 3" --test-timeout 300
+    python utils\bench.py test raspi2 Release_Test --run "memtest 200 -p 3" --test-timeout 300
 
 `test` takes the options of `boot`. Without `--build` it uses the last image. The tests, in order:
 
@@ -158,7 +164,7 @@ A crash or a restart of the kernel, seen on the UART, ends the run.
 
 ### Playback test
 
-    python utils\bench.py test raspi2 Release --play FILE
+    python utils\bench.py test raspi2 Release_Test --play FILE
     python utils\bench.py play FILE [--start S]
 
 Plays 20 s of a video (H.264 and AAC in MP4) with `ceplayer` on the Pi and compares picture and sound
@@ -231,6 +237,7 @@ In the VM, start `utils\vmbuild.bat` and leave its window open. Then, on the PC:
     python utils\vmbuild.py bsp raspi1 Release          like Build Current BSP (blddemo -qbsp)
     python utils\vmbuild.py dir raspi1 Release src/oal --clean --image
     python utils\vmbuild.py makeimg raspi1 Release
+    python utils\vmbuild.py sdk SDK1                    like Build SDK (buildsdk.exe)
     python utils\vmbuild.py env raspi1 Release          only sets up the environment
     python utils\vmbuild.py status
 
@@ -246,6 +253,27 @@ In the VM, start `utils\vmbuild.bat` and leave its window open. Then, on the PC:
 - Subprojects of the OS design are built by `full` and `bsp`. Platform Builder goes on after an error in one and still makes
   an image; `vmbuild.py` then reports the build as failed.
 
+## Make a release
+
+    python utils\release.py
+
+Builds RaspiCE for raspi1 and raspi2 in Release and Checked (`full`), then the SDKs, and puts the files for distribution in `release`
+(gitignored):
+
+| File | Content |
+|---|---|
+| `raspi1_ARMV6_Release.zip`, `raspi1_ARMV6_Checked.zip`, `raspi2_ARMV7_Release.zip`, `raspi2_ARMV7_Checked.zip` | the build's `sdcard` folder: extract to a blank FAT32 card |
+| `RaspiCE_Pi1.msi`, `RaspiCE_Pi2.msi` | SDKs for ARMV6 and ARMV7 (`SDKs\SDK1`, `SDKs\SDK2`), taken from the Release builds |
+
+- `release` changes only when everything has passed. The new files wait in `temp/release` until then.
+- `--clean` rebuilds everything; `--no-build` packs what was built last; `--sdk NAME ...` takes other SDK folders.
+- The script stops if a card has other Raspberry Pi firmware than the last commit, or a codec licence key in `config.txt`: neither may
+  be given away. It also stops if an image contains the
+  test agent, which lets anybody on the network control the Pi.
+- **One SDK for both CPUs does not work:** an SDK calls both `ARMv4I`, and the libraries of the second CPU replace those of the first
+  without an error. `vmbuild.py sdk` refuses it. It also fails when `buildsdk` finds a build out of date, which it only warns about.
+- SDK settings can only be changed in the IDE. Save the OS design there afterwards.
+
 ## Other OS designs
 `vmbuild.py`, `netboot.py` and `bench.py` (`boot`, `test`) take `--design NAME` for an OS design outside this repository:
 1. Copy `utils/designs.conf.example` to `utils/designs.conf` (gitignored) and add `NAME = path of the .pbxml`, relative to this
@@ -253,7 +281,8 @@ In the VM, start `utils\vmbuild.bat` and leave its window open. Then, on the PC:
 2. If the design has no desktop, put a `design.conf` beside the `.pbxml`: section `[up]` with `file` (on the Pi) and `text`. The image
    counts as up once the file has the text. Without it the bench waits for the taskbar.
 
-The configurations are `Release`, `Checked`, `Debug` and `Test`; `Test` is for a design whose `Release` has no test agent. With a
+The configurations are `Release`, `Checked`, `Release_Test`, `Checked_Test` and `Test`; `Test` is the one with the test agent in a
+design that has only one such. With a
 `design.conf` the video test is skipped and a desktop of one colour is accepted: look at `overview.png`. The first build of a design
 has to be `full`.
 
@@ -263,7 +292,7 @@ has to be `full`.
 
 Serves the image and records nothing. Leave it running and power cycle the Pi by hand; it picks up a new
 image by itself. `--ip` selects the network interface, `--root` serves another folder, `--cmdline`
-sets the options for `cmdline.txt`.
+sets the options for `cmdline.txt`, `--config` adds a line to `config.txt`.
 
 ## If it does not boot
 

@@ -274,7 +274,7 @@ BSPs. Tested with a TI PCM2704C DAC (08bb:27c4, 16-bit stereo).
 
 ## Building and testing
 
-- Use the **Debug** configuration (Release sets `IMGNOKITL=1`, so there is no debug output). The OS
+- Use the **Checked** configuration (Release sets `IMGNOKITL=1`, so there is no debug output). The OS
   design needs `SYSGEN_USB` and `SYSGEN_USB_HID_CLIENTS`, plus `SYSGEN_FATFS` to mount USB storage.
   Each configuration is sysgen'd separately.
 - Build `src\drivers\dwchci` (stop the KITL/debugger connection first, or the release-dir DLL is
@@ -330,7 +330,7 @@ Check each licence before copying code into the BSP.
   `Drivers\BuiltIn\DWCUsbHost`). The milestones M0-M5 replace steps 2-4 below: after
   root-port bring-up the driver plugs straight into the CE USB stack.
 - The OS design needs catalog items `SYSGEN_USB` and `SYSGEN_USB_HID_CLIENTS`. Each build
-  configuration is sysgen'd separately. Use **Debug**: Release has `IMGNOKITL=1`.
+  configuration is sysgen'd separately. Use **Checked**: Release has `IMGNOKITL=1`.
 - M1 done and verified on a Pi Zero (register dump at driver load):
   - `MmMapIoSpace(0x20980000)` works from a kernel-mode driver.
   - `GSNPSID=0x4F54280A` (core 2.80a), `GHWCFG2=0x228DDD50` (internal DMA, UTMI+ HS PHY,
