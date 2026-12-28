@@ -13,7 +13,7 @@ it the calls through `vchiq.dll`.
   "VideoCore VCHIQ interface" (`BSP_VCHIQ`); "Silverlight for Windows Embedded on OpenGL ES"
   (`BSP_XRPLUGIN_OPENGL`, see below); "Gears demo" (`BSP_GLXGEARS`); "OpenGL ES tests"
   (`BSP_GLESTEST`).
-- The card needs the full `start.elf`; `start_cd.elf` (`gpu_mem=16`) has no OpenGL ES.
+- The OpenGL ES server is in `start.elf`. The firmware's cut-down version (`start_cd.elf`) has none.
 - GPU memory: with `BSP_GLES` the build adds `gpu_mem=96` (Pi 1) or `gpu_mem=128` (Pi 3) to the card's
   `config.txt` (`mksdcard.ps1`), unless that file sets `gpu_mem` itself; the environment variable
   `BSP_GPUMEM` (MB, e.g. in an OS design's `postWINCE.bat`) sets another size. With the firmware's default

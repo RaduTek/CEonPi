@@ -3,7 +3,7 @@
 
 # ====== Video Settings ======
 
-# VideoCore memory in MB; the rest is CE RAM. 16 needs start_cd.elf/fixup_cd.dat.
+# VideoCore memory in MB; the rest is CE RAM. 16 does not boot.
 #gpu_mem=32
 
 # Use the whole screen (needed at 1080p).

@@ -954,8 +954,6 @@ IF BSP_SDHOST
    "\\bootcode.bin"=dword:0
    "\\start.elf"=dword:0
    "\\fixup.dat"=dword:0
-   "\\start_cd.elf"=dword:0
-   "\\fixup_cd.dat"=dword:0
    "\\config.txt"=dword:0
    "\\kernel.img"=dword:0
    "\\kernel7.img"=dword:0
