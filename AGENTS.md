@@ -461,8 +461,8 @@ controller so keyboards, mice and USB Ethernet work.
   first touch test); tchproxy is gated by `CE_MODULES_TOUCH` alone.
 
 ## USB HID multitouch (`usbtouch`) - working on a Pi 1 and a Pi 3 (2026-12-26)
-- **Read `docs/usbtouch.md`.** `src\drivers\usbtouch` (`BSP_USBTOUCH`, choose-one with
-  `BSP_DSITOUCH`): one DLL that is both a HID client (`usbhid.dll`, `Drivers\HID\LoadClients\...\13_4`)
+- **Read `docs/usbtouch.md`.** `src\drivers\usbtouch` (`BSP_USBTOUCH`; with
+  `BSP_DSITOUCH` too, it hands over to `dsitouch.dll` if that finds a panel at boot): one DLL that is both a HID client (`usbhid.dll`, `Drivers\HID\LoadClients\...\13_4`)
   and a touch stream PDD (`Drivers\Touch`, loaded also without a monitor). Tested with an ELO
   monitor (10 fingers, 5 per report). `LogTouches`=2 logs the descriptor and raw reports.
 - Traps: every finger that is down must be in each sample set; feature reports need their report

@@ -58,8 +58,10 @@
 #define TS_SUBPIXEL             4
 
 //------------------------------------------------------------------------------
-// Registry (HKLM\Drivers\BuiltIn\DsiTouch) and defaults
+// Registry (HKLM\Drivers\Touch\Dsi; Priority256 is in Drivers\Touch, where
+// tchproxy reads it too) and defaults
 //
+#define REG_DSI_SUBKEY          L"Dsi"
 #define REG_POLL_MS             L"PollMs"
 #define REG_PANEL_WIDTH         L"PanelWidth"
 #define REG_PANEL_HEIGHT        L"PanelHeight"
@@ -73,6 +75,7 @@
 #define DEFAULT_PANEL_WIDTH     800
 #define DEFAULT_PANEL_HEIGHT    480
 #define NO_DATA_WARN_MS         3000
+#define DETECT_MS               500         // DsiTouchPddInit: wait for a panel
 
 typedef struct {
     DWORD                       hMddContext;
@@ -98,6 +101,7 @@ typedef struct {
 
     // The buffer the firmware writes
     volatile BYTE *pRegs;
+    BOOL    fMapped;                    // the firmware's own buffer, mapped
 
     // Poll thread
     HANDLE  hThread;
@@ -155,7 +159,16 @@ static DWORD RegDword(HKEY hKey, LPCWSTR pszName, DWORD dwDefault)
 
 static void ReadRegistry(LPCTSTR pszActiveKey)
 {
-    HKEY hKey = OpenDeviceKey(pszActiveKey);
+    HKEY hDevKey = OpenDeviceKey(pszActiveKey);
+    HKEY hKey = NULL;
+
+    g_ts.dwPriority    = RegDword(hDevKey, TOUCH_IST_THREAD_PRIORITY_KEY_TEXT,
+                                  DEFAULT_TOUCH_IST_PRIORITY256);
+    if (hDevKey != NULL) {
+        if (RegOpenKeyEx(hDevKey, REG_DSI_SUBKEY, 0, 0, &hKey) != ERROR_SUCCESS)
+            hKey = NULL;
+        RegCloseKey(hDevKey);
+    }
 
     g_ts.dwPollMs      = RegDword(hKey, REG_POLL_MS, DEFAULT_POLL_MS);
     g_ts.dwPanelWidth  = RegDword(hKey, REG_PANEL_WIDTH, DEFAULT_PANEL_WIDTH);
@@ -164,8 +177,6 @@ static void ReadRegistry(LPCTSTR pszActiveKey)
     g_ts.fFlipX        = RegDword(hKey, REG_FLIP_X, 0);
     g_ts.fFlipY        = RegDword(hKey, REG_FLIP_Y, 0);
     g_ts.dwBusOffset   = RegDword(hKey, REG_BUS_OFFSET, RASPI_DMA_BUS_OFFSET);
-    g_ts.dwPriority    = RegDword(hKey, TOUCH_IST_THREAD_PRIORITY_KEY_TEXT,
-                                  DEFAULT_TOUCH_IST_PRIORITY256);
     g_ts.dwLogTouches  = RegDword(hKey, REG_LOG_TOUCHES, 0);
     if (hKey != NULL)
         RegCloseKey(hKey);
@@ -247,8 +258,38 @@ static BOOL SetupBuffer(void)
         RETAILMSG(1, (L"DSITOUCH: cannot map the firmware buffer at 0x%08X\r\n", dwValue));
         return FALSE;
     }
+    g_ts.fMapped = TRUE;
     RETAILMSG(1, (L"DSITOUCH: using the firmware's touch buffer (bus 0x%08X)\r\n", dwValue));
     return TRUE;
+}
+
+// Accepting the buffer does not prove there is a panel: wait until the
+// firmware writes a point count into it (it does so ~60 times a second).
+static BOOL DetectPanel(void)
+{
+    DWORD dwStart = GetTickCount();
+
+    g_ts.pRegs[TS_NPOINTS_OFFSET] = TS_NPOINTS_INVALID;
+    do {
+        Sleep(10);
+        if (g_ts.pRegs[TS_NPOINTS_OFFSET] != TS_NPOINTS_INVALID) {
+            RETAILMSG(1, (L"DSITOUCH: panel found after %u ms (%u points)\r\n",
+                          GetTickCount() - dwStart, g_ts.pRegs[TS_NPOINTS_OFFSET]));
+            return TRUE;
+        }
+    } while (GetTickCount() - dwStart < DETECT_MS);
+
+    RETAILMSG(1, (L"DSITOUCH: no panel (no data from the firmware in %u ms)\r\n", DETECT_MS));
+    return FALSE;
+}
+
+// Our own page is not freed, see SetupBuffer
+static void DropBuffer(void)
+{
+    if (g_ts.fMapped)
+        MmUnmapIoSpace((PVOID)g_ts.pRegs, TS_REGS_SIZE);
+    g_ts.fMapped = FALSE;
+    g_ts.pRegs = NULL;
 }
 
 //------------------------------------------------------------------------------
@@ -537,8 +578,8 @@ static void WINAPI TchPdd_PowerDown(DWORD hPddContext)
     UNREFERENCED_PARAMETER(hPddContext);
 }
 
-extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO *pMddIfc,
-                                    TCH_PDD_INTERFACE_INFO *pPddIfc, DWORD hMddContext)
+static DWORD InitPdd(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO *pMddIfc,
+                     TCH_PDD_INTERFACE_INFO *pPddIfc, DWORD hMddContext, BOOL fDetect)
 {
     RASPI_DISPLAY_ROTATION rot;
 
@@ -554,6 +595,10 @@ extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO
     ReadScreenSize();
     if (!SetupBuffer())
         return 0;
+    if (fDetect && !DetectPanel()) {
+        DropBuffer();
+        return 0;
+    }
 
     g_ts.hMddContext = hMddContext;
     g_ts.pfnReport = pMddIfc->pfnMddReportSampleSet;
@@ -571,4 +616,19 @@ extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO
                   g_ts.dwScreenHeight, g_ts.fSwapXY, g_ts.fFlipX, g_ts.fFlipY,
                   rot.dwRotation * 90, rot.dwPanelRotation * 90, g_ts.dwPollMs));
     return (DWORD)&g_ts;
+}
+
+// The only touch driver in the image: loads even if no data arrives
+extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO *pMddIfc,
+                                    TCH_PDD_INTERFACE_INFO *pPddIfc, DWORD hMddContext)
+{
+    return InitPdd(pszActiveKey, pMddIfc, pPddIfc, hMddContext, FALSE);
+}
+
+// Called by usbtouch.dll (tchpdd.cpp) under its own MDD when both drivers are
+// in the image: 0 = no panel, use the USB touch screen.
+extern "C" DWORD WINAPI DsiTouchPddInit(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO *pMddIfc,
+                                        TCH_PDD_INTERFACE_INFO *pPddIfc, DWORD hMddContext)
+{
+    return InitPdd(pszActiveKey, pMddIfc, pPddIfc, hMddContext, TRUE);
 }

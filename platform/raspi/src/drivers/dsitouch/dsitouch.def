@@ -1,0 +1,15 @@
+; Touch stream MDD (public\common\oak\inc\tchstream.def) and the entry
+; usbtouch.dll calls when both touch drivers are in the image
+LIBRARY     DSITOUCH
+
+EXPORTS
+        Init
+        Deinit
+        Open
+        Close
+        PreDeinit
+        PreClose
+        IOControl
+        PowerUp
+        PowerDown
+        DsiTouchPddInit

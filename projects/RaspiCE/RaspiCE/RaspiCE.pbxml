@@ -238,6 +238,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Gles:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:GlesXaml:raspi2" />
@@ -284,6 +285,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Gles:raspi2" />
@@ -331,6 +333,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
       </FeatureCollection>
       <FeatureCollection Name="FeaturesExcludedFromImage" EnforceUniqueItems="True" />
@@ -373,6 +376,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:CpuTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Smp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbTouch:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiTouch:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:DsiBacklight:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:TestAgent:raspi2" />
       </FeatureCollection>

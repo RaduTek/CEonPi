@@ -14,8 +14,8 @@ report layout from the device, so nothing in it is specific to the ELO.
 ## Using it
 
 Catalog item (both BSPs): **Touch screen: USB HID multitouch**
-(`BSP_USBTOUCH`, `Device Drivers\Touch`), choose-one with the DSI display's
-touch driver because tchproxy opens one touch driver. It needs the USB host
+(`BSP_USBTOUCH`, `Device Drivers\Touch`). It can be in the image together with
+the DSI display's touch driver; [one of them works](#together-with-the-dsi-touch-driver). It needs the USB host
 controller item. Sysgen adds Touch Screen, USB HID and the mouse cursor. After
 selecting it, run a full Sysgen (or Build Solution).
 
@@ -30,6 +30,18 @@ Registry, `HKLM\Drivers\Touch` (`platform.reg`):
 
 `LogTouches` and the orientation are read again when the monitor is plugged in.
 For a touch screen that does not work, `LogTouches`=2 shows what it reports.
+
+### Together with the DSI touch driver
+
+Status: verified on a Pi 3 (2026-12-28) with the DSI panel, the ELO monitor and both. With `BSP_DSITOUCH` in the image as well, a DSI touch screen found at boot
+is used and USB touch screens are ignored until the next boot. Without one, everything works
+as described here.
+
+tchproxy opens one touch driver, so it loads `usbtouch.dll`, whose `TchPdd_Init` first calls
+`DsiTouchPddInit` in `dsitouch.dll`. That waits up to 500 ms for the firmware to write touch
+data (without a panel it accepts the buffer all the same, but never writes to it; with one the data
+is there after about 10 ms) and then takes over the MDD.
+The DSI settings are in `HKLM\Drivers\Touch\Dsi` ([dsidisplay.md](dsidisplay.md)).
 
 ### What applications get
 

@@ -23,7 +23,8 @@ Catalog items (both BSPs):
 - **Touch screen: DSI display (firmware)** (`BSP_DSITOUCH`): `dsitouch.dll`.
   Sysgen adds Touch Screen (`SYSGEN_TOUCH`, tchproxy) **and** the mouse cursor
   (`SYSGEN_CURSOR`); tchproxy then comes from `common.bib`/`common.reg`.
-  Choose-one with the USB touch screen driver ([usbtouch.md](usbtouch.md)).
+  With the USB touch screen driver in the image as well, the DSI touch screen has
+  priority ([usbtouch.md](usbtouch.md#together-with-the-dsi-touch-driver)).
 - **Backlight: DSI display (firmware)** (`BSP_DSIBACKLIGHT`): `dsibkl.dll`
   (`BKL1:`) and the control panel applet **Brightness** (`bklcpl.cpl`). Sysgen
   adds Backlight driver support, Common Controls and Control Panel.
@@ -31,7 +32,8 @@ Catalog items (both BSPs):
 After selecting an item, run a full Sysgen (or Build Solution), not a BSP-only
 build (see the `oemmain.lib` trap in AGENTS.md).
 
-Touch registry, `HKLM\Drivers\Touch` (`platform.reg`):
+Touch registry, `HKLM\Drivers\Touch\Dsi` (`platform.reg`); `Priority256` is in
+`HKLM\Drivers\Touch`:
 
 | Value | Default | Meaning |
 |---|---|---|
@@ -59,7 +61,7 @@ the Brightness applet.
   touch input.
 - At init the driver allocates one uncached page (`AllocPhysMem`) and passes
   its bus address to the firmware with property tag `SET_TOUCHBUF`
-  (`0x0004801F`; reply value 0 = accepted). If the firmware refuses, it asks
+  (`0x0004801F`; reply value 0 = accepted, also when no panel is connected). If the firmware refuses, it asks
   for the firmware's own buffer with `GET_TOUCHBUF` (`0x0004000F`; 0 = no touch
   screen found) and maps that. Both tags are in the frame buffer group, so the
   OAL's `IOCTL_HAL_MY_MAILBOX_PROPERTY` accepts them. The page is never freed:
@@ -70,6 +72,8 @@ the Brightness applet.
   (0 down, 1 up, 2 contact, 3 none; 0 and 2 mean touching). After each read the
   driver writes 99 into the point count; the firmware writes 0..10 there when
   it has copied the controller again, so 99 means "nothing new".
+- Alone in the image, the driver loads even if no data arrives. Called by
+  `usbtouch.dll` (`DsiTouchPddInit`), it reports "no panel" after 500 ms without data.
 - Single touch: the first touching finger is followed until it lifts. Samples
   go to the MDD as `TOUCHEVENTF_CALIBRATED` in quarter pixels (tchproxy's
   `SUBPIXEL_ACCURACY` 4), so tchproxy skips its calibration. The desktop size

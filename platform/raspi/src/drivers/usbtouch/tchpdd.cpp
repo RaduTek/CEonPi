@@ -354,16 +354,48 @@ static void WINAPI TchPdd_PowerDown(DWORD hPddContext)
     UNREFERENCED_PARAMETER(hPddContext);
 }
 
+// A DSI display's touch screen comes first. With both drivers in the image
+// tchproxy loads this one, and dsitouch.dll, if it finds a panel, takes over
+// the MDD: its PDD functions go into pPddIfc. This half then stays unloaded
+// (hMddContext 0), so reports of a USB touch screen are ignored.
+typedef DWORD (WINAPI *PFN_PDD_INIT)(LPCTSTR, TCH_MDD_INTERFACE_INFO *,
+                                     TCH_PDD_INTERFACE_INFO *, DWORD);
+
+static DWORD InitDsiTouch(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO *pMddIfc,
+                          TCH_PDD_INTERFACE_INFO *pPddIfc, DWORD hMddContext)
+{
+    HMODULE hDll;
+    PFN_PDD_INIT pfnInit;
+    DWORD dwContext = 0;
+
+    hDll = LoadLibrary(L"dsitouch.dll");
+    if (hDll == NULL)
+        return 0;                       // not in the image
+    pfnInit = (PFN_PDD_INIT)GetProcAddress(hDll, L"DsiTouchPddInit");
+    if (pfnInit != NULL)
+        dwContext = pfnInit(pszActiveKey, pMddIfc, pPddIfc, hMddContext);
+    else
+        RETAILMSG(1, (L"USBTOUCH: dsitouch.dll has no DsiTouchPddInit\r\n"));
+    if (dwContext == 0)
+        FreeLibrary(hDll);
+    return dwContext;
+}
+
 extern "C" DWORD WINAPI TchPdd_Init(LPCTSTR pszActiveKey, TCH_MDD_INTERFACE_INFO *pMddIfc,
                                     TCH_PDD_INTERFACE_INFO *pPddIfc, DWORD hMddContext)
 {
     RASPI_DISPLAY_ROTATION rot;
-
-    UNREFERENCED_PARAMETER(pszActiveKey);
+    DWORD dwDsi;
 
     if (g_tp.hMddContext != 0) {
         RETAILMSG(1, (L"USBTOUCH: only one touch driver instance is supported\r\n"));
         return 0;
+    }
+
+    dwDsi = InitDsiTouch(pszActiveKey, pMddIfc, pPddIfc, hMddContext);
+    if (dwDsi != 0) {
+        RETAILMSG(1, (L"USBTOUCH: using the DSI touch screen, USB touch screens are ignored\r\n"));
+        return dwDsi;
     }
 
     TpReadRegistry();
