@@ -1,0 +1,39 @@
+# Settings of the test bench (docs/automation.md). Copy to bench.conf, which is
+# not in git: it holds private data such as the plug's key. Comments go on
+# their own lines.
+
+[netboot]
+# Address of this PC on the Pi's network; empty = interface of the default route
+ip =
+# TFTP blocks sent ahead, 1 (standard TFTP) to 16
+window = 16
+# Addresses of the test Pis: the power is not cut while one answers ping
+pi_addresses =
+
+[serial]
+port = COM3
+baud = 115200
+
+[plug]
+# ESPHome smart plug: address, object id of the relay, API encryption key
+host =
+switch =
+key =
+# How long the power stays off, so that the supply's capacitors run empty
+off_seconds = 6
+
+[agent]
+# Key of the test agent on the Pis, 16 to 64 letters and digits of your choice;
+# "bench.py pair" gives it to a Pi once per SD card
+key =
+
+[capture]
+# Part of the DirectShow name of the HDMI capture card (AVerMedia Live Gamer
+# Portable Lite: AVerMedia C835); empty = no video
+device =
+
+# Not used yet:
+
+[vm]
+# Build VM, for RDP and the shared folder
+host =

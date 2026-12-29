@@ -5,6 +5,43 @@ RawFrameBuffer, the DirectDraw YV12 video overlay, the ARGB UI plane, the colour
 32 bpp desktop. Application-facing documentation of the overlay escape: `docs/overlay.md`. Hardware
 video decode (VCHIQ/MMAL) that feeds the overlay: `docs/hwdecode.md`.
 
+## Rotation
+
+One line in `config.txt`, read at power on:
+
+| Setting | Display | Values |
+|---|---|---|
+| `display_lcd_rotate` | DSI | 0, 1, 2, 3 = 0, 90, 180, 270 degrees clockwise |
+| `display_hdmi_rotate` | HDMI | the same |
+| `lcd_rotate` | DSI | 2 = 180 degrees, done by the panel itself; not every panel can (`docs/dsidisplay.md`) |
+
+The firmware turns the whole output: desktop, boot splash, hardware cursor, video overlay, cutout, UI
+plane and OpenGL ES windows. It reports the turned size, so CE runs on an ordinary 1080x1920 screen and
+no driver has rotation code. `dsitouch` and `usbtouch` turn their coordinates
+(`src\sharedinc\raspi_rotate.h`). Mirroring (`0x10000`, `0x20000`) is not supported by them.
+
+180 degrees costs nothing. **90 and 270 cost speed at 1080p**, because the firmware composes each picture
+in memory first. Measured at 60 Hz, 0 degrees against 270:
+
+| | Pi 1 1080p | Pi 1 720p, 270 only | Pi 3 1080p |
+|---|---|---|---|
+| 1080p25 H.264 in a window | 25 -> 14.7 fps | 25 fps | plays, not measured |
+| `glxgears` | 60 -> 17 fps | 50 fps | 60 -> 24 fps |
+| Plane update, average | 1.8 -> 25 ms | not measured | 2 -> 10 ms |
+
+So on a Pi 1 use 720p (`hdmi_group=1`, `hdmi_mode=4`) with 90 or 270. Moving pictures can tear at these
+angles. One plane update can take 100 ms: the reply timeouts in `vc4disp` (`MBOX_ASYNC_POLLS`,
+`OVL_WAIT_MS`, `UI_WAIT_MS`) must stay well above that, or the driver falls back to busy-waiting mailbox
+calls. 1080p video plays rotated with `gpu_mem=64` (Pi 1), but not with an OpenGL ES program next to it.
+
+No property tag returns the angle. `OEMInit` asks with the firmware's text command (`get_config`, tag
+`0x00030080`, `oallib\disprot.c`), logs `[OAL] Display <id> ..., rotate: ...` and answers
+`IOCTL_HAL_MY_GET_DISPLAY_ROTATION`. A name that is not in `config.txt` may come back unanswered; it counts as 0.
+Display id 0 is the DSI display, 2 is HDMI.
+
+For tests, `ignore_lcd=1` makes a Pi with both displays use HDMI
+(`bench.py boot ... --config ignore_lcd=1 --config display_hdmi_rotate=1`).
+
 > Moved verbatim from `CLAUDE.md` on 2026-11-30 (milestone notes D0-D4, V0-V2, planes).
 
 ### Display driver: vc4disp (started 2026-11-23)
@@ -87,6 +124,14 @@ video decode (VCHIQ/MMAL) that feeds the overlay: `docs/hwdecode.md`.
   unsafe on this silicon in our setup (cause unproven: misaligned wide bursts, or two channels
   contending); burst 0 with audio running is fine. **Decision: D4 = DMA fills only, burst 0**
   (code defaults `DmaBlt` 1, `DmaCopy` 0, `DmaBurst` 0).
+- **Trap: the framebuffer's physical address is not always `va & 0x1FFFFFFF`.** On 1 GB boards
+  (Pi 2/3) it lies above 512 MB and the OAL hands out an `NKCreateStaticMapping` VA (0xC...).
+  Masking that VA sent DMA fills into CE's RAM (screen left unpainted, explorer crashed). `SetMode`
+  now computes `m_dwFbPhys` once (`FrameBufferPhys`: static view, else the OAL's
+  `IOCTL_HAL_MY_GET_HARDWARE_POINTERS` `dwPhysFrameBuffer`, range-checked); DMA, the DirectDraw
+  view and RawFrameBuffer use it and switch off when it is 0. Verified on a Pi 3 (2026-12-06):
+  `vc4disp: fb va 0xc1400000 is physical 0x3e7fe000`, fills by DMA correct. On the Pi 3 the CPU
+  fills faster (gdibench Fill 101842 kpix/s CPU, 58559 DMA), so raspi2 ships `DmaBlt` 0.
 - **RawFrameBuffer (in progress, 2026-11-23):** `vc4escape.cpp` answers `GETRAWFRAMEBUFFER`
   (`0x00020001`, Windows Mobile escape; not in the CE 7 headers) by mapping the framebuffer into the
   calling process (`VirtualAllocEx` + `VirtualCopyEx` `PAGE_PHYSICAL` uncached, then
@@ -140,7 +185,7 @@ video decode (VCHIQ/MMAL) that feeds the overlay: `docs/hwdecode.md`.
   **0x00000000** (no response bit) even when it works, so `MailboxTags`' per-tag response check must
   not be applied to Set plane; the value words come back unchanged.
   **V1 overlay engine verified (2026-11-25, Pi 1 Model B)** with `ovltest.exe` (`src\apps\ovltest`,
-  `BSP_OVLTEST`): private escape `VC4OVL_ESCAPE` (`src\INC\vc4ovl.h`: CREATE/DESTROY/SHOW/FLIP/QUERY,
+  `BSP_OVLTEST`): private escape `VC4OVL_ESCAPE` (`src\sharedinc\vc4ovl.h`: CREATE/DESTROY/SHOW/FLIP/QUERY,
   1-3 buffers mapped into the caller, sequence numbers, `VC4OVL_FLAG_WAIT`), engine in
   `vc4overlay.cpp`, and the cursor thread generalized into a **mailbox thread** (`vc4mbox.cpp`) that
   sends the newest cursor state and the newest plane state in one asynchronous message (the OAL tracks

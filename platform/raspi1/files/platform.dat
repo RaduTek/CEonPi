@@ -1,0 +1,44 @@
+;
+; Copyright (c) Microsoft Corporation.  All rights reserved.
+;
+;
+; Use of this sample source code is subject to the terms of the Microsoft
+; license agreement under which you licensed this sample source code. If
+; you did not accept the terms of the license agreement, you are not
+; authorized to use this sample source code. For the terms of the license,
+; please see the license agreement between you and Microsoft or, if applicable,
+; see the LICENSE.RTF on your install media or the root of your tools installation.
+; THE SAMPLE SOURCE CODE IS PROVIDED "AS IS", WITH NO WARRANTIES OR INDEMNITIES.
+;
+
+; This file defines custom values for the RAM-based filesystem.  It can be
+; left blank.  Look at files in public\*\oak\files\*.dat for references on
+; how to implement custom values.
+; Shut Down dialog: desktop shortcut (optional, BSP_POWEROFF=1)
+IF BSP_POWEROFF
+Directory("\Windows\Desktop"):-File("Shut Down.lnk","\Windows\poweroff.lnk")
+ENDIF BSP_POWEROFF
+
+; Media Player (ceplayer.exe): desktop and Programs shortcuts (optional, BSP_CEPLAYER=1)
+; @CESYSGEN IF DIRECTX_MODULES_MSDXM
+IF BSP_CEPLAYER
+Directory("\Windows\Desktop"):-File("Media Player.lnk","\Windows\ceplayer.lnk")
+Directory("\Windows\Programs"):-File("Media Player.lnk","\Windows\ceplayer.lnk")
+ENDIF BSP_CEPLAYER
+
+; Gears demo: shortcut in Programs (BSP_GLXGEARS=1)
+IF BSP_GLXGEARS
+Directory("\Windows\Programs"):-File("Gears.lnk","\Windows\glxgears.lnk")
+ENDIF BSP_GLXGEARS
+; @CESYSGEN ENDIF DIRECTX_MODULES_MSDXM
+
+; Volume tray icon: started by Explorer from the Startup folder (optional,
+; BSP_VOLTRAY=1). No desktop shortcut. The folder is the "StartUp" entry of
+; HKLM\System\Explorer\Shell Folders (\Windows\StartUp); nothing else in this
+; OS design creates it.
+IF BSP_NOAUDIO !
+IF BSP_VOLTRAY
+Directory("\Windows"):-Directory("StartUp")
+Directory("\Windows\StartUp"):-File("Volume.lnk","\Windows\voltray.lnk")
+ENDIF BSP_VOLTRAY
+ENDIF BSP_NOAUDIO !

@@ -1,0 +1,21 @@
+# Per-BSP CPU startup code for the OAL: StartUp (the oal.exe entry point:
+# leaves HYP mode, cleans the caches, jumps to KernelStart with the
+# OEMAddressTable) and RaspiCpuWaitForInterrupt (OEMIdle). The rest of the
+# OAL is shared: src\oal\oallib is a junction to platform\raspi\src\oal\oallib.
+
+TARGETNAME=oal_startup
+TARGETTYPE=LIBRARY
+
+# STARTUP_UART: StartUp prints a line on UART0 before the kernel starts. Only
+# in images where UART0 carries the serial debug log and there is no KITL
+# (catalog item BSP_UART_KITL, IMGNOKITL=1): KITL must not see stray bytes.
+!IF "$(BSP_UART_KITL)" == "1"
+!IF "$(IMGNOKITL)" == "1"
+ADEFINES=$(ADEFINES) -pd "STARTUP_UART SETL {TRUE}"
+!ENDIF
+!ENDIF
+
+SOURCES=
+
+ARM_SOURCES= \
+    startup.s

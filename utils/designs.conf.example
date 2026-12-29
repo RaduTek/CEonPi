@@ -1,0 +1,4 @@
+# OS designs outside this repository, for vmbuild, netboot and bench (--design NAME).
+# Copy to designs.conf. NAME = .pbxml file, relative to the root of this repository; the
+# path must be right on the PC and in the build VM. Restart vmbuild.bat after a change.
+# PiMCX = ..\PiMCX\os\PiMCX\PiMCX.pbxml

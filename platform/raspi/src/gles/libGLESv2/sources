@@ -1,0 +1,16 @@
+# libGLESv2.dll: jump stubs to the OpenGL ES 2.0 functions of libEGL.dll
+# (src\gles\libGLESv2). In the image with BSP_GLES=1.
+
+TARGETNAME=libGLESv2
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllMainCRTStartup
+DEFFILE=libGLESv2.def
+
+TARGETLIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\libEGL.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    libGLESv2.cpp \
+    stubs.s

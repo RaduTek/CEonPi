@@ -1,0 +1,15 @@
+; Touch stream MDD (public\common\oak\inc\tchstream.def) and HID client
+LIBRARY     USBTOUCH
+
+EXPORTS
+        Init
+        Deinit
+        Open
+        Close
+        PreDeinit
+        PreClose
+        IOControl
+        PowerUp
+        PowerDown
+        HIDDeviceAttach
+        HIDDeviceNotifications

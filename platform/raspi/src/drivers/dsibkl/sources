@@ -1,0 +1,21 @@
+# DSI display backlight driver (src\drivers\dsibkl, dsibkl.dll).
+#
+# PDD under the CE 7 backlight MDD (device BKL1:): sets the display's
+# backlight level through the VideoCore firmware. Opt-in: the image only gets
+# it with BSP_DSIBACKLIGHT=1 (catalog item "Backlight: DSI display
+# (firmware)"). See docs\dsidisplay.md.
+
+TARGETNAME=dsibkl
+TARGETTYPE=DYNLINK
+# The MDD has DllMain
+DLLENTRY=_DllMainCRTStartup
+DEFFILE=$(_COMMONOAKROOT)\inc\backlight.def
+
+SOURCELIBS= \
+    $(_COMMONOAKROOT)\lib\$(_CPUINDPATH)\backlight_mdd.lib \
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+
+SOURCES= \
+    dsibkl.cpp

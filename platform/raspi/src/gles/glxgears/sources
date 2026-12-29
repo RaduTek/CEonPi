@@ -1,0 +1,15 @@
+# glxgears.exe: the gears demo (es2gears) for Windows CE (src\gles\glxgears).
+# In the image with BSP_GLXGEARS=1; needs BSP_GLES=1.
+
+TARGETNAME=glxgears
+TARGETTYPE=PROGRAM
+EXEENTRY=WinMainCRTStartup
+
+TARGETLIBS= \
+    $(_PLATLIB)\$(_CPUDEPPATH)\libEGL.lib \
+    $(_PLATLIB)\$(_CPUDEPPATH)\libGLESv2.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    glxgears.cpp

@@ -1,0 +1,24 @@
+# Wi-Fi of the Raspberry Pi 3 Model B and Zero W (src\drivers\bcmwlan, bcmwlan.dll): the
+# BCM43430 chip on the Arasan SD controller, as an NDIS 6 Native 802.11
+# miniport. The image only gets it with BSP_BCMWLAN=1. See docs\bcmwlan.md.
+
+TARGETNAME=bcmwlan
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllEntryCRTStartup
+
+CDEFINES=$(CDEFINES) -DNDIS_MINIPORT_DRIVER -DNDIS60_MINIPORT=1 -DBINARY_COMPATIBLE=0 -DNDIS_WRAPPER
+
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\common\ddk\inc
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ndis.lib \
+
+SOURCES= \
+    main.c \
+    sdio.c \
+    chip.c \
+    wl.c \
+    conn.c \
+    wlanndis.c

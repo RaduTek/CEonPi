@@ -1,0 +1,11 @@
+LIBRARY         BCMSDHOST
+
+EXPORTS
+                SDH_Init
+                SDH_PreDeinit
+                SDH_Deinit
+                SDH_Open
+                SDH_Close
+                SDH_IOControl
+                SDH_PowerDown
+                SDH_PowerUp

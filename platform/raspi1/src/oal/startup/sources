@@ -1,0 +1,12 @@
+# Per-BSP CPU startup code for the OAL: StartUp (the oal.exe entry point,
+# jumps to KernelStart with the OEMAddressTable) and RaspiCpuWaitForInterrupt
+# (OEMIdle). The rest of the OAL is shared: src\oal\oallib is a junction to
+# platform\raspi\src\oal\oallib.
+
+TARGETNAME=oal_startup
+TARGETTYPE=LIBRARY
+
+SOURCES=
+
+ARM_SOURCES= \
+    startup.s

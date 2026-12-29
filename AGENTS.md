@@ -10,10 +10,15 @@ booting this BSP, then write a USB host controller driver for the Synopsys Desig
 controller so keyboards, mice and USB Ethernet work.
 
 ## How we work (important)
-- Coding agent runs on the host PC in a git clone of this repo. It can read and edit files but
-  **cannot build or run anything inside the build VM**.
+- Coding agent runs on the host PC in a git clone of this repo. It can read and edit files; in the
+  build VM it can only run the fixed build jobs of `utils\vmbuild.py` (see "Network boot and test
+  automation").
 - The build happens in a Windows 7 VM (Platform Builder 7 + Visual Studio 2008 SP1) at
-  `C:\WINCE700`. This repo is the contents of `C:\WINCE700\platform\raspi2`.
+  `C:\WINCE700`. The repo is cloned in the VM at `C:\Dev\CEonPi`; each `platform\<name>` folder
+  is junctioned into `C:\WINCE700\platform` (`mklink /J C:\WINCE700\platform\raspi1
+  C:\Dev\CEonPi\platform\raspi1`; not needed for `platform\raspi`). Then run
+  `utils\mkjunctions.bat` in the VM (see "Shared code" below). The host sees the same working
+  tree as `Y:\CEonPi`. Directory moves fail with "Permission denied" while Visual Studio has the folders open.
 - The VM builds straight from this working tree (no commit or pull needed to test). The user
   builds, copies `kernel.img` to the SD card, boots the Pi and reports results (serial/KITL logs,
   photos of the screen, build logs, `bootlog.txt` in the repo root, which is gitignored).
@@ -45,27 +50,58 @@ controller so keyboards, mice and USB Ethernet work.
   headers in `src\dshow\fdkaac`, kept verbatim; see `docs/dshow.md`.)
 - Do not change the memory map (`files/config.bib`, `INC/image_cfg.*`) without asking.
 
-## Repository layout (under `raspi2/`)
-- `raspi2.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
+## Repository layout
+- `platform/raspi1`: the BCM2835 BSP (Pi 1, Zero; ARMV6), `_TGTPLAT` `raspi1`.
+  `platform/raspi2`: the BCM2836/2837 BSP (Pi 2, 3; ARMV7), in bring-up (see "Pi 2/3 BSP" below).
+  `platform/raspi`: code shared by both (see "Shared code"). `projects/RaspiCE`: the OS design, with
+  configurations for both BSPs (`raspi1 ARMV6 ...`, `raspi2 ARMV7 ...`); OS components are shared,
+  each configuration selects its own BSP catalog items. `Release` and `Checked` are for distribution
+  (`utils\release.py`); `Release_Test` and `Checked_Test` are the same plus the test agent, for the
+  bench. Change catalog items in both of a pair. There is no Debug configuration.
+  The BSP was called `raspi2` (ARMV6) until 2026-12-03; an OS design still naming `raspi2`
+  would pick up the ARMV7 BSP. Paths below are relative to `platform/raspi1/`.
+- **Shared code:** a folder in `platform/raspi` reaches a BSP through a directory junction at the
+  same relative path (`platform\raspi1\src\apps` -> `platform\raspi\src\apps`).
+  `platform\<bsp>\junctions.txt` lists them; `utils\mkjunctions.bat` (run in the VM) creates
+  them; the same paths go in `platform\<bsp>\.gitignore`. `src\drivers`, `src\apps` and
+  `src\Common` are one junction each: a new driver or app only needs a line in the shared `dirs`
+  file, and is built for both BSPs. The shared folder holds the real
+  `sources`/`makefile`; `build.exe` sets `BUILDROOT` from the path it runs in, so the building
+  BSP's `sources.cmn` and `_TARGETPLATROOT` apply, and objects land in `obj\ARMV6` or
+  `obj\ARMV7`. Traps: build only through the BSP path, never in `platform\raspi` itself; a
+  `SOURCES` entry deeper than `..\` fails with U1073 (`makefile.def` has inference rules only
+  for `.`, `..\` and the CPU folder), which is why junctions are used.
+  Shared today: `src\sharedinc`, `src\oal\oallib` (all OAL C code), `src\kitl`, `src\MyKitlCore`,
+  `src\Common`, `src\drivers`, `src\apps`, `src\dshow`, `files\sdboot` (firmware, `config.txt`),
+  `files\bcmwlan` (Wi-Fi chip firmware) and
+  `files\scripts` (`mksdcard.ps1`, `sdoffload.ps1`). Per BSP: `src\INC`, `src\oal\startup`
+  (`startup.s` -> `oal_startup.lib`), `src\oal\oalexe` (link list, cache library), `files\*.bib`,
+  `.reg`, `.dat`, the post-build `.bat` files, catalog, `*.bat`, `src\dirs`, `src\oal\dirs`.
+  Moving a folder to `platform/raspi`: `git mv` it before the junction exists; files still in the
+  index at the junction path are read back through it by `git add -A` (`.gitignore` does not
+  stop tracked files). Likewise, checking out a commit that tracks files below a present junction
+  writes them into `platform/raspi`.
+- `raspi1.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
   without a bootloader) and `BSP_NOTOUCH=1`.
 - `files/`: `config.bib` (memory map), `platform.bib`, `platform.reg`, `PostMakeimg.bat`
-  (runs `mksdcard.ps1`: builds `<release dir>\sdcard`, a complete card: everything in
-  `files/sdboot` (Pi firmware, `LICENCE.broadcom`, our `config.txt`), `kernel.img` (`nk.nb0`
-  trimmed) and the `initobj.dat` folders/shortcuts when `BSP_SDROOT=1`; copy its contents to a
+  (runs `files\scripts\mksdcard.ps1`: builds `<release dir>\sdcard`, a complete card: everything in
+  `files/sdboot` (Pi firmware, `LICENCE.broadcom`, our `config.txt`), `kernel.img` (ARMV6) or
+  `kernel7.img` (ARMV7; the names the firmware loads by default, so one card can hold both, see "One card for every Pi" in `docs/sdroot.md`) from
+  `nk.nb0` trimmed and the `initobj.dat` folders/shortcuts when `BSP_SDROOT=1`; copy its contents to a
   blank FAT32 card). The firmware must stay in the `sdboot` subfolder: makeimg merges every
   top-level `*.dat` in the release dir, and `fixup.dat` is binary (`.gitattributes` marks
   `files/sdboot` firmware as binary; the `*.dat` CRLF rule would corrupt it).
-  `PostFmergeBib.bat` (runs `sdoffload.ps1`): with `BSP_SDOFFLOAD=1` drops the modules listed as
+  `PostFmergeBib.bat` (runs `files\scripts\sdoffload.ps1`): with `BSP_SDOFFLOAD=1` drops the modules listed as
   `; SDOFFLOAD` in `platform.bib` from `ce.bib` before romimage; `mksdcard.ps1` puts them in
   `sdcard\Windows`. Helper scripts are Windows PowerShell 2.0 (the VM's version), run from
-  `%_TARGETPLATROOT%\files` (not release-dir copies) with `-ExecutionPolicy Bypass`; write text
+  `%_TARGETPLATROOT%\files\scripts` (not release-dir copies) with `-ExecutionPolicy Bypass`; write text
   files with `[IO.File]::WriteAllLines(..., [Text.Encoding]::Default)`, never `Out-File`/`>`
   (UTF-16 in PS 2.0). With the Microsoft "ROM-only File System" item (no `fsysram`) and
   `BSP_SDROOT=1`, the card is also the bootable volume: registry hives persist in the card's
-  `\Windows\Registry` (OAL answers `IOCTL_HAL_GET_HIVE_CLEAN_FLAG` "keep"), and `config.bib`
+  `\Windows\Registry` (raspi2: `\Windows\Registry7`) (OAL answers `IOCTL_HAL_GET_HIVE_CLEAN_FLAG` "keep"), and `config.bib`
   shrinks `FSRAMPERCENT` (both through `@CESYSGEN` conditions on `FILESYS_FSYSRAM`). See
   `docs/sdroot.md`.
-- BSP drivers are opt-in catalog items (`raspi2/Catalog/raspi2.pbcxml`, 2026-11-23): `BSP_USBHOST`
+- BSP drivers are opt-in catalog items (`Catalog/raspi1.pbcxml`, 2026-11-23): `BSP_USBHOST`
   (dwchci), `BSP_ETHERNET` (smsc95xx, nested inside `BSP_USBHOST`), `BSP_SDHOST` (sdhcbcm, replaced our
   old opt-out `BSP_NOSD`), `BSP_AUDIO`, plus `BSP_USEVIDASDEBUGPORT` (OAL on-screen debug output for
   no-KITL images). Display drivers are two mutually exclusive items (`<ChooseOneGroup>`, Location
@@ -74,20 +110,28 @@ controller so keyboards, mice and USB Ethernet work.
   neither the image is headless (untested). `BSP_NODISPLAY` (standard, `common.bib`/`.reg`) stays the
   outer gate. `BSP_NOUSB` is a **standard** variable read by the public `common.bib`/`common.reg`
   (drops the whole USB stack), so keep it as an outer gate, never repurpose it. The sample design
-  `RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in all three configurations.
+  `projects/RaspiCE/RaspiCE/RaspiCE.pbxml` selects the driver items in every configuration.
   Video/media items: `BSP_VCHIQ`, `BSP_VDECTEST`, `BSP_VID32`, the DirectShow items
   `BSP_DSPROBE`, `BSP_DSHOW_VCVDEC`, `BSP_DSHOW_AACDEC`; audio is a choose-one group (`Device Drivers\Audio`):
   `BSP_VCAUDIO` (VideoCore, HDMI + analog) or `BSP_AUDIO` (PWM, analog only, no VCHIQ) (see the
   sections below and
   `docs/catalog_items.md`).
-  Core OS dependencies live in `raspi2/cebasecesysgen.bat` (`if "%BSP_X%"=="1" set SYSGEN_Y=1`,
+  Core OS dependencies live in `cebasecesysgen.bat` (`if "%BSP_X%"=="1" set SYSGEN_Y=1`,
   the stock IMX313DS pattern; cesysgen.bat calls it first in each pass). Tested 2026-11-23: a
   `<SysgenVariable>` on a BSP item does NOT make PB show or select dependencies.
-- `src/INC/`: `BCM2835.h` (peripheral registers), `dwcRegs.h` (DesignWare OTG registers,
-  unverified against hardware), `image_cfg.h/.inc`, `bsp_cfg.h`.
-- `src/oal/oallib/`: `startup.s` (GPIO and UART setup), `init.c` (OEMInit, powers USB on through
-  the mailbox), interrupt and debug code. The OAL already maps a USB host SYSINTR to VideoCore
-  IRQ 9.
+- Headers: per BSP in `src/INC/` (searched first): `image_cfg.h/.inc` (memory map,
+  `PERIPHERAL_PA_BASE`, `RASPI_DMA_BUS_OFFSET`, `RASPI_SMEM_IMPORT_ALIAS`, processor strings),
+  `OEMAddrTable.inc`, `bsp.h`, `kitl_cfg.h`, `BCM2835.inc`. Shared in `platform/raspi/src/sharedinc`
+  (junction `src\sharedinc`, added to `INCLUDES` in `sources.cmn`): `BCM2835.h` (peripheral
+  register offsets from `PERIPHERAL_PA_BASE`), `bsp_cfg.h` (SYSINTRs), `raspi_ioctl.h` (our IOCTLs
+  and structures; `image_cfg.h` includes it), the driver/app API headers, `dwcRegs.h` (unused,
+  unverified). Shared code never hard-codes a peripheral address or bus offset: it uses these
+  constants, so the same source builds for each BSP.
+- `src/oal/oallib/` (shared): `init.c` (OEMInit, powers USB on: property tag 0x00028001, the
+  legacy power channel only as fallback; the Pi 3 firmware does not answer that channel; sets the
+  ARM to its maximum clock, `SetArmClockMax`: the firmware starts it at the minimum), interrupt,
+  timer, debug, UART and IOCTL code. `src/oal/startup/startup.s` (per BSP): `StartUp` and
+  `RaspiCpuWaitForInterrupt`. The OAL already maps a USB host SYSINTR to VideoCore IRQ 9.
 - `src/kitl/` and `src/MyKitlCore/`: KITL over the PL011 UART (`kitlSerDrv.c`).
 - `src/drivers/raspiBasic_ddi/`: original display driver (framebuffer through the mailbox), kept as a
   fallback. `src/drivers/vc4disp/`: its successor (see "Display driver" below).
@@ -96,7 +140,7 @@ controller so keyboards, mice and USB Ethernet work.
 ## Boot and hardware facts learned so far
 - SD card root (FAT32): `bootcode.bin`, `start.elf`, `fixup.dat`, `kernel.img`, `config.txt`
   (all generated into `<release dir>\sdcard` by the build; `config.txt` source is
-  `files/sdboot/config.txt`).
+  `platform/raspi/files/sdboot/config.txt`).
 - `config.txt` needs `hdmi_force_hotplug=1` (display). No `init_uart_clock`: `OALUartInit`
   (`src\oal\oallib\uart.c`, called from `OEMInitDebugSerial`) asks the firmware for the UART clock
   (property tag `0x00030002`, clock id 2, via `GetBootClockRate` in `video.cpp`; fallback 48 MHz)
@@ -127,9 +171,17 @@ controller so keyboards, mice and USB Ethernet work.
   (256 MB) with `gpu_mem=32` -> RAM ends at ~`0x8E000000`, ~199 MB for CE (was ~103 MB); Pi Zero
   (512 MB) with default GPU memory -> ~422 MB. The `[OAL]` log line from `OEMInit` is not in the KITL
   log (KITL is not connected yet); confirm from the kernel's `Total Memory Sections` line.
-  `gpu_mem=16` does not boot with only `start.elf`/`fixup.dat` on the card (LED 4 flashes; probably
-  needs the cut-down `start_cd.elf`/`fixup_cd.dat`, untested).
-- Status LED is GPIO16, which is not the Zero's activity LED.
+  `gpu_mem=16` does not boot with only `start.elf`/`fixup.dat` on the card (LED 4 flashes). The
+  firmware's cut-down `start_cd.elf`/`fixup_cd.dat` are left out on purpose: we need the GPU memory.
+- Status (ACT) LED: heartbeat, 1 s on / 1 s off (`docs/statusled.md`). `OALLedInit` (`led.c`)
+  picks it from the firmware board revision: GPIO16 active low (Pi 1 A/B), GPIO47 (B+/A+/Pi 2;
+  active low on the Zero), GPIO29 (Pi 3 B+), toggled by the tick ISR; on the Pi 3 B it is
+  firmware expander GPIO 130, toggled by `statusled.dll` (raspi2) through
+  `IOCTL_HAL_MY_STATUS_LED` (`OALLedInit` lights it; the firmware leaves it off). Verified on
+  the Pi 1 B and Pi 3 B (Pi 3: blinks from ~7.4 s, when device manager loads the driver, about
+  a second before the desktop); the other boards come from the Linux device trees. Trap: the
+  firmware answers the expander "set GPIO state" tag with the buffer OK but the tag response
+  word 0; `led.c` counts that as success (`OALMailboxPropertyTag` alone says FALSE).
 - Boot splash and display resolution (2026-11-23, verified): `OEMInitDebugSerial` asks the firmware
   for the physical display size (property tag `0x00040003`, `GetBootDisplaySize` in
   `src\Common\VidConDebugOut\video.cpp`) and allocates the framebuffer at that size. The query runs
@@ -140,19 +192,98 @@ controller so keyboards, mice and USB Ethernet work.
   `splash.bmp` + marquee bar (`ldbar.bmp`/`ldfill.bmp`, animated from the Timer 3 tick ISR, stopped
   by `ddi.c` `SetMode`); in on-screen log mode (KITL / `BSP_USEVIDASDEBUGPORT=1`) only `splashsm.bmp`
   top-left, with the full-width console scrolling below it. The BMPs are uncompressed (`U`) FILES
-  entries in `platform.bib`.
+  entries in `platform.bib`. `BSP_NOSPLASHBAR=1` (environment variable, no catalog item) leaves the bar
+  out: makeimg only, the OAL draws no bar when its files are missing.
+
+## Pi 2/3 BSP (`raspi2`) - working on a Pi 3: SD root, USB, Ethernet, apps, VideoCore
+- **Read `docs/raspi2.md`.** BCM2836/2837, ARMV7 (Cortex-A7 / A53 in AArch32), test boards two
+  Pi 3 Model B. Same memory map as raspi1 (512 MB RAM window, peripherals by
+  `NKCreateStaticMapping`), peripherals at `0x3F000000`, card file `kernel7.img`. ARM RAM above
+  512 MB is handed to the kernel as a RAM table entry (dynamically mapped, verified: 891 MB).
+- `startup.s` leaves HYP mode (current firmware enters there), cleans the caches by set/way and,
+  in serial-log images without KITL, prints `raspi2: StartUp in HYP` before the kernel runs.
+- Cache library: our own ARMv7 `src\oal\cache` (CE's `oal_cache_arm.lib` decodes the ARMv6 cache
+  type register; platform common never builds the TI OMAP ARMv7 one, `soc` is commented out).
+- SD: `BSP_SDHOST_BCM` (bcmsdhost, below) or `BSP_SDHOST` as on raspi1, and `BSP_SDROOT`; the sample design uses ROM-only File
+  System + Hive-based Registry for both BSPs. **`BSP_SDROOT` needs the hive registry** (boot
+  phase 1); `platform.reg` sets the phase-1 `Flags` only under `FILESYS_FSREGHIVE`.
+- USB: `BSP_USBHOST` (dwchci, `DmaBusOffset` 0xC0000000) and `BSP_ETHERNET` (smsc95xx, LAN9514)
+  shared from raspi1; keyboard, mouse, flash drive and Ethernet verified on a Pi 3.
+- UART0 and IR: `BSP_UART_COM1` (pl011ser, choose-one with `BSP_UART_KITL`) and `BSP_CIR` (cir)
+  shared unchanged from raspi1; both verified on a Pi 3. The OAL takes the PL011 back from
+  Bluetooth (GPIO32/33) in both UART modes. Switching the UART item needs `build -c` in `src\oal`
+  and `src\kitl` (the mode is only a `CDEFINES` flag; a plain build keeps the old objects).
+- Apps: the `src\apps` items (shared, one `dirs` file). Test apps sit under
+  Applications\Testing in both catalogs.
+- VideoCore (vchiq, vc4disp, vcaudio, `src\dshow`) shared; raspi2 registry uses the 0xC0000000
+  bus alias for VCHIQ `BusOffset`, `SmemImportAlias` and vc4disp `DmaBusOffset`, vc4disp
+  `DmaBlt` 0 (DMA fills verified, but the A53 fills 1.7x faster; the framebuffer is above
+  512 MB, so its physical address comes from the OAL, never from masking the VA:
+  `docs/display.md`), vchiq cache line 64 (`RASPI_CACHE_LINE_SIZE`). Verified on a Pi 3:
+  vc4disp on HDMI and DSI, vcaudio HDMI + jack, H.264 hardware decode in the Media Player.
+- **Trap (verified 2026-12-05): page tables must be cacheable on the A53.** With the kernel
+  defaults (`dwTTBRCacheBits`/`dwPageTableCacheBits` 0: walks non-cacheable) the walker missed the
+  kernel's PTE writes: every new process's main thread looped in `VMProcessPageFault` /
+  `KC_VMDemandCommit` for seconds (boot stuck on the splash, `GetIdleTime` 0). raspi2
+  `image_cfg.h` sets `RASPI_TTBR_CACHE_BITS` 0x48 / `RASPI_PAGE_TABLE_CACHE_BITS` 0x144 (inner and
+  outer WB-WA) and `RASPI_PTE_UPDATE_BARRIER` (`OEMPTEUpdateBarrier`, cache `flush.c`); `init.c`
+  applies them. TI's ARMv7 values (0x8/0x140) did not help. Which of the two is needed is untested.
+- Trap (from documentation): cores 1-3 wait in the firmware's ARM stub at physical 0-0xFF, so
+  `config.bib` must keep reserving `0x80000000`-`0x80001000` (`IRQSTACK ... RESERVED`).
+- Pi 2 (Cortex-A7) and Pi 3 B+ (LAN7515 Ethernet) are out of scope: no boards to test on.
+
+## Multi-core (SMP, raspi2) - working (2026-12-06)
+- **Read `docs/smp.md`.** Catalog item "Multi-core (4 CPUs)" (`BSP_SMP`) sets the config.bib
+  fixup `nk.exe:fOalMpEnable` (no OAL rebuild to switch). `src\oal\oallib\mp.c` (shared, active
+  where `ARM_LOCAL_PA_BASE` is defined) + raspi2 `startup.s` `RaspiSecondaryStart`. Verified on a
+  Pi 3: 4 CPUs, `cputest` speed-up 3.92.
+- GPU interrupts (tick, all devices) stay on core 0; IPIs are mailbox 0 of the ARM local block;
+  `MPCacheRangeFlush` IPIs the other cores (set/way and TLBIALL are core-local).
+- Traps: disabling interrupts no longer excludes other code: shared OAL state that the core-0 ISR
+  reads needs `Interlocked*` (DMB-bracketed once SMP runs) or `NKAcquireOalSpinLock`; a plain
+  `volatile` flag that publishes data is not ordered across cores. The kernel pins
+  `InterruptDone`/`Enable`/`Disable` to CPU 0 and calls the RTC functions under `rtccs`; it does
+  not serialize `OEMIoControl` (our `ioctl.c` critical section does). No DMB intrinsic in VS2008
+  ARM: `InterlockedExchange` on a dummy (`vchiq_ce_barrier`).
 
 ## USB host driver (`dwchci`) - working
 - **Read `docs/usb.md` first** (architecture, verified facts, development log, remaining work).
   Source `src\drivers\dwchci` (`dwchci.dll` over the CE `hcd2lib`, `Drivers\BuiltIn\DWCUsbHost`).
   OS design needs `SYSGEN_USB`, `SYSGEN_USB_HID_CLIENTS`.
 - Core 2.80a at `0x20980000`, `SYSINTR_USBHOST` = 17 (VideoCore IRQ 9), `DmaBusOffset` 0x40000000,
-  60 MHz UTMI PHY. Control/bulk/interrupt pipes, hubs with split transactions; isochronous not done.
+  60 MHz UTMI PHY. Control/bulk/interrupt pipes, hubs with split transactions; isochronous OUT
+  for full speed devices (`cisoch.cpp`, packets sent by the OAL's ISR `oallib\usbisoch.c`, which then owns
+  `GINTMSK`: an OAL change needs `src\oal` rebuilt), no isochronous IN. CE's `usbaudio.dll` (`SYSGEN_USB_AUDIO`) plays
+  on a USB DAC through it; `voltray` makes it the default device when it is plugged in.
 - Traps (details in `docs/usb.md`): check `DISCONNINT`/`CONNDET` against `HPRT0.CONNSTS`; splits only
   when the root port runs at HIGH speed (`m_fDoSplit` must not key off `ttContext`); **low speed
   behind a full speed hub is impossible on this core** (fails that device cleanly); stuck
   interrupt-IN channels must be halted turned to OUT; KITL costs ~30 ms per line, never log per
   transfer.
+
+## Network boot and test automation - working on a Pi 3 B and a Pi 1 B
+- **Read `docs/automation.md`** (the flow, everyday commands, setup, reference).
+  `python utils\netboot.py raspi2 Checked --window 16` serves the build's `sdcard` folder; the Pi's
+  card has `bootcode.bin` but no `start.elf`. The kernel loads at 2 MB/s.
+- **`python utils\bench.py test raspi2 Release_Test --build bsp`** builds, boots and runs `cputest`,
+  `memtest`, `--run "program args"` and a screenshot (2 min, exit code 0 = passed). The run's folder
+  has `overview.png`: the HDMI output from power on, from the capture card (OBS must be closed).
+- `python utils\bench.py boot raspi2 Release_Test` power cycles the Pi, serves the image, logs the UART to
+  `temp/runs` and gives a verdict. It first shuts a running CE down through `testagent.exe`
+  (`BSP_TESTAGENT`; `bench.py info|restart|pair|run|start|get|put|screenshot|keys|type|mouse`; from
+  Git Bash with `MSYS_NO_PATHCONV=1`). `put` + `run` try a new exe without a new image.
+  `--reset-registry` for that boot (`cmdline.txt`
+  option `ce.resetreg`, OAL `cmdline.c`) after `platform.reg` changes. Settings in
+  `utils/bench.conf` (gitignored, holds the plug's key: never commit or print it).
+- `python utils\bench.py tone` plays test tones on the Pi and checks the capture card's analog line input
+  (or `--sound hdmi`) for channels, pitch, gaps and lost samples.
+- `python utils\vmbuild.py full raspi1 Release` builds in the VM while the user has
+  `utils\vmbuild.bat` running there (`status` tells); also `bsp`, `dir <folder>`, `makeimg`. Use
+  `bsp` (36 s, `full` takes 5 min) unless catalog items or OS components changed. Ask
+  before building if the user may be using the IDE.
+- Traps: no DHCP option 43 on the router (the Pi then asks the router for the files); after a
+  network boot the LAN9514 needs a hardware reset or USB is dead (OAL `ResetUsedUsbHub`, Pi 3 B
+  only). `OALLogSerial` cuts lines at 128 characters.
 
 ## SD card driver (`sdhcbcm`) - working, PIO only
 - **Read `docs/sdhost.md` first.** Arasan eMMC (SDHCI) at `0x20300000`, GPU IRQ 62, thin PDD over
@@ -161,8 +292,29 @@ controller so keyboards, mice and USB Ethernet work.
   (`IOCTL_HAL_MY_GET_EMMC_CLOCK`). `TimeoutClockFrequency` must be 25 MHz (the data timeout runs
   off SDCLK; 200 MHz overflowed the TC field to the minimum window). **SDHCI DMA cannot work** (the
   EMMC FIFO needs DREQ-paced external DMA): keep `DisableDMA=1`.
-- **Build trap:** makeimg takes `platform.reg` from the flat release dir; after editing it, Copy
-  Files to Release Directory before makeimg.
+- **Build trap:** makeimg takes `platform.reg` from the flat release dir. Copy Files to Release
+  Directory (`buildrel.proj`) copies `files\` from the BSP **and then** from the OS design's
+  `cesysgen\platform\<bsp>\files`, so a stale sysgen copy overwrites the fresh one. After editing
+  `platform.reg`/`.bib`, refresh the sysgen copy (a BSP build with sysgen, e.g. Build Solution) or
+  copy the file into the release dir by hand, then makeimg; check the release-dir copy.
+
+## SD card on the Broadcom SDHOST (`bcmsdhost`) - working, DMA
+- **Read `docs/bcmsdhost.md`.** Catalog item `BSP_SDHOST_BCM` (choose-one with the Arasan's `BSP_SDHOST`,
+  selected in the sample design for both BSPs); frees the Arasan for the Pi 3's SDIO Wi-Fi. Source
+  `src\drivers\bcmsdhost` (shared), our own host driver directly under `sdbus`.
+  `SYSINTR_SDHOST` = 24 (GPU IRQ 56 and DMA channel 8). As fast as the Arasan at 3 % CPU instead of 25 % (Pi 1: 25-30 % instead of 97 %).
+- Traps: the largest clock divider (0x7FF, 195 kHz) loses commands, never go below 300 kHz; a multi block
+  read ends in READDATA with a full FIFO (force data mode); CMD12 ends with the busy
+  interrupt, a single block write with the block interrupt; `sdbus` never retries errors returned from
+  the fast path (report them from the IST).
+
+## Onboard Wi-Fi of the Pi 3 B and Zero W (`bcmwlan`) - working (2026-12-29)
+- **Read `docs/bcmwlan.md`.** `src\drivers\bcmwlan` (shared; `BSP_BCMWLAN`): BCM43430 over SDIO on the Arasan
+  (needs `BSP_SDHOST_BCM`), NDIS 6 Native Wi-Fi miniport `BCMWLAN1`; test app `wlantest` (`BSP_WLANTEST`).
+  Loads only on a Pi 3 B and a Zero W (board revision check in `main.c`; `WL_ON` is expander GPIO 129 / GPIO41). 2.4 GHz only (the chip); open and WPA2-PSK verified, ~26 Mbit/s.
+- Traps: the Arasan latches the card interrupt (disable and clear the status bit each time); `WlanSetProfile`/`WlanConnect`
+  always return 5, the Connection Manager owns the profiles (`CmAddConnectionConfig`, entry named after the
+  network); no `SYSGEN_WIFICPL` (makeimg fails).
 
 ## Display driver (`vc4disp`) - working
 - **Read `docs/display.md`** (D0-D4, cursor, RawFrameBuffer, video overlay, planes, 32 bpp) and
@@ -176,6 +328,13 @@ controller so keyboards, mice and USB Ethernet work.
   plane below it; HVS ARGB is premultiplied; the firmware's reply does not mean the HVS left the
   old buffer (reuse after a refresh).
 
+## Display rotation - working (Pi 1 and Pi 3)
+- **Read "Rotation" in `docs/display.md`.** `display_lcd_rotate` / `display_hdmi_rotate` in `config.txt`: the
+  firmware turns the desktop, cursor and all planes and reports the turned size. The OAL (`disprot.c`) reads the
+  angle; `dsitouch` and `usbtouch` turn their coordinates (`raspi_rotate.h`).
+- Traps: with `lcd_rotate=2` the firmware turns the DSI touch itself, with `display_lcd_rotate` it does
+  not; 90/270 at 1080p make plane updates take up to 100 ms and video slow on a Pi 1 (use 720p).
+
 ## Hardware video decode (VCHIQ / MMAL) - working (H1-H6)
 - **Read `docs/hwdecode.md`.** `src\drivers\vchiq` (`BSP_VCHIQ`, `SYSINTR_VCHIQ` = 21), MMAL client
   `src\Common\vcmmal`, test app `src\apps\vdectest` (`BSP_VDECTEST`). H.264, MPEG-4 Part 2, H.263,
@@ -186,6 +345,22 @@ controller so keyboards, mice and USB Ethernet work.
   **before** its FREE is sent; elementary streams are read in 64 KB chunks; the decoder does not
   answer EOS for VC-1/MPEG-4 (time out). MPEG-2/VC-1 need a firmware licence; the user's local
   `start.elf` patch must never be committed (`LICENCE.broadcom`).
+
+## OpenGL ES 2.0 (`src\gles`) - working: windows, off-screen, Silverlight
+- **Read `docs/opengles.md`.** `libEGL.dll` (Broadcom's client from Raspberry Pi userland + our CE
+  layers, all state) and `libGLESv2.dll` (jump stubs) over `vchiq.dll`; the GL server is in
+  `start.elf` (not in `start_cd.elf`). Items `BSP_GLES`, `BSP_XRPLUGIN_OPENGL`
+  (Microsoft's Silverlight renderer on it), `BSP_GLXGEARS`, `BSP_GLESTEST` (`glestest`, `glesbench`,
+  `slbench`, `gltest`).
+- A window surface is a dispmanx plane above the desktop and video (`ce_window.cpp`): it covers menus and
+  dialogs, and screenshots do not show it (use `bench.py capture`).
+- `mksdcard.ps1` adds `gpu_mem_256/512=96` (Pi 1) and `gpu_mem_1024=128` (Pi 3) to `config.txt` with `BSP_GLES` (1080p video +
+  OpenGL ES do not fit in the default: decoder `ENOSPC`). `glGetError` is answered locally when nothing can have failed; with the Silverlight
+  renderer loaded, errors of drawing calls come up to a frame late.
+- Traps: the firmware compiles shaders at link time (`GL_COMPILE_STATUS` is always 1); a process
+  cannot end while a thread of it waits in `IOCTL_VCHIQ_MSG_RECV` (no `INFINITE` in background
+  threads); unlimited window swaps make the firmware lose vc4disp plane updates (`SWAP_MIN_MS`); the
+  DLLs' ordinals must stay Microsoft's; upstream files stay as unchanged as possible (list in `src\gles\README.txt`).
 
 ## DirectShow filters - in progress (2026-11-30)
 - **Read `docs/dshow.md`** (state, what CE 7's splitters deliver, build traps, the open fdk-aac
@@ -253,8 +428,6 @@ controller so keyboards, mice and USB Ethernet work.
   transfer (`SMSC_TX_PACK_MAX`); dwchci DMAs bulk transfers directly into client buffers when the
   client passes a physical address (`fDirect` in `cpipe.cpp`). Never discard (invalidate) a 16 KB
   range before an IN: the OAL turns it into a whole-L1 invalidate per transfer.
-- **Do not use the Microchip WinCE LAN95xx driver source or binaries**: its licence makes the
-  source confidential and forbids reverse engineering. FreeBSD `if_smsc.c` (BSD) is the reference.
 
 ## Analog audio (Pi 1 3.5 mm jack, PWM) - working (2026-11-22)
 - **Read `docs/audio.md` first.** Source `src\drivers\pwmaudio` (`pwmaudio.dll`): our PDD
@@ -278,7 +451,7 @@ controller so keyboards, mice and USB Ethernet work.
 - **Read `docs/vcaudio.md` first.** Source `src\drivers\vcaudio`, catalog item "Audio: VideoCore
   (HDMI + analog)" (`BSP_VCAUDIO`, needs `BSP_VCHIQ`), choose-one with the PWM driver `BSP_AUDIO`
   (both drive the jack's PWM). Wave PDD over `wavemdd.lib` feeding the firmware's 'AUDS' service
-  through `VCQ1:`; wire format `src\INC\vcaudiodefs.h` (BSD userland header).
+  through `VCQ1:`; wire format `src\sharedinc\vcaudiodefs.h` (BSD userland header).
 - Output: registry `Destination` 0 = our auto (default), 1 jack, 2 HDMI, re-read at every open;
   the control panel applet `src\apps\vcaudiocpl` (`vcaudiocpl.cpl`, shipped with the driver item)
   writes it. Auto asks the firmware's
@@ -305,6 +478,25 @@ controller so keyboards, mice and USB Ethernet work.
 - **Read `docs/raspinfo.md`.** `src\apps\raspinfo` (`raspinfo.exe`, tabbed dialog) and
   `src\apps\raspinfocpl` (`raspinfocpl.cpl`, launches the exe), catalog item `BSP_RASPINFO`. Board data
   through the new `IOCTL_HAL_MY_GET_BOARD_INFO` (OAL rebuild needed); firmware string via VCHIQ gencmd.
+
+## DSI display touch and backlight (`dsitouch`, `dsibkl`) - working on a Pi 3 (2026-12-06)
+- **Read `docs/dsidisplay.md`.** Both through the VideoCore firmware (it drives the display's
+  I2C bus): `src\drivers\dsitouch` (`BSP_DSITOUCH`, touch stream PDD polling the buffer the
+  firmware fills, tags `SET_TOUCHBUF`/`GET_TOUCHBUF`) and `src\drivers\dsibkl` (`BSP_DSIBACKLIGHT`,
+  backlight MDD PDD, tag `SET_BACKLIGHT`) with the applet `src\apps\bklcpl` (Brightness).
+- Traps: the touch driver lives under `HKLM\Drivers\Touch` (tchproxy loads it; under BuiltIn a
+  failed load stalls GWES up to 2 minutes); `SYSGEN_TOUCH` without `SYSGEN_CURSOR` hides the
+  mouse pointer; the BSP `.bat` no longer sets `BSP_NOTOUCH` (it kept tchproxy out of the
+  first touch test); tchproxy is gated by `CE_MODULES_TOUCH` alone.
+
+## USB HID multitouch (`usbtouch`) - working on a Pi 1 and a Pi 3 (2026-12-26)
+- **Read `docs/usbtouch.md`.** `src\drivers\usbtouch` (`BSP_USBTOUCH`; with
+  `BSP_DSITOUCH` too, it hands over to `dsitouch.dll` if that finds a panel at boot): one DLL that is both a HID client (`usbhid.dll`, `Drivers\HID\LoadClients\...\13_4`)
+  and a touch stream PDD (`Drivers\Touch`, loaded also without a monitor). Tested with an ELO
+  monitor (10 fingers, 5 per report). `LogTouches`=2 logs the descriptor and raw reports.
+- Traps: every finger that is down must be in each sample set; feature reports need their report
+  ID twice (`usbhid.dll` strips the first); IE ignores pinches unless `GestureCapabilities` has bit
+  0x2 (`platform.reg` sets it with either touch driver).
 
 ## Consumer IR receiver (`cir`) - working (2026-12-02): capture, RC6/NEC decode, MCE keys
 - **Read `docs/cir.md`.** Receiver module on GPIO18 (registry `Pin`; GPIO17 is UART0 RTS for
@@ -338,6 +530,12 @@ projects all drive the USB controller. For the SD host, FreeBSD `bcm2835_sdhci.c
 **Check each licence before copying code into this BSP.**
 
 ## Debugging notes
+- **OAL tick profiler** (`src\oal\oallib\pcsample.c`): the 1 ms tick ISR stores the interrupted PC
+  and current thread ID in a 1024-entry ring; `IOCTL_HAL_MY_GET_PC_SAMPLES` (`raspi_ioctl.h`, kernel
+  mode) copies it out. Sees threads toolhelp does not (a process still being created). Resolve
+  kernel/OAL PCs with the section addresses in the release dir's `build.log` (`kernel.dll .text`,
+  `nk.exe .text`) and `kern.map`/`nk.map`. No reader is checked in; write one into a driver or app
+  when needed.
 - Kernel debug output goes through KITL (`KITLOutputDebugString`, `RETAILMSG` and `DEBUGMSG`) to
   Visual Studio's Output window. Ask the user to save it to a file in the shared folder so
   you can read it.
@@ -346,4 +544,10 @@ projects all drive the USB controller. For the SD host, FreeBSD `bcm2835_sdhci.c
   release dir* step (`NMAKE ... U1077: 'if'`, no `LNK` lines) while the link itself reports
   `0 Errors`: an active **KITL connection holds a lock on the release-dir DLL**. Stop the
   KITL/debugger connection, then rebuild. Confirm by comparing the cesysgen target DLL timestamp
-  (newer) with the one in `...\RelDir\raspi2_ARMV6_Debug\` (stale).
+  (newer) with the one in `...\RelDir\raspi1_ARMV6_Checked\` (stale).
+- `U1073: don't know how to make '...\cesysgen\oak\lib\<cpu>\<cfg>\oemmain.lib'` in `oalexe`:
+  a BSP-only build (`blddemo -qbsp`: Build Current BSP and Subprojects, Sysgen BSP) ran after a
+  catalog item or SYSGEN change. blddemo sees "Sysgen or _TGT setting's changed", cleans the
+  whole `cesysgen` folder, but `-qbsp` only re-sysgens the platform, so the public sysgen output
+  (`oemmain.lib`, ...) is gone. After changing items run a full Sysgen (or Build Solution); BSP-only
+  builds are fine again once that has run.

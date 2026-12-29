@@ -1,0 +1,23 @@
+# USB HID multitouch screen driver (src\drivers\usbtouch, usbtouch.dll).
+#
+# HID client of usbhid.dll and PDD under the CE 7 touch stream MDD in one DLL.
+# Opt-in: the image only gets it with BSP_USBTOUCH=1 (catalog item "Touch
+# screen: USB HID multitouch"). See docs\usbtouch.md.
+
+TARGETNAME=usbtouch
+TARGETTYPE=DYNLINK
+# The MDD has DllMain
+DLLENTRY=_DllMainCRTStartup
+DEFFILE=usbtouch.def
+
+SOURCELIBS= \
+    $(_COMMONOAKROOT)\lib\$(_CPUINDPATH)\tchstreammdd.lib \
+    $(_COMMONOAKROOT)\lib\$(_CPUINDPATH)\hidparse.lib \
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \
+
+SOURCES= \
+    hidtouch.cpp \
+    tchpdd.cpp \

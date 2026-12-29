@@ -1,0 +1,42 @@
+# BCM2835 SD host controller driver (src\drivers\sdhcbcm).
+#
+# Thin PDD over the CE standard SD host controller MDD plus the SD card/bus
+# helper libs. The MDD (sdhc*.cpp, sdhc*.h, sdhcdma.hpp) is a copy of
+# public\common\oak\drivers\sdcard\SDHCDrivers\SDIOStdHC\base, built here
+# instead of linking SDHCBase.lib, because its inline register write routine
+# needs a delay after each write (sdhcslot.h, SdhcBcmWriteDelay).
+# Building this REQUIRES the SD stack in the OS design (SD Bus Driver, SD
+# Memory, Standard SDHC Host Controller catalog items), so that
+# sdcardlib.lib / sdhclib.lib / sdbus.lib exist in the public lib tree. The
+# image only gets the driver with BSP_SDHOST=1; to build without the SD
+# stack, drop sdhcbcm from ..\dirs.
+
+TARGETNAME=sdhcbcm
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllEntryCRTStartup
+
+# No PREPROCESSDEFFILE: the .def has no preprocessor directives, and the
+# preprocessed copy (obj\...\sdhcbcm.def) came out EMPTY in the Checked and
+# Release configurations, so those sdhcbcm.dll builds exported nothing and
+# Device Manager refused them ("Failed to load ... dwStatus=0x1" =
+# ERROR_INVALID_FUNCTION, no SHC_Init). Only Debug had the exports. Linking
+# with sdhcbcm.def directly (as dwchci does) avoids that step.
+
+# coredll.lib / ceddk.lib via the explicit SDK path the dwchci driver uses:
+# the $(_COREDLL)/$(_CEDDK) macros from the public pci sources are not defined
+# in this BSP build, so everything resolved only against them came out
+# unresolved (NKDbgPrintfW, EnterCriticalSection, Reg*, KernelIoControl, the
+# ceddk bus/DMA helpers, ...).
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \
+    $(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\sdcardlib.lib \
+    $(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\sdhclib.lib \
+    $(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\sdbus.lib \
+
+SOURCES= \
+    sdhcbcm.cpp \
+    sdhc.cpp \
+    sdhcdma.cpp \
+    sdhcmain.cpp \
+    sdhcslot.cpp

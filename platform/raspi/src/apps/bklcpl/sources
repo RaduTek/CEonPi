@@ -1,0 +1,21 @@
+# Control panel applet "Brightness" (src\apps\bklcpl, bklcpl.cpl).
+#
+# Sets the display backlight level: writes
+# HKCU\ControlPanel\Backlight\Brightness and asks the backlight driver (BKL1:)
+# to apply it. Goes into the image with the DSI backlight driver
+# (BSP_DSIBACKLIGHT=1, catalog item "Backlight: DSI display (firmware)"); the
+# control panel lists every \Windows\*.cpl. See docs\dsidisplay.md.
+
+TARGETNAME=bklcpl
+TARGETTYPE=DYNLINK
+# CPL=1: the DLL is named bklcpl.cpl
+CPL=1
+DLLENTRY=_DllEntryCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\commctrl.lib \
+
+SOURCES= \
+    bklcpl.cpp \
+    bklcpl.rc

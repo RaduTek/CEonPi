@@ -1,0 +1,17 @@
+# Disk speed test app (src\apps\disktest, disktest.exe).
+#
+# Console app: speed, CPU load and a data check of a volume, for example a USB
+# drive, with one file of its own. Included in the image only when
+# BSP_DISKTEST=1 (catalog item "Disk speed test (disktest.exe)"), which also
+# adds the console window (cebasecesysgen.bat).
+
+TARGETNAME=disktest
+TARGETTYPE=PROGRAM
+EXEENTRY=mainWCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+
+SOURCES= \
+    disktest.cpp

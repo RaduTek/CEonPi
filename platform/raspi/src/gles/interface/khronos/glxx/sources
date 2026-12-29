@@ -1,0 +1,19 @@
+# OpenGL ES client, glxx part (Raspberry Pi userland; see ..\..\..\README.txt).
+# Static library for libEGL.dll.
+
+TARGETNAME=khrn_glxx
+TARGETTYPE=LIBRARY
+ERRORFORBANNEDAPIS=0
+# Broadcom code: warnings are not ours to fix
+WARNLEVEL=1
+
+# Compiled as C++: the C compiler only knows C89. The empty macros replace
+# __declspec(dllimport); the exports are in libEGL.def.
+CDEFINES=$(CDEFINES) -TP
+CDEFINES=$(CDEFINES) -DEGLAPI= -DGL_APICALL= -DGL_API=
+CDEFINES=$(CDEFINES) -DKHRN_VCOS_VCHIQ -DNO_OPENVG -DDISABLE_OPTION_PARSING
+
+INCLUDES=..\..\..;$(INCLUDES)
+
+SOURCES= \
+    glxx_client.c

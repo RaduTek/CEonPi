@@ -1,0 +1,28 @@
+# Optional applications of both BSPs (src\apps is a junction, see
+# junctions.txt). They are always built (cheap); whether each one goes into
+# the image is decided in files\platform.bib by its BSP_ variable.
+
+DIRS= \
+    idlemon \
+    poweroff \
+    audiotest \
+    voltray \
+    vcaudiocpl \
+    bklcpl \
+    raspinfok \
+    raspinfo \
+    raspinfocpl \
+    gdibench \
+    ovltest \
+    osdtest \
+    vdectest \
+    gltest \
+    irtest \
+    sertest \
+    memtest \
+    disktest \
+    cputest \
+    wlantest \
+    testagent \
+    ceplayer \
+

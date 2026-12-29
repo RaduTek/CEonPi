@@ -36,7 +36,8 @@ its full beacon count once it settles.
   `Comm\RTWLANU` / `Comm\RTWLANU1` for the miniport (`"Wireless"=1`,
   `*MediaType` 0x10, `*PhysicalMediaType` 9, `*IfType` 0x47, DHCP). No
   `Linkage\Route`, as for the SMSC Ethernet driver.
-- Source `src\drivers\rtwlanu` (`rtwlanu.dll`). USBD loads it through
+- Source `src\drivers\rtwlanu` (`rtwlanu.dll`, shared by both BSPs through
+  `platform\raspi`). USBD loads it through
   `Drivers\USB\LoadClients\3034_33145` (0bda:8179, RTL8188EU) and
   `3034_61817` (0bda:f179, RTL8188FTV), `Default\Default\RTWLANU`. Log lines
   start with `RTWLANU:`.
@@ -45,11 +46,12 @@ its full beacon count once it settles.
   request and `miniport halt`; plugging the other chip in then attaches and
   connects normally. The OS's `DOT11MSM: FAILED ... Scan Request` lines in
   between are its last scan hitting the closed adapter.
-- Firmware: `files\rtl8188eufw.bin` and `files\rtl8188fufw.bin` go into the
+- Firmware: `rtl8188eufw.bin` and `rtl8188fufw.bin` in the driver's `firmware`
+  folder go into the
   image as `\Windows\rtl8188eufw.bin` / `rtl8188fufw.bin` (FILES entries
   under `BSP_WIFI`), from linux-firmware (`rtlwifi/rtl8188eufw.bin`, v28.0,
   15262 bytes; `rtlwifi/rtl8188fufw.bin`, v4.0, 21020 bytes). Their licence,
-  `files\LICENCE.rtlwifi_firmware.txt`, allows redistribution in binary form
+  `firmware\LICENCE.rtlwifi_firmware.txt`, allows redistribution in binary form
   with the notice, forbids reverse engineering, and grants patents only in
   combination with an OSI-licensed operating system (so not for CE).
 - Logging: Debug/Checked builds use debug zones (Errors, Warnings, Init and
@@ -93,7 +95,7 @@ radio ready 702 ms after power-on; the sweep found the same networks as the
 RTL8188EU with plausible RSSI; DIG settled at IGI 0x2F-0x33; connected to a
 WPA2-PSK AP (handshake, both keys, DHCP address, web pages in IE), 0 ICV/MIC
 errors. Firmware
-`files\rtl8188fufw.bin` (linux-firmware `rtlwifi/rtl8188fufw.bin`, v4.0,
+`rtl8188fufw.bin` (linux-firmware `rtlwifi/rtl8188fufw.bin`, v4.0,
 21020 bytes, signature `0x88F1`; same licence file), FILES entry next to the
 88E one.
 
