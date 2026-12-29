@@ -378,6 +378,8 @@ rates, `0xff0`, first rate 9M; linksys, b/g, first rate 11M), 5-10 % of
 frames retried. RTL8188FTV: reports arrive and drive the rate (11M -> 18M on
 linksys), but it settled at 18M with ~12 % of frames retried (between the
 success and failure thresholds), and on radunet it first stepped down to 6M.
+On 2026-12-29 it reached 54M on radunet and settled at 12M on
+linksys (send 7, receive 16 Mbit/s, where the RTL8188EU gets 24 and 22).
 Why the FTV retries more is open (its missing IQ calibration is a
 suspect, not verified).
 
@@ -413,15 +415,18 @@ suspect, not verified).
 ## 802.11n (`rtwlanuht.c`, `rtwlanutx.c`)
 
 20 MHz, one stream (MCS 0-7, up to 65 Mbit/s, 72 with the short guard
-interval), A-MPDUs both ways. The RTL8188FTV only receives with 802.11n:
-sending with it is not enabled there because it is untested.
+interval), A-MPDUs both ways. The RTL8188FTV only receives with 802.11n;
+sending with it is not enabled there (never tried).
 
 Verified 2026-12-29 with the RTL8188EU on a Pi 3 B, WPA2 AP with 802.11n on
 channel 4 at about -40 dBm, `wlantest tcp`: send 48 Mbit/s (20 with 802.11g),
 receive 43 Mbit/s (14), both at once 22-25 and 19-21 Mbit/s. 150000 frames sent without a failed send
 or USB error; no frame dropped as a replay. An 802.11b/g AP works as before,
-also when switching between the two. Not tested: the RTL8188FTV, the Pi 1, a
+also when switching between the two. Not tested: the Pi 1, a
 weak signal, A-MSDUs and block ack requests (none was received).
+
+RTL8188FTV, same place and day, 802.11n receive and 802.11g send: receive 34,
+send 29, both at once 13 and 16 Mbit/s, no failed sends or USB errors.
 
 Sending and receiving at once depends on three things (without them receiving
 got 3-8 Mbit/s):

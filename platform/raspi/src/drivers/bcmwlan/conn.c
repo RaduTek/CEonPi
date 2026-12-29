@@ -156,7 +156,9 @@ IndicateLink(PBW_ADAPTER pAd, BOOL fUp)
     ls.MediaConnectState = fUp ? MediaConnectStateConnected : MediaConnectStateDisconnected;
     ls.MediaDuplexState = fUp ? MediaDuplexStateFull : MediaDuplexStateUnknown;
     ls.XmitLinkSpeed = fUp ? 54000000 : NDIS_LINK_SPEED_UNKNOWN;
-    ls.RcvLinkSpeed = ls.XmitLinkSpeed;
+    // CE's TCP sizes its receive window by this: 16 KB below 100 Mbit/s, 64 KB
+    // from there (see "802.11n" in docs/rtwlanu.md)
+    ls.RcvLinkSpeed = fUp ? 100000000 : NDIS_LINK_SPEED_UNKNOWN;
     BwNdisIndicate(pAd, NDIS_STATUS_LINK_STATE, NULL, &ls, sizeof(ls));
 }
 
