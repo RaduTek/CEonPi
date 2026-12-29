@@ -12,6 +12,9 @@
 //                                    receives (or sends) from the Wi-Fi address
 //   wlantest log                     bcmwlan counters and firmware log (debug log)
 //
+// "-a <adapter>" before the command picks the adapter (BCMWLAN1, RTWLANU1);
+// without it the first Wi-Fi adapter is used.
+//
 // Exit code 0 = it worked. The key comes from a file so that it does not show
 // up in command lines and logs.
 //
@@ -36,7 +39,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define ADAPTER                 "BCMWLAN1"
 #define CONNECT_MS              30000
 #define ADDRESS_MS              30000
 
@@ -67,6 +69,7 @@ static PFN_CMENUM s_pfnCmEnum;
 
 static HANDLE s_hWlan;
 static GUID s_Interface;
+static char s_szAdapter[128];           // NDIS name; empty = the first one
 static DWORD s_dwStart;
 static volatile LONG s_lFailed, s_lScanDone;
 
@@ -145,6 +148,8 @@ OpenWlan(void)
     PWLAN_INTERFACE_INFO_LIST pList = NULL;
     DWORD dw, dwVersion = 0, dwTick = GetTickCount();
     BOOL fFound = FALSE;
+    DWORD i;
+    char sz[128];
 
     CoInitializeEx(NULL, COINIT_MULTITHREADED);     // wlanapi.dll parses the profile XML in this process
     if (!LoadApi()) return FALSE;
@@ -159,17 +164,21 @@ OpenWlan(void)
     }
     do {
         dw = s_pfnEnum(s_hWlan, NULL, &pList);
-        if (dw == ERROR_SUCCESS && pList->dwNumberOfItems > 0) {
-            s_Interface = pList->InterfaceInfo[0].InterfaceGuid;
-            printf("adapter: %S, state %u\n", pList->InterfaceInfo[0].strInterfaceDescription,
-                pList->InterfaceInfo[0].isState);
+        // The description is the NDIS adapter name on CE
+        for (i = 0; dw == ERROR_SUCCESS && !fFound && i < pList->dwNumberOfItems; i++) {
+            memset(sz, 0, sizeof(sz));
+            wcstombs(sz, pList->InterfaceInfo[i].strInterfaceDescription, sizeof(sz) - 1);
+            if (s_szAdapter[0] != 0 && _stricmp(sz, s_szAdapter) != 0) continue;
+            strcpy(s_szAdapter, sz);
+            s_Interface = pList->InterfaceInfo[i].InterfaceGuid;
+            printf("adapter: %s, state %u\n", sz, pList->InterfaceInfo[i].isState);
             fFound = TRUE;
         }
         if (pList != NULL) s_pfnFree(pList);
         pList = NULL;
         if (!fFound) Sleep(500);
     } while (!fFound && GetTickCount() - dwTick < 20000);
-    if (!fFound) printf("no Wi-Fi adapter (%u)\n", dw);
+    if (!fFound) printf("no Wi-Fi adapter %s (%u)\n", s_szAdapter, dw);
     return fFound;
 }
 
@@ -301,7 +310,7 @@ AdapterInfo(IP_ADAPTER_INFO *pOut)
     cb += 1024;
     if (pList != NULL && GetAdaptersInfo(pList, &cb) == ERROR_SUCCESS) {
         for (p = pList; p != NULL; p = p->Next) {
-            if (strcmp(p->AdapterName, ADAPTER) == 0) {
+            if (_stricmp(p->AdapterName, s_szAdapter) == 0) {
                 *pOut = *p;
                 fFound = TRUE;
             }
@@ -457,6 +466,7 @@ Connect(const char *pszSsid, const char *pszKeyFile)
     while (GetTickCount() - dwTick < ADDRESS_MS) {
         memset(&info, 0, sizeof(info));
         if (!AdapterInfo(&info) || info.GatewayList.IpAddress.String[0] == '0' ||
+            strncmp(info.IpAddressList.IpAddress.String, "169.254.", 8) == 0 ||     // DHCP still running
             strcmp(info.IpAddressList.IpAddress.String, last.IpAddressList.IpAddress.String) != 0 ||
             strcmp(info.GatewayList.IpAddress.String, last.GatewayList.IpAddress.String) != 0) {
             dwStable = GetTickCount();
@@ -508,6 +518,7 @@ Tcp(const char *pszAddress, int iPort, DWORD dwSeconds, BOOL fSend)
     double dBytes = 0;
     int n = 0;
 
+    if (s_szAdapter[0] == 0 && !OpenWlan()) return 2;       // the first adapter's name
     if (!AdapterInfo(&info)) {
         printf("no IP address\n");
         return 1;
@@ -568,6 +579,11 @@ wmain(int argc, WCHAR *argv[])
     int i, iResult = 2;
 
     memset(aszArg, 0, sizeof(aszArg));
+    if (argc >= 3 && wcscmp(argv[1], L"-a") == 0) {
+        wcstombs(s_szAdapter, argv[2], sizeof(s_szAdapter) - 1);
+        argv += 2;
+        argc -= 2;
+    }
     for (i = 1; i < argc && i <= 6; i++) wcstombs(aszArg[i - 1], argv[i], 127);
     s_dwStart = GetTickCount();
 
@@ -579,7 +595,7 @@ wmain(int argc, WCHAR *argv[])
         return Tcp(aszArg[1], atoi(aszArg[2]), atoi(aszArg[3]), strcmp(aszArg[4], "send") == 0);
     }
     if (argc < 2 || !OpenWlan()) {
-        if (argc < 2) printf("wlantest list|connect|forget|status|ping|tcp|log\n");
+        if (argc < 2) printf("wlantest [-a adapter] list|connect|forget|status|ping|tcp|log\n");
         return 2;
     }
     s_pfnNotify(s_hWlan, WLAN_NOTIFICATION_SOURCE_ALL, FALSE, OnNotification, NULL, NULL, NULL);

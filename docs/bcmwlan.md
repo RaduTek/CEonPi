@@ -68,6 +68,9 @@ wlantest tcp <address> <port> <seconds> [send]
 wlantest log                                         counters and the firmware's log, to the debug log
 ```
 
+`-a <adapter>` before the command picks the adapter (`BCMWLAN1`, or `RTWLANU1` for the USB adapters of
+[rtwlanu.md](rtwlanu.md)); without it the first Wi-Fi adapter is used. `log` is for `bcmwlan` only.
+
 `tcp` sends from the Wi-Fi address; `ping` follows the routing table. With Ethernet connected to the same network,
 a ping goes over the cable.
 
