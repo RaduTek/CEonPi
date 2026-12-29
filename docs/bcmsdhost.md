@@ -9,8 +9,7 @@ addressed), 4, 8 and 32 GB SDHC, 128 GB SDXC (only its first partition, 512 MB F
 
 - Catalog item **SD card: Broadcom SDHOST (DMA)** (`BSP_SDHOST_BCM`, Device Drivers\SD), choose-one
   with "SD card host controller (Arasan eMMC)" (`BSP_SDHOST`, [sdhost.md](sdhost.md)). SDHOST wins if
-  both are set. The sample OS design selects it in all raspi2 configurations and in raspi1 `Release` and
-  `Release_Test`; raspi1 `Checked` and `Checked_Test` still use the Arasan driver.
+  both are set. The sample OS design selects it in all configurations of both BSPs.
 - "SD card as root file system" (`BSP_SDROOT`) works with either driver.
 - Changing between the drivers needs a full build (catalog change), and with registry hives on the
   card one boot with `--reset-registry` (the hives still name the old driver).
@@ -115,7 +114,7 @@ SDIO.
 
 ## Open
 
-- raspi1: `disktest` only on a Pi 1 Model B with one card; a Zero W boots from it. Checked builds are untested.
+- raspi1: `disktest` only on a Pi 1 Model B with one card; a Zero W boots from it.
 - The controller has no known datasheet; register names follow FreeBSD's `bcm2835_sdhost.c` (BSD, used as
   documentation, no code copied).
 - Addresses beyond the first 32 GB of a card are untested.

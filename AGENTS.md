@@ -297,7 +297,7 @@ controller so keyboards, mice and USB Ethernet work.
 
 ## SD card on the Broadcom SDHOST (`bcmsdhost`) - working, DMA
 - **Read `docs/bcmsdhost.md`.** Catalog item `BSP_SDHOST_BCM` (choose-one with the Arasan's `BSP_SDHOST`,
-  selected in the sample design for raspi2 and raspi1 Release/Release_Test); frees the Arasan for the Pi 3's SDIO Wi-Fi. Source
+  selected in the sample design for both BSPs); frees the Arasan for the Pi 3's SDIO Wi-Fi. Source
   `src\drivers\bcmsdhost` (shared), our own host driver directly under `sdbus`.
   `SYSINTR_SDHOST` = 24 (GPU IRQ 56 and DMA channel 8). As fast as the Arasan at 3 % CPU instead of 25 % (Pi 1: 25-30 % instead of 97 %).
 - Traps: the largest clock divider (0x7FF, 195 kHz) loses commands, never go below 300 kHz; a multi block
