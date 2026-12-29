@@ -2,8 +2,8 @@
 
 SD card driver for the second SD controller of the BCM283x, the Broadcom SDHOST, with DMA. It takes
 the card off the Arasan controller, which the Wi-Fi chip of the Pi 3 needs (SDIO). Pi 2/3 BSP
-(`raspi2`) only so far; verified on a Pi 3 Model B with two SDHC cards (32 GB class 10 and a slower
-8 GB one).
+(`raspi2`) only so far; verified on a Pi 3 Model B with five cards: 2 GB SDSC (byte
+addressed), 4, 8 and 32 GB SDHC, 128 GB SDXC (only its first partition, 512 MB FAT32).
 
 ## Using it
 
@@ -107,6 +107,7 @@ SDIO.
 - raspi1 (Pi 1/Zero): not enabled. The OAL part is shared; the driver, registry and catalog items are not.
 - The controller has no known datasheet; register names follow FreeBSD's `bcm2835_sdhost.c` (BSD, used as
   documentation, no code copied).
+- Addresses beyond the first 32 GB of a card are untested.
 - Card change while running is not detected (the slot has no usable detect line here).
 - Reading the very last blocks of a card with a multi block command (the card
-  then runs past its end) is untested, and so are SDSC (up to 2 GB) and MMC cards.
+  then runs past its end) is untested, and so are MMC cards.
