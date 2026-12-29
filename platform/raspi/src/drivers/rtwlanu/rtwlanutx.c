@@ -4,9 +4,11 @@
 // Transmit path of the Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver.
 // Management frames (authentication, association, deauthentication; from
 // the scan thread) and the OS's data frames (from the miniport's send
-// handler) go out one at a time: a TX descriptor (32 bytes; the RTL8188FTV
-// uses the 40-byte "gen2" one), then the 802.11 frame, in one bulk OUT
-// transfer, waited for synchronously. csTx serializes the single buffer.
+// handler) each go out as one bulk OUT transfer: a TX descriptor (32 bytes;
+// the RTL8188FTV uses the 40-byte "gen2" one), then the 802.11 frame.
+// Management frames use a single buffer (csTx) and are waited for. Unicast
+// data is copied to one of RTWN_TX_SLOTS slots (csTxData) and not waited for,
+// so that the chip always has frames to send, and to put into A-MPDUs.
 //
 // Descriptor settings of OpenBSD urtwn_tx_fill_desc /
 // urtwn_tx_fill_desc_gen2 and the checksum and pipe choice of urtwn_tx /
@@ -16,11 +18,15 @@
 //   (the high queue, which also carries the management queue: QMAP_HQ_NQ in
 //   rtwlanuinit.c);
 // - unicast data: best-effort queue, MAC ID 0, 802.11b/g rate table
-//   (802.11b for an AP without OFDM rates), no aggregation, rate fallback
+//   (802.11b for an AP without OFDM rates), rate fallback
 //   limits 0x0001ff00, on the second endpoint (the normal queue); the rate
 //   comes from rate control (rtwlanurate.c), and each frame asks for a TX
 //   report (CCX_RPT) that feeds it.
-// All frames get hardware sequence numbers. On WPA2 links data frames are
+// - with 802.11n (fHtTx) unicast data gets a QoS header (TID 0) and our own
+//   sequence number, MCS rates, an 802.11n rate table and, while the block ack
+//   session stands (rtwlanuht.c), aggregation behind an RTS at OFDM 24M
+//   (FreeBSD r92c_fill_tx_desc, r88e_tx_enable_ampdu).
+// All other frames get hardware sequence numbers. On WPA2 links data frames are
 // encrypted by the chip (CCMP, descriptor CIPHER = AES); the driver inserts
 // the CCMP header with the packet number (rtwlanukey.c, after urtwn_tx).
 //
@@ -116,52 +122,15 @@ static DWORD RtwnTxHdrLen(const UCHAR *pFrame)
     return cbHdr;
 }
 
-// Send one 802.11 frame (header + body, no FCS). Returns when the transfer
-// has completed (the chip has taken the frame; whether the AP acknowledged
-// it is not reported). fEncrypt (data only): the CCMP header goes after the
-// 802.11 header, the Protected bit is set and the chip encrypts with the
-// pairwise key, appending the MIC; FALSE if there is no key.
-static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fData,
-                        BOOL fEncrypt)
+// The descriptor of a frame of cbAir bytes. fData: unicast data; wSeq: its
+// sequence number with 802.11n.
+static void RtwnTxDesc(PRTWN_ADAPTER pAd, UCHAR *pDesc, DWORD cbAir, BOOL fGroup, BOOL fData,
+                       BOOL fEncrypt, WORD wSeq)
 {
-    UCHAR *pDesc, *pOut;
-    DWORD dwBytes = 0, dwZlpBytes, dwUsbErr, dw0, dw1, iPipe, cbXfer, wMaxPacket, cbHdr, cbAir;
-    BOOL fOk, fHalted, fGroup;
+    DWORD dw0, dw1;
+    BOOL fAgg;
+    UCHAR bRate;
 
-    if (cb < 24)
-        return FALSE;
-    fGroup = (pFrame[4] & 0x01) != 0;               // addr1 group address
-    fData = fData && !fGroup;
-    fEncrypt = fEncrypt && fData;
-    cbAir = cb + (fEncrypt ? RTWN_CCMP_HDR_LEN : 0);
-    if (pAd->nTxPipes == 0 || pAd->pTxBuf == NULL || pAd->fClosing ||
-        cbAir > RTWN_TX_BUF_SIZE - pAd->cbTxDesc)
-        return FALSE;
-
-    iPipe = (fData && pAd->nTxPipes > 1) ? 1 : 0;
-    cbXfer = pAd->cbTxDesc + cbAir;
-    cbHdr = RtwnTxHdrLen(pFrame);
-    if (fEncrypt && cb < cbHdr)
-        return FALSE;
-
-    EnterCriticalSection(&pAd->csTx);
-    pDesc = pAd->pTxBuf;
-    pOut = pDesc + pAd->cbTxDesc;
-    if (fEncrypt)
-    {
-        if (!RtwnKeyTxHeader(pAd, pOut + cbHdr))
-        {
-            LeaveCriticalSection(&pAd->csTx);
-            return FALSE;
-        }
-        memcpy(pOut, pFrame, cbHdr);
-        pOut[1] |= 0x40;                            // Protected
-        memcpy(pOut + cbHdr + RTWN_CCMP_HDR_LEN, pFrame + cbHdr, cb - cbHdr);
-    }
-    else
-    {
-        memcpy(pOut, pFrame, cb);
-    }
     memset(pDesc, 0, pAd->cbTxDesc);
 
     dw0 = (cbAir & R92C_TXDW0_PKTLEN_M) | (pAd->cbTxDesc << R92C_TXDW0_OFFSET_S) |
@@ -196,6 +165,28 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
         RtwnPut32(pDesc + 12, R92E_TXDW3_DRVRATE);
         RtwnPut32(pDesc + 32, R92E_TXDW7_HWSEQEN);
     }
+    else if (fData && pAd->fHtTx)
+    {
+        fAgg = pAd->fTxAgg;
+        dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
+              (((pAd->dwRateMask & 0x0F) ? R92C_RAID_11BGN : R92C_RAID_11GN) << R92C_TXDW1_RAID_S);
+        if (fEncrypt)
+            dw1 |= R92C_TXDW1_CIPHER_AES;
+        RtwnPut32(pDesc + 4, dw1);                                      // MAC ID 0
+        RtwnPut32(pDesc + 8, R92C_TXDW2_CCX_RPT | (fAgg ? R88E_TXDW2_AGGEN |
+                             ((DWORD)pAd->bHtDensity << R92C_TXDW2_AMPDU_DEN_S) : R88E_TXDW2_AGGBK));
+        RtwnPut32(pDesc + 12, (DWORD)wSeq << R92C_TXDW3_SEQ_S);
+        RtwnPut32(pDesc + 16, R92C_TXDW4_QOS | R92C_TXDW4_DRVRATE | (8 << R92C_TXDW4_RTSRATE_S) |
+                              (fAgg ? R92C_TXDW4_RTSEN | R92C_TXDW4_HWRTSEN : 0));
+        bRate = pAd->bTxRate;
+        RtwnPut32(pDesc + 20, R92C_TXDW5_FB_LIMITS | (bRate & R92C_TXDW5_DATARATE_M) |
+                              ((bRate >= RTWN_RATE_MCS0 && pAd->fHtSgi) ? R92C_TXDW5_SGI : 0));
+        if (fAgg)
+        {
+            RtwnPut32(pDesc + 24, (DWORD)pAd->bTxAggMax << R92C_TXDW6_MAX_AGG_S);
+            pAd->dwTxAgg++;
+        }
+    }
     else if (fData)
     {
         dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
@@ -212,58 +203,192 @@ static BOOL RtwnTxFrame(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL f
                              (R92C_RAID_11B << R92C_TXDW1_RAID_S));   // MAC ID 0
         RtwnPut32(pDesc + 20, 0);                                     // CCK 1M
     }
-    if (pAd->dwChip != RTWN_CHIP_88F)
+    if (pAd->dwChip != RTWN_CHIP_88F && !(fData && pAd->fHtTx))
     {
         RtwnPut32(pDesc + 12, R92C_TXDW3_HWSEQEN);
         RtwnPut32(pDesc + 16, R92C_TXDW4_HWSEQ | R92C_TXDW4_DRVRATE);
     }
     RtwnTxChecksum(pDesc);
+}
 
-    dwUsbErr = RtwnTxXfer(pAd, iPipe, cbXfer, &dwBytes);
-    fOk = (dwUsbErr == USB_NO_ERROR && dwBytes == cbXfer);
+static void RtwnTxFailed(PRTWN_ADAPTER pAd, DWORD iPipe, BOOL fData, DWORD dwUsbErr,
+                         DWORD dwBytes, DWORD cbXfer)
+{
+    BOOL fHalted = FALSE;
 
-    // A transfer of whole USB packets: end it with a zero-length packet.
-    wMaxPacket = pAd->awBulkOutMax[iPipe] & 0x7FF;
-    if (fOk && wMaxPacket != 0 && (cbXfer % wMaxPacket) == 0)
-    {
-        dwUsbErr = RtwnTxXfer(pAd, iPipe, 0, &dwZlpBytes);
-        fOk = (dwUsbErr == USB_NO_ERROR);
-        if (pAd->dwTxZlp++ == 0)
-            RTWNINIT((TEXT("RTWLANU: TX %u bytes = whole USB packets of %u: zero-length packet sent, usberr=0x%x\r\n"),
-                      cbXfer, wMaxPacket, dwUsbErr));
-    }
-
-    if (fOk)
-    {
-        if (fData)
-            pAd->dwTxData++;
-        else
-            pAd->dwTxMgmt++;
-    }
-    else
-    {
-        pAd->dwTxErrors++;
-        fHalted = FALSE;
-        if (pAd->pUsbFuncs->lpIsPipeHalted(pAd->ahPipeOut[iPipe], &fHalted) && fHalted)
-            pAd->pUsbFuncs->lpResetPipe(pAd->ahPipeOut[iPipe]);
-    }
-    LeaveCriticalSection(&pAd->csTx);
-
-    if (!fOk && !pAd->fClosing && (pAd->dwTxErrors <= 10 || (pAd->dwTxErrors % 100) == 0))
-        RTWNERR((TEXT("RTWLANU: TX %s frame (%u bytes) failed, usberr=0x%x, %u of %u bytes (%u errors)\r\n"),
-                 fData ? TEXT("data") : TEXT("management"), cb, dwUsbErr, dwBytes, cbXfer,
+    pAd->dwTxErrors++;
+    if (pAd->pUsbFuncs->lpIsPipeHalted(pAd->ahPipeOut[iPipe], &fHalted) && fHalted)
+        pAd->pUsbFuncs->lpResetPipe(pAd->ahPipeOut[iPipe]);
+    if (!pAd->fClosing && (pAd->dwTxErrors <= 10 || (pAd->dwTxErrors % 100) == 0))
+        RTWNERR((TEXT("RTWLANU: TX %s frame failed, usberr=0x%x, %u of %u bytes (%u errors)\r\n"),
+                 fData ? TEXT("data") : TEXT("management"), dwUsbErr, dwBytes, cbXfer,
                  pAd->dwTxErrors));
+}
+
+// Whole USB packets: the transfer needs a zero-length packet to end it.
+static BOOL RtwnTxNeedsZlp(PRTWN_ADAPTER pAd, DWORD iPipe, DWORD cbXfer)
+{
+    DWORD wMaxPacket = pAd->awBulkOutMax[iPipe] & 0x7FF;
+
+    if (wMaxPacket == 0 || (cbXfer % wMaxPacket) != 0)
+        return FALSE;
+    if (pAd->dwTxZlp++ == 0)
+        RTWNINIT((TEXT("RTWLANU: TX %u bytes = whole USB packets of %u: zero-length packet follows\r\n"),
+                  cbXfer, wMaxPacket));
+    return TRUE;
+}
+
+// Send a management or group-addressed frame (header + body, no FCS) on the
+// first pipe. Returns when the transfer has completed (the chip has taken the
+// frame; whether the AP acknowledged it is not reported).
+BOOL RtwnTxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb)
+{
+    DWORD dwBytes = 0, dwZlpBytes, dwUsbErr, cbXfer = pAd->cbTxDesc + cb;
+    BOOL fOk;
+
+    if (cb < 24 || pAd->nTxPipes == 0 || pAd->pTxBuf == NULL || pAd->fClosing ||
+        cbXfer > RTWN_TX_BUF_SIZE)
+        return FALSE;
+
+    EnterCriticalSection(&pAd->csTx);
+    memcpy(pAd->pTxBuf + pAd->cbTxDesc, pFrame, cb);
+    RtwnTxDesc(pAd, pAd->pTxBuf, cb, (pFrame[4] & 0x01) != 0, FALSE, FALSE, 0);
+    dwUsbErr = RtwnTxXfer(pAd, 0, cbXfer, &dwBytes);
+    fOk = (dwUsbErr == USB_NO_ERROR && dwBytes == cbXfer);
+    if (fOk && RtwnTxNeedsZlp(pAd, 0, cbXfer))
+    {
+        dwUsbErr = RtwnTxXfer(pAd, 0, 0, &dwZlpBytes);
+        fOk = (dwUsbErr == USB_NO_ERROR);
+    }
+    if (fOk)
+        pAd->dwTxMgmt++;
+    else
+        RtwnTxFailed(pAd, 0, FALSE, dwUsbErr, dwBytes, cbXfer);
+    LeaveCriticalSection(&pAd->csTx);
     return fOk;
 }
 
-BOOL RtwnTxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb)
+// Finish the transfer of a slot, waiting for it if needed (csTxData held).
+static void RtwnTxReap(PRTWN_ADAPTER pAd, RTWN_TX_SLOT *pSlot, DWORD iPipe)
 {
-    return RtwnTxFrame(pAd, pFrame, cb, FALSE, FALSE);
+    DWORD dwBytes = 0, dwUsbErr = USB_NO_ERROR;
+
+    if (!pSlot->fBusy)
+        return;
+    if (WaitForSingleObject(pSlot->hEvent, RTWN_TX_TIMEOUT) != WAIT_OBJECT_0)
+    {
+        if (pSlot->hZlp != NULL)
+            pAd->pUsbFuncs->lpAbortTransfer(pSlot->hZlp, 0);
+        pAd->pUsbFuncs->lpAbortTransfer(pSlot->hXfer, 0);
+        WaitForSingleObject(pSlot->hEvent, 100);
+        dwUsbErr = 0xFFFFFFFE;
+    }
+    else if (!pAd->pUsbFuncs->lpGetTransferStatus(pSlot->hXfer, &dwBytes, &dwUsbErr))
+    {
+        dwUsbErr = 0xFFFFFFFD;
+    }
+    if (pSlot->hZlp != NULL)
+        pAd->pUsbFuncs->lpCloseTransfer(pSlot->hZlp);
+    pAd->pUsbFuncs->lpCloseTransfer(pSlot->hXfer);
+    pSlot->hZlp = NULL;
+    pSlot->hXfer = NULL;
+    pSlot->fBusy = FALSE;
+    if (dwUsbErr != USB_NO_ERROR || dwBytes != pSlot->cbXfer)
+        RtwnTxFailed(pAd, iPipe, TRUE, dwUsbErr, dwBytes, pSlot->cbXfer);
 }
 
+static DWORD WINAPI RtwnTxNoSignal(LPVOID lpvNotifyParameter)
+{
+    UNREFERENCED_PARAMETER(lpvNotifyParameter);
+    return 0;                       // the zero-length packet after it signals
+}
+
+// Send a data frame of the OS (non-QoS header + body, no FCS). The frame is
+// copied; TRUE means it is on its way, a USB error shows up only in the
+// counters. fEncrypt: the CCMP header goes after the 802.11 header, the
+// Protected bit is set and the chip encrypts with the pairwise key, appending
+// the MIC; FALSE if there is no key.
 BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fEncrypt)
 {
-    return RtwnTxFrame(pAd, pFrame, cb, TRUE, fEncrypt);
+    RTWN_TX_SLOT *pSlot;
+    UCHAR *pOut;
+    DWORD iPipe, cbHdr, cbOut;
+    WORD wSeq = 0;
+    BOOL fZlp;
+
+    if (cb < 24)
+        return FALSE;
+    if (pFrame[4] & 0x01)                           // addr1 group address
+        return RtwnTxMgmt(pAd, pFrame, cb);
+    cbHdr = RtwnTxHdrLen(pFrame);
+    if (cb < cbHdr || pAd->nTxPipes == 0 || pAd->pTxSlots == NULL || pAd->fClosing ||
+        pAd->cbTxDesc + cb + 2 + RTWN_CCMP_HDR_LEN > RTWN_TX_SLOT_SIZE)
+        return FALSE;
+    iPipe = (pAd->nTxPipes > 1) ? 1 : 0;
+
+    EnterCriticalSection(&pAd->csTxData);
+    pSlot = &pAd->aTx[pAd->iTx];
+    if (pSlot->fBusy)
+    {
+        if (WaitForSingleObject(pSlot->hEvent, 0) != WAIT_OBJECT_0)
+            pAd->dwTxFull++;
+        RtwnTxReap(pAd, pSlot, iPipe);
+    }
+
+    pOut = pSlot->pData + pAd->cbTxDesc;
+    memcpy(pOut, pFrame, cbHdr);
+    cbOut = cbHdr;
+    if (pAd->fHtTx && !(pFrame[0] & 0x80))
+    {
+        pOut[0] |= 0x80;                            // QoS data
+        pOut[cbOut++] = 0;                          // TID 0, normal ack / implicit block ack
+        pOut[cbOut++] = 0;
+        wSeq = pAd->wTxSeq;
+        pOut[22] = (UCHAR)(wSeq << 4);
+        pOut[23] = (UCHAR)(wSeq >> 4);
+    }
+    if (fEncrypt)
+    {
+        if (!RtwnKeyTxHeader(pAd, pOut + cbOut))
+        {
+            LeaveCriticalSection(&pAd->csTxData);
+            return FALSE;
+        }
+        pOut[1] |= 0x40;                            // Protected
+        cbOut += RTWN_CCMP_HDR_LEN;
+    }
+    memcpy(pOut + cbOut, pFrame + cbHdr, cb - cbHdr);
+    cbOut += cb - cbHdr;
+    RtwnTxDesc(pAd, pSlot->pData, cbOut, FALSE, TRUE, fEncrypt, wSeq);
+
+    pSlot->cbXfer = pAd->cbTxDesc + cbOut;
+    fZlp = RtwnTxNeedsZlp(pAd, iPipe, pSlot->cbXfer);
+    ResetEvent(pSlot->hEvent);
+    pSlot->hXfer = pAd->pUsbFuncs->lpIssueBulkTransfer(pAd->ahPipeOut[iPipe],
+                                                        fZlp ? RtwnTxNoSignal : RtwnTxSignal,
+                                                        pSlot->hEvent, USB_OUT_TRANSFER,
+                                                        pSlot->cbXfer, pSlot->pData, pSlot->paData);
+    if (pSlot->hXfer == NULL)
+    {
+        RtwnTxFailed(pAd, iPipe, TRUE, 0xFFFFFFFF, 0, pSlot->cbXfer);
+        LeaveCriticalSection(&pAd->csTxData);
+        return FALSE;
+    }
+    pSlot->fBusy = TRUE;
+    if (fZlp)
+    {
+        pSlot->hZlp = pAd->pUsbFuncs->lpIssueBulkTransfer(pAd->ahPipeOut[iPipe], RtwnTxSignal,
+                                                           pSlot->hEvent, USB_OUT_TRANSFER,
+                                                           0, pSlot->pData, pSlot->paData);
+        if (pSlot->hZlp == NULL)
+            RtwnTxReap(pAd, pSlot, iPipe);          // times out, counted as an error
+    }
+    if (pAd->fHtTx)
+        pAd->wTxSeq = (WORD)((pAd->wTxSeq + 1) & 0x0FFF);
+    pAd->iTx = (pAd->iTx + 1) % RTWN_TX_SLOTS;
+    pAd->dwTxData++;
+    LeaveCriticalSection(&pAd->csTxData);
+    return TRUE;
 }
 
 //------------------------------------------------------------------------------
@@ -275,12 +400,23 @@ BOOL RtwnTxStart(PRTWN_ADAPTER pAd)
     DWORD i, j;
 
     InitializeCriticalSection(&pAd->csTx);
+    InitializeCriticalSection(&pAd->csTxData);
     pAd->hTxEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
     pAd->pTxBuf = (UCHAR *)AllocPhysMem(RTWN_TX_BUF_SIZE, PAGE_READWRITE, 0, 0, &pAd->paTxBuf);
-    if (pAd->hTxEvent == NULL || pAd->pTxBuf == NULL)
+    pAd->pTxSlots = (UCHAR *)AllocPhysMem(RTWN_TX_SLOTS * RTWN_TX_SLOT_SIZE, PAGE_READWRITE, 0, 0,
+                                          &pAd->paTxSlots);
+    if (pAd->hTxEvent == NULL || pAd->pTxBuf == NULL || pAd->pTxSlots == NULL)
     {
-        RTWNERR((TEXT("RTWLANU: cannot allocate the TX buffer\r\n")));
+        RTWNERR((TEXT("RTWLANU: cannot allocate the TX buffers\r\n")));
         return FALSE;
+    }
+    for (i = 0; i < RTWN_TX_SLOTS; i++)
+    {
+        pAd->aTx[i].pData = pAd->pTxSlots + i * RTWN_TX_SLOT_SIZE;
+        pAd->aTx[i].paData = pAd->paTxSlots + i * RTWN_TX_SLOT_SIZE;
+        pAd->aTx[i].hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
+        if (pAd->aTx[i].hEvent == NULL)
+            return FALSE;
     }
 
     for (j = 0; j < pAd->nBulkOut && j < RTWN_TX_PIPES; j++)
@@ -304,10 +440,10 @@ BOOL RtwnTxStart(PRTWN_ADAPTER pAd)
     return pAd->nTxPipes > 0;
 }
 
-// After the scan thread has stopped (no transfer in flight).
+// After the scan thread has stopped and the miniport is halted.
 void RtwnTxStop(PRTWN_ADAPTER pAd)
 {
-    DWORD j;
+    DWORD i, j;
 
     if (pAd->hTxEvent == NULL && pAd->pTxBuf == NULL && pAd->nTxPipes == 0)
         return;
@@ -316,6 +452,8 @@ void RtwnTxStop(PRTWN_ADAPTER pAd)
         if (pAd->ahPipeOut[j] != NULL)
         {
             pAd->pUsbFuncs->lpAbortPipeTransfers(pAd->ahPipeOut[j], 0);
+            for (i = 0; i < RTWN_TX_SLOTS && j == pAd->nTxPipes - 1; i++)
+                RtwnTxReap(pAd, &pAd->aTx[i], j);   // data: always the last pipe
             pAd->pUsbFuncs->lpClosePipe(pAd->ahPipeOut[j]);
         }
         pAd->ahPipeOut[j] = NULL;
@@ -324,8 +462,18 @@ void RtwnTxStop(PRTWN_ADAPTER pAd)
     if (pAd->pTxBuf != NULL)
         FreePhysMem(pAd->pTxBuf);
     pAd->pTxBuf = NULL;
+    for (i = 0; i < RTWN_TX_SLOTS; i++)
+    {
+        if (pAd->aTx[i].hEvent != NULL)
+            CloseHandle(pAd->aTx[i].hEvent);
+        pAd->aTx[i].hEvent = NULL;
+    }
+    if (pAd->pTxSlots != NULL)
+        FreePhysMem(pAd->pTxSlots);
+    pAd->pTxSlots = NULL;
     if (pAd->hTxEvent != NULL)
         CloseHandle(pAd->hTxEvent);
     pAd->hTxEvent = NULL;
+    DeleteCriticalSection(&pAd->csTxData);
     DeleteCriticalSection(&pAd->csTx);
 }

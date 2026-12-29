@@ -19,8 +19,8 @@ works (verified 2026-12-03: authentication and association with an open AP,
 the CE UI reports the connection), and so does the data path (verified
 2026-12-03 on an open AP: DHCP address, ping to the router, its admin page in
 Internet Explorer). WPA2-PSK with CCMP (hardware encryption) works too
-(verified 2026-12-03, see "WPA2" below). Receiving uses 802.11n (verified on
-the RTL8188EU, see "802.11n" below); sending is 802.11b/g only.
+(verified 2026-12-03, see "WPA2" below). 802.11n works in both directions on
+the RTL8188EU (see "802.11n" below).
 
 The receive sensitivity is set by a dynamic initial gain loop (DIG, see
 below); verified on both adapter positions tested: every nearby network gets
@@ -279,8 +279,9 @@ errors. Firmware
   data frames (header + LLC/SNAP + payload) and expects the same back; it
   does the Ethernet conversion and filtering itself.
   - Send: `MiniportSendNetBufferLists` copies each `NET_BUFFER` out
-    (`NdisGetDataBuffer`) and sends it synchronously from the calling thread
-    (see Transmit below), then completes the NBLs before returning. Refused
+    (`NdisGetDataBuffer`) into a transmit slot (see Transmit below), then
+    completes the NBLs before returning; a USB error of such a frame shows up
+    only in the counters and an error line. Refused
     with `NDIS_STATUS_PAUSED` while paused, `NDIS_STATUS_MEDIA_DISCONNECTED`
     while not associated.
   - Receive: while associated the RX thread passes data frames to
@@ -317,19 +318,23 @@ knowing `NDIS_STATUS_DOT11_DISASSOCIATION`; harmless. A network stays in the
 list reported to the OS for 60 s after its last beacon, so the OS still lists
 an AP that has just gone.
 
-- Transmit: one frame at a time, each a synchronous bulk OUT transfer of a
-  32-byte descriptor and the frame without FCS from one buffer (`csTx`).
+- Transmit: each frame is a bulk OUT transfer of a 32-byte descriptor and the
+  frame without FCS. Management frames go one at a time from one buffer
+  (`csTx`), waited for. Data frames are copied into one of 16 slots
+  (`RTWN_TX_SLOTS`, `csTxData`) and not waited for, so that the chip always
+  has frames to send; a send blocks only while all slots are in flight.
   Descriptor settings from OpenBSD `urtwn_tx_fill_desc`; checksum = XOR of
   the first 16 16-bit words, at byte 28. Management and group-addressed
   frames: management queue, MAC ID 0, 802.11b rate table, fixed CCK
   1 Mbit/s, first OUT endpoint (high queue, which also carries the
   management queue). Unicast data: best-effort queue, 802.11b/g rate table,
-  (802.11b table for an AP without OFDM rates), no aggregation, rate
+  (802.11b table for an AP without OFDM rates; for 802.11n see below), rate
   fallback limits `0x0001ff00`, rate from rate control with a TX report
   requested (`CCX_RPT`), second OUT endpoint (normal queue; OpenBSD's
-  mapping for two endpoints). Hardware sequence numbers for all. A transfer that is a
+  mapping for two endpoints). Hardware sequence numbers except for
+  802.11n data. A transfer that is a
   whole number of USB packets is followed by a zero-length packet (logged
-  the first time; not yet seen in a test); `dwchci` sends one for a 0-byte
+  the first time; verified with 420-byte pings on an open 802.11b/g network); `dwchci` sends one for a 0-byte
   transfer.
 - Join (`RtwnConnect`, scan thread): open networks (authentication open,
   cipher none) or WPA2-PSK (RSNA-PSK, CCMP); anything else ends with
@@ -361,8 +366,8 @@ an AP that has just gone.
 
 ## Rate control (`rtwlanurate.c`)
 
-AMRR on the 802.11b/g rates (1-54 Mbit/s; the MCS rates are not used for
-sending yet), fed by per-frame TX reports, as OpenBSD
+AMRR on the 802.11b/g rates (1-54 Mbit/s), or with 802.11n on MCS 0-7 (first
+rate MCS 3) and, below them, CCK 1-5.5M if the AP has them; fed by per-frame TX reports, as OpenBSD
 `urtwn` does for these chips.
 
 Verified 2026-12-03 on both chips. RTL8188EU: from the first rate to 54M
@@ -400,26 +405,31 @@ suspect, not verified).
 - Log: `TX rate a -> b (n reports, m retried or failed)` for the first 20
   changes per connection; with the 30 s data line `rate: TX ..., n up, n
   down; TX reports n (retried, failed), n other reports`.
-- The link speed indicated to the OS stays 54 Mbit/s.
+- The link speed indicated to the OS is the fastest rate of the connection:
+  54, 65 or 72.2 Mbit/s.
 
-## 802.11n (`rtwlanuht.c`): receive only
+## 802.11n (`rtwlanuht.c`, `rtwlanutx.c`)
 
 20 MHz, one stream (MCS 0-7, up to 65 Mbit/s, 72 with the short guard
-interval). Frames we send stay non-QoS at 802.11b/g rates, one at a time.
+interval), A-MPDUs both ways. The RTL8188FTV only receives with 802.11n:
+sending with it is not enabled there because it is untested.
 
 Verified 2026-12-29 with the RTL8188EU on a Pi 3 B, WPA2 AP with 802.11n on
-channel 4 at -40 dBm, `wlantest tcp` for 10 s: receive 26.9 and 23.6 Mbit/s
-(14.3 with 802.11g), send 25.1 and 27.5 Mbit/s (20.2). Most frames came at
-MCS 7 and 6. About one frame in seven had to be put back in order, none was
-given up, and no frame was dropped as a replay. An 802.11b/g AP still
-connects and works as before. Not tested: the RTL8188FTV, a weak signal,
-A-MSDUs and block ack requests (none was received).
+channel 4 at about -40 dBm, `wlantest tcp`: send 42-47 Mbit/s (20 with
+802.11g), receive 25-30 Mbit/s (14). 166000 frames sent without a failed send
+or USB error; no frame dropped as a replay. An 802.11b/g AP works as before,
+also when switching between the two. Not tested: the RTL8188FTV, the Pi 1, a
+weak signal, A-MSDUs and block ack requests (none was received).
+
+**Open:** with TCP in both directions at once, sending took nearly everything
+(31 Mbit/s against 3.5). Suspect: our TCP acknowledgements wait behind the
+data queued in the slots and in the chip.
 
 - Join: 802.11n is offered when the AP's beacon has HT capabilities, HT
   operation and a WMM element, and is used when the association response has
-  the HT capabilities and WMM. Log: `802.11n on (receive): AP capabilities
-  ...` or `802.11n off (...)`.
-- A-MPDU: the AP asks for a block ack session per traffic ID (ADDBA request,
+  the HT capabilities and WMM. Log: `802.11n on (both ways): AP capabilities
+  ...` (`receive` on the RTL8188FTV) or `802.11n off (...)`.
+- Receive: the AP asks for a block ack session per traffic ID (ADDBA request,
   TID 0-7); the scan thread sets up the reorder window (64 frames) and then
   answers. The chip sends the block acks by itself.
 - Frames the AP had to repeat arrive after newer ones. The window hands them
@@ -433,6 +443,16 @@ A-MSDUs and block ack requests (none was received).
   inside A-MPDUs (in the ADDBA response).
 - Log every 30 s: `802.11n RX: MCS0-7 ...; n out of order, n given up, n old
   (received twice or too late), n BAR, n A-MSDU`.
+- Send: unicast data becomes QoS data (TID 0) with our own sequence numbers,
+  sent at MCS rates with the 802.11n rate table (`RAID`), short guard interval
+  if the AP receives it. Once the keys are set the scan thread asks the AP for
+  a block ack session (ADDBA, at most 3 tries per connection: `our block ack
+  request: status 0, window 64`). From then on the descriptors allow
+  aggregation (`AGGEN`, `MAX_AGG`, the AP's MPDU spacing) and ask for an RTS
+  at OFDM 24M; the chip builds the A-MPDUs. Log: `802.11n TX: aggregation on,
+  n frames with it, n waits for a free slot`.
+- With aggregation the chip sends about one TX report per 7 frames, not one
+  per frame.
 
 ## WPA2 (`rtwlanukey.c`)
 

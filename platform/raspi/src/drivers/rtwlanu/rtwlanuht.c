@@ -1,7 +1,7 @@
 //
 // rtwlanuht.c
 //
-// 802.11n receive side of the Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver
+// 802.11n of the Realtek RTL8188EU / RTL8188FTV USB Wi-Fi driver
 // (20 MHz, one stream: MCS 0-7).
 //
 // - Joining: when the AP offers HT and WMM, the association request carries
@@ -15,6 +15,10 @@
 // - A frame that never comes: the window moves on when the AP says so
 //   (block ack request, BAR), when newer frames push it, or after
 //   RTWN_BA_GAP_MS.
+//
+// - Sending (RTL8188EU only so far): once the link is up RtwnHtTxPoll asks
+//   the AP for a session for TID 0, the only one we use; with it the chip may
+//   put our frames together in A-MPDUs (rtwlanutx.c).
 //
 // Written from IEEE 802.11-2012 (8.5.5 block ack action frames, 9.21.7
 // receive reorder buffer, 8.4.2.58 HT capabilities).
@@ -151,9 +155,20 @@ void RtwnHtAssocDone(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes)
     pAd->dwBaGaps = 0;
     pAd->dwBaBars = 0;
     pAd->dwRxAmsdu = 0;
+    pAd->dwTxFull = 0;
+    pAd->dwTxAgg = 0;
+    pAd->fTxAgg = FALSE;
+    pAd->dwTxBaTries = 0;
+    pAd->fHtTx = pAd->fHt && pAd->dwChip == RTWN_CHIP_88E && pCap[5] != 0;
+    if (pAd->fHtTx)
+    {
+        pAd->fHtSgi = (RtwnLe16(pCap + 2) & WLAN_HTCAP_SGI20) != 0;
+        pAd->bHtMcs = pCap[5];
+        pAd->bHtDensity = (UCHAR)((pCap[4] >> 2) & 7);
+    }
     if (pAd->fHt)
-        RTWNINIT((TEXT("RTWLANU: 802.11n on (receive): AP capabilities 0x%04x, A-MPDU 0x%02x, MCS 0x%02x\r\n"),
-                  RtwnLe16(pCap + 2), pCap[4], pCap[5]));
+        RTWNINIT((TEXT("RTWLANU: 802.11n on (%s): AP capabilities 0x%04x, A-MPDU 0x%02x, MCS 0x%02x\r\n"),
+                  pAd->fHtTx ? TEXT("both ways") : TEXT("receive"), RtwnLe16(pCap + 2), pCap[4], pCap[5]));
     else
         RTWNINIT((TEXT("RTWLANU: 802.11n off (%s)\r\n"),
                   fOffered ? TEXT("not in the AP's answer") : TEXT("AP without it, or registry HT=0")));
@@ -374,6 +389,58 @@ void RtwnHtRxTimeout(PRTWN_ADAPTER pAd)
 //------------------------------------------------------------------------------
 // Block ack action frames (scan thread, while associated)
 //------------------------------------------------------------------------------
+
+// The AP's answer to our block ack request
+static void RtwnHtTxBaResp(PRTWN_ADAPTER pAd, const UCHAR *p)
+{
+    DWORD dwParam = RtwnLe16(p + 5), dwWin = dwParam >> WLAN_BA_BUFSIZE_S;
+    WORD wStatus = RtwnLe16(p + 3);
+
+    if (!pAd->fHtTx || pAd->dwTxBaTries == 0 || p[2] != pAd->bTxBaToken ||
+        ((dwParam >> WLAN_BA_TID_S) & 0x0F) != 0)
+        return;
+    if (wStatus == 0)
+    {
+        // Half the window at most; the field counts pairs of frames
+        dwWin = (dwWin == 0 || dwWin > 64) ? 31 : dwWin / 2;
+        pAd->bTxAggMax = (UCHAR)((dwWin == 0) ? 1 : (dwWin > 31) ? 31 : dwWin);
+        pAd->fTxAgg = TRUE;
+    }
+    RTWNINIT((TEXT("RTWLANU: our block ack request: status %u, window %u\r\n"),
+              wStatus, dwParam >> WLAN_BA_BUFSIZE_S));
+}
+
+// Scan thread, every RTWN_DIG_PERIOD_MS while connected: ask for the block
+// ack session, once the keys are there.
+void RtwnHtTxPoll(PRTWN_ADAPTER pAd)
+{
+    UCHAR ab[WLAN_HDR_LEN + 9];
+    WORD wSeq;
+
+    if (!pAd->fHtTx || pAd->fTxAgg || pAd->dwTxBaTries >= RTWN_TXBA_TRIES ||
+        (pAd->dwUcastCipher != 0 && !RtwnKeyHavePair(pAd)))     // 0: DOT11_CIPHER_ALGO_NONE
+        return;
+
+    pAd->dwTxBaTries++;
+    pAd->bTxBaToken++;
+    EnterCriticalSection(&pAd->csTxData);
+    wSeq = pAd->wTxSeq;
+    LeaveCriticalSection(&pAd->csTxData);
+
+    memset(ab, 0, sizeof(ab));
+    ab[0] = 0xD0;                           // management, action
+    memcpy(ab + 4, pAd->abBssid, 6);
+    memcpy(ab + 10, pAd->abMac, 6);
+    memcpy(ab + 16, pAd->abBssid, 6);
+    ab[WLAN_HDR_LEN + 0] = WLAN_CAT_BLOCK_ACK;
+    ab[WLAN_HDR_LEN + 1] = WLAN_BA_ADDBA_REQ;
+    ab[WLAN_HDR_LEN + 2] = pAd->bTxBaToken;
+    RtwnPutLe16(ab + WLAN_HDR_LEN + 3, WLAN_BA_IMMEDIATE | (64 << WLAN_BA_BUFSIZE_S));  // TID 0
+    RtwnPutLe16(ab + WLAN_HDR_LEN + 5, 0);  // no timeout
+    RtwnPutLe16(ab + WLAN_HDR_LEN + 7, (DWORD)wSeq << 4);
+    RtwnTxMgmt(pAd, ab, sizeof(ab));
+}
+
 void RtwnHtRxAction(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb)
 {
     const UCHAR *p = pFrame + WLAN_HDR_LEN;
@@ -398,6 +465,17 @@ void RtwnHtRxAction(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb)
             RTWNINIT((TEXT("RTWLANU: block ack session of TID %u ended by the AP, reason %u\r\n"),
                       dwTid, RtwnLe16(p + 4)));
         }
+        else if (!(dwParam & WLAN_DELBA_INITIATOR) && dwTid == 0 && pAd->fTxAgg)
+        {
+            pAd->fTxAgg = FALSE;            // RtwnHtTxPoll asks again
+            RTWNINIT((TEXT("RTWLANU: our block ack session ended by the AP, reason %u\r\n"),
+                      RtwnLe16(p + 4)));
+        }
+        return;
+    }
+    if (p[1] == WLAN_BA_ADDBA_RESP && cb >= WLAN_HDR_LEN + 9)
+    {
+        RtwnHtTxBaResp(pAd, p);
         return;
     }
     if (p[1] != WLAN_BA_ADDBA_REQ || cb < WLAN_HDR_LEN + 9)
@@ -464,4 +542,7 @@ void RtwnHtLogStats(PRTWN_ADAPTER pAd)
     RTWNINIT((TEXT("RTWLANU: 802.11n RX: MCS0-7 %u %u %u %u %u %u %u %u; %u out of order, %u given up, %u old, %u BAR, %u A-MSDU\r\n"),
               p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], pAd->dwBaReordered,
               pAd->dwBaGaps, pAd->dwBaOld, pAd->dwBaBars, pAd->dwRxAmsdu));
+    if (pAd->fHtTx)
+        RTWNINIT((TEXT("RTWLANU: 802.11n TX: aggregation %s, %u frames with it, %u waits for a free slot\r\n"),
+                  pAd->fTxAgg ? TEXT("on") : TEXT("off"), pAd->dwTxAgg, pAd->dwTxFull));
 }

@@ -214,7 +214,8 @@ static void RtwnIndLinkState(PRTWN_ADAPTER pAd, BOOL fUp)
     ls.Header.Size = sizeof(ls);
     ls.MediaConnectState = fUp ? MediaConnectStateConnected : MediaConnectStateDisconnected;
     ls.MediaDuplexState = fUp ? MediaDuplexStateFull : MediaDuplexStateUnknown;
-    ls.XmitLinkSpeed = fUp ? 54000000 : NDIS_LINK_SPEED_UNKNOWN;
+    ls.XmitLinkSpeed = !fUp ? NDIS_LINK_SPEED_UNKNOWN :
+                       !pAd->fHtTx ? 54000000 : pAd->fHtSgi ? 72200000 : 65000000;
     ls.RcvLinkSpeed = ls.XmitLinkSpeed;
     RtwnNdisIndicate(pAd, NDIS_STATUS_LINK_STATE, NULL, &ls, sizeof(ls));
 }
@@ -660,9 +661,9 @@ static void RtwnConnect(PRTWN_ADAPTER pAd)
         return;
     }
     pAd->wAid = (WORD)(RtwnGet16(s_abFrame + WLAN_HDR_LEN + 4) & 0x3FFF);
+    RtwnHtAssocDone(pAd, s_abFrame + WLAN_HDR_LEN + 6, cb - (WLAN_HDR_LEN + 6));
     RtwnRateInit(pAd, s_abFrame + WLAN_HDR_LEN + 6, cb - (WLAN_HDR_LEN + 6),
                  bss.abIes, bss.cbIes);
-    RtwnHtAssocDone(pAd, s_abFrame + WLAN_HDR_LEN + 6, cb - (WLAN_HDR_LEN + 6));
 
     if (!RtwnHwLinkUp(pAd, bss.wBcnInt))
     {

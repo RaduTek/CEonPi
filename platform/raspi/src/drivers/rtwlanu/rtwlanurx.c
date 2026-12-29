@@ -758,7 +758,10 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
             RtwnDigUpdate(pAd, &dwFaOfdm, &dwFaCck);
             dwLastDig = GetTickCount();
             if (pAd->dwConnState == RTWN_CONN_RUN)
+            {
                 RtwnRateUpdate(pAd);
+                RtwnHtTxPoll(pAd);
+            }
             RtwnConnRun(pAd);       // beacon loss check
         }
         // Data counters while connected, when they moved

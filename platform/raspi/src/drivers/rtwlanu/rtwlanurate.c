@@ -44,15 +44,21 @@
 // 12M).
 static const UCHAR s_abRateVal[RTWN_RATE_COUNT] = { 2, 4, 11, 22, 12, 18, 24, 36, 48, 72, 96, 108 };
 static const UCHAR s_abRateOrder[RTWN_RATE_COUNT] = { 0, 1, 2, 4, 5, 3, 6, 7, 8, 9, 10, 11 };
-static const LPCTSTR s_apszRate[RTWN_RATE_COUNT] =
+// With 802.11n: MCS 0-7 (indexes 12-19), and below them the slow CCK rates,
+// which reach further than MCS 0.
+static const UCHAR s_abRateOrderHt[] = { 0, 1, 2, 12, 13, 14, 15, 16, 17, 18, 19 };
+#define RTWN_HT_ORDER_COUNT     (sizeof(s_abRateOrderHt) / sizeof(s_abRateOrderHt[0]))
+static const LPCTSTR s_apszRate[RTWN_RATE_MCS0 + RTWN_MCS_COUNT] =
 {
     TEXT("1M"), TEXT("2M"), TEXT("5.5M"), TEXT("11M"), TEXT("6M"), TEXT("9M"),
-    TEXT("12M"), TEXT("18M"), TEXT("24M"), TEXT("36M"), TEXT("48M"), TEXT("54M")
+    TEXT("12M"), TEXT("18M"), TEXT("24M"), TEXT("36M"), TEXT("48M"), TEXT("54M"),
+    TEXT("MCS0"), TEXT("MCS1"), TEXT("MCS2"), TEXT("MCS3"),
+    TEXT("MCS4"), TEXT("MCS5"), TEXT("MCS6"), TEXT("MCS7")
 };
 
 LPCTSTR RtwnRateText(UCHAR bRate)
 {
-    return (bRate < RTWN_RATE_COUNT) ? s_apszRate[bRate] : TEXT("?");
+    return (bRate < RTWN_RATE_MCS0 + RTWN_MCS_COUNT) ? s_apszRate[bRate] : TEXT("?");
 }
 
 // Supported Rates (1) and Extended Supported Rates (50) of an IE list ->
@@ -86,13 +92,21 @@ static DWORD RtwnRateMaskFromIes(const UCHAR *pIes, DWORD cbIes, DWORD *pdwBasic
     return dwMask;
 }
 
-// Position of a rate index in s_abRateOrder
-static int RtwnRatePos(UCHAR bRate)
+// The rates of this connection in order of speed
+static const UCHAR *RtwnRateOrder(PRTWN_ADAPTER pAd, int *pn)
 {
-    int i;
+    *pn = pAd->fHtTx ? RTWN_HT_ORDER_COUNT : RTWN_RATE_COUNT;
+    return pAd->fHtTx ? s_abRateOrderHt : s_abRateOrder;
+}
 
-    for (i = 0; i < RTWN_RATE_COUNT; i++)
-        if (s_abRateOrder[i] == bRate)
+// Position of a rate index in that order
+static int RtwnRatePos(PRTWN_ADAPTER pAd, UCHAR bRate)
+{
+    int i, n;
+    const UCHAR *pOrder = RtwnRateOrder(pAd, &n);
+
+    for (i = 0; i < n; i++)
+        if (pOrder[i] == bRate)
             return i;
     return 0;
 }
@@ -100,11 +114,12 @@ static int RtwnRatePos(UCHAR bRate)
 // Next faster (iDir 1) or slower (-1) rate the AP supports; bRate if none.
 static UCHAR RtwnRateStep(PRTWN_ADAPTER pAd, UCHAR bRate, int iDir)
 {
-    int i;
+    int i, n;
+    const UCHAR *pOrder = RtwnRateOrder(pAd, &n);
 
-    for (i = RtwnRatePos(bRate) + iDir; i >= 0 && i < RTWN_RATE_COUNT; i += iDir)
-        if (pAd->dwRateMask & (1 << s_abRateOrder[i]))
-            return s_abRateOrder[i];
+    for (i = RtwnRatePos(pAd, bRate) + iDir; i >= 0 && i < n; i += iDir)
+        if (pAd->dwRateMask & (1 << pOrder[i]))
+            return pOrder[i];
     return bRate;
 }
 
@@ -114,6 +129,7 @@ void RtwnRateInit(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes,
                   const UCHAR *pBcnIes, DWORD cbBcnIes)
 {
     DWORD dwBasic = 0, dwMask;
+    const UCHAR *pOrder;
     int i;
 
     dwMask = RtwnRateMaskFromIes(pIes, cbIes, &dwBasic);
@@ -121,20 +137,23 @@ void RtwnRateInit(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes,
         dwMask = RtwnRateMaskFromIes(pBcnIes, cbBcnIes, &dwBasic);
     if (dwMask == 0)
         dwMask = 0x0F;                  // no rate element at all: 802.11b rates
+    if (pAd->fHtTx)
+        dwMask |= (DWORD)pAd->bHtMcs << RTWN_RATE_MCS0;
     pAd->dwRateMask = dwMask;
 
     // AP without OFDM rates: the 802.11b rate table, so the chip's own
     // fallback never picks an OFDM rate (rtwn_r88e_ra_init).
     pAd->fRate11b = (dwMask & ~0x0F) == 0;
+    pOrder = RtwnRateOrder(pAd, &i);
 
-    // First rate: CCK 11M (the fixed rate used before rate control) or the
+    // First rate: MCS 3 with 802.11n, else CCK 11M (the fixed rate used before rate control) or the
     // fastest supported rate below it, else the slowest supported one.
     pAd->bTxRate = 0xFF;
-    for (i = RtwnRatePos(RTWN_TX_DATA_RATE); i >= 0; i--)
+    for (i = RtwnRatePos(pAd, pAd->fHtTx ? RTWN_TX_HT_RATE : RTWN_TX_DATA_RATE); i >= 0; i--)
     {
-        if (dwMask & (1 << s_abRateOrder[i]))
+        if (dwMask & (1 << pOrder[i]))
         {
-            pAd->bTxRate = s_abRateOrder[i];
+            pAd->bTxRate = pOrder[i];
             break;
         }
     }
@@ -151,7 +170,8 @@ void RtwnRateInit(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes,
     pAd->dwRateDown = 0;
 
     RTWNINIT((TEXT("RTWLANU: rates 0x%03x (basic 0x%03x), %s table, first TX rate %s\r\n"),
-              dwMask, dwBasic, pAd->fRate11b ? TEXT("802.11b") : TEXT("802.11b/g"),
+              dwMask, dwBasic, pAd->fHtTx ? TEXT("802.11n") :
+              pAd->fRate11b ? TEXT("802.11b") : TEXT("802.11b/g"),
               RtwnRateText(pAd->bTxRate)));
 }
 

@@ -455,17 +455,28 @@
 #define R92C_TXDW1_QSEL_MGNT            0x12
 #define R92C_TXDW1_RAID_S               16
 #define R92C_TXDW1_CIPHER_AES           0x00C00000  // CIPHER field (bits 22-23) = 3
+#define R92C_RAID_11BGN                 0
+#define R92C_RAID_11GN                  1
 #define R92C_RAID_11BG                  4
 #define R92C_RAID_11B                   6
+#define R88E_TXDW2_AGGEN                0x00001000  // A-MPDU aggregation (FreeBSD r88e_tx_desc.h)
 #define R88E_TXDW2_AGGBK                0x00010000  // no A-MPDU aggregation
+#define R92C_TXDW2_AMPDU_DEN_S          20          // minimum MPDU spacing
 #define R92C_TXDW2_CCX_RPT              0x00080000  // ask for a TX report
+#define R92C_TXDW3_SEQ_S                16          // sequence number (12 bits)
 #define R92C_TXDW3_HWSEQEN              0x80000000  // in the dword at byte 12
+#define R92C_TXDW4_RTSRATE_S            0
+#define R92C_TXDW4_QOS                  0x00000040
 #define R92C_TXDW4_HWSEQ                0x00000080
 #define R92C_TXDW4_DRVRATE              0x00000100
+#define R92C_TXDW4_RTSEN                0x00001000
+#define R92C_TXDW4_HWRTSEN              0x00002000
 #define R92C_TXDW5_DATARATE_M           0x0000003F  // 0-3 CCK 1-11M, 4-11 OFDM 6-54M
 // Data frames: the rate fallback limits OpenBSD urtwn_tx_fill_desc sets
 // (0x0001ff00: data rate fallback limit 0x1F, RTS rate fallback limit 0xF)
 #define R92C_TXDW5_FB_LIMITS            0x0001FF00
+#define R92C_TXDW5_SGI                  0x00000040  // short guard interval
+#define R92C_TXDW6_MAX_AGG_S            11          // frames per A-MPDU / 2 (5 bits)
 
 //
 // W7: RTL8188FTV (RTL8188FU). Values from OpenBSD r92creg.h / if_urtwn.c.

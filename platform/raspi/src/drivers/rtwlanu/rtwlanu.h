@@ -96,12 +96,14 @@
 #define RTWN_DWELL_MS           20000
 #define RTWN_DWELL_MAX_CHANS    3
 
-// Transmit: frames go out one at a time, each a synchronous bulk OUT
-// transfer of a descriptor (32 bytes, 40 on the 8188F) and the frame (management frames on the
-// first endpoint, data on the second). Management and group frames go at
+// Transmit: each frame is a bulk OUT transfer of a descriptor (32 bytes, 40
+// on the 8188F) and the frame. Management frames go one at a time on the
+// first endpoint, data on the second with up to RTWN_TX_SLOTS in flight. Management and group frames go at
 // CCK 1M; unicast data at the rate chosen by rate control (rtwlanurate.c).
 #define RTWN_TX_BUF_SIZE        4096
 #define RTWN_TX_TIMEOUT         1000    // ms per transfer
+#define RTWN_TX_SLOTS           16      // data transfers in flight
+#define RTWN_TX_SLOT_SIZE       2560    // descriptor + largest frame + QoS + CCMP header
 #define RTWN_TX_PIPES           2       // bulk OUT endpoints used (HQ, NQ)
 #define RTWN_TX_DATA_RATE       3       // first data rate after association: CCK 11M
 #define RTWN_FRAME_MAX          2346    // largest 802.11 frame (MPDU) sent or indicated
@@ -134,7 +136,8 @@
 // Rate control (rtwlanurate.c): AMRR every RTWN_DIG_PERIOD_MS on the TX
 // reports of unicast data frames. Rate indexes 0-3 CCK 1-11M, 4-11 OFDM
 // 6-54M.
-#define RTWN_RATE_COUNT         12
+#define RTWN_RATE_COUNT         12      // (without the MCS rates, 12-19)
+#define RTWN_TX_HT_RATE         15      // first data rate with 802.11n: MCS 3
 #define RTWN_AMRR_MIN_FRAMES    10      // reports a period needs before a decision
 #define RTWN_AMRR_MIN_SUCCESS   1       // good periods before a rate increase
 #define RTWN_AMRR_MAX_SUCCESS   10      // (doubled after a failed increase, up to this)
@@ -156,6 +159,7 @@
 #define RTWN_BA_WINDOW          64      // frames; divides the 4096 sequence numbers
 #define RTWN_BA_FRAME_MAX       2400
 #define RTWN_BA_GAP_MS          60      // wait this long for a missing frame
+#define RTWN_TXBA_TRIES         3       // block ack requests per connection
 
 // Connection states (dwConnState)
 #define RTWN_CONN_IDLE          0
@@ -225,6 +229,18 @@ typedef struct
     WORD                cbIes;
     UCHAR               abIes[RTWN_BSS_IE_MAX];
 } RTWN_BSS;
+
+// A data frame on its way to the chip
+typedef struct
+{
+    BOOL                fBusy;
+    HANDLE              hEvent;         // the (last) transfer is done
+    USB_TRANSFER        hXfer;
+    USB_TRANSFER        hZlp;           // zero-length packet after it, or NULL
+    DWORD               cbXfer;
+    UCHAR              *pData;
+    ULONG               paData;
+} RTWN_TX_SLOT;
 
 // A frame waiting in a reorder window, and a block ack session
 typedef struct
@@ -325,6 +341,14 @@ typedef struct _RTWN_ADAPTER
     HANDLE              hTxEvent;
     UCHAR              *pTxBuf;
     ULONG               paTxBuf;
+    CRITICAL_SECTION    csTxData;       // guards the data slots and wTxSeq
+    RTWN_TX_SLOT        aTx[RTWN_TX_SLOTS];
+    UCHAR              *pTxSlots;       // the buffers, one block
+    ULONG               paTxSlots;
+    DWORD               iTx;            // next slot; also the oldest in flight
+    WORD                wTxSeq;         // sequence number of the next QoS frame
+    DWORD               dwTxFull;       // sends that had to wait for a slot
+    DWORD               dwTxAgg;        // frames sent with aggregation allowed
     DWORD               dwTxMgmt;
     DWORD               dwTxData;
     DWORD               dwTxErrors;
@@ -349,6 +373,15 @@ typedef struct _RTWN_ADAPTER
 
     // 802.11n receive (rtwlanuht.c); csBa guards aBa
     volatile BOOL       fHt;            // joining: offered; associated: agreed
+    // Sending with 802.11n (8188E only)
+    BOOL                fHtTx;          // QoS frames at MCS rates
+    BOOL                fHtSgi;         // the AP receives the short guard interval
+    UCHAR               bHtMcs;         // MCS 0-7 the AP receives
+    UCHAR               bHtDensity;     // A-MPDU spacing the AP needs
+    UCHAR               bTxBaToken;
+    UCHAR               bTxAggMax;      // descriptor MAX_AGG
+    DWORD               dwTxBaTries;
+    volatile BOOL       fTxAgg;         // block ack session for TID 0 stands
     CRITICAL_SECTION    csBa;
     RTWN_RX_BA          aBa[RTWN_BA_TIDS];
     int                 iRssiData;      // last measured: only the first frame of
@@ -464,8 +497,9 @@ BOOL RtwnRequestScan(PRTWN_ADAPTER pAd, PVOID pvRequestId);
 void RtwnFlushBss(PRTWN_ADAPTER pAd);
 void RtwnFormatMac(const UCHAR *pb, TCHAR *psz);
 
-// rtwlanutx.c. RtwnTxMgmt from the scan thread, RtwnTxData from the
-// miniport's send handler (any thread); both block until the transfer ends.
+// rtwlanutx.c. RtwnTxMgmt from the scan thread, blocks until the transfer
+// ends; RtwnTxData from the miniport's send handler (any thread), blocks only
+// while all slots are in flight.
 // fEncrypt: CCMP with the pairwise key (fails if there is none).
 BOOL RtwnTxStart(PRTWN_ADAPTER pAd);
 void RtwnTxStop(PRTWN_ADAPTER pAd);
@@ -498,6 +532,7 @@ void RtwnHtJoin(PRTWN_ADAPTER pAd, const UCHAR *pBcnIes, DWORD cbBcnIes);
 DWORD RtwnHtAssocIes(PRTWN_ADAPTER pAd, UCHAR *p);
 void RtwnHtAssocDone(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes);
 void RtwnHtRxAction(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb);
+void RtwnHtTxPoll(PRTWN_ADAPTER pAd);
 void RtwnBaStopAll(PRTWN_ADAPTER pAd);
 void RtwnHtLogStats(PRTWN_ADAPTER pAd);
 void RtwnHtRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate,

@@ -177,7 +177,7 @@ BOOL RtwnKeyHavePair(PRTWN_ADAPTER pAd)
 
 // Transmit: the CCMP header for the next frame under the pairwise key
 // (packet number incremented, key index 0, ExtIV). FALSE if there is none.
-// Called with csTx held, so packet numbers go out in order.
+// Called with csTxData held, so packet numbers go out in order.
 BOOL RtwnKeyTxHeader(PRTWN_ADAPTER pAd, UCHAR *pbCcmp)
 {
     ULONGLONG ullPn;
