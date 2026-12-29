@@ -56,6 +56,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmSdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmWlan:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:WlanTest:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi1" />
@@ -101,6 +102,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmSdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmWlan:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:WlanTest:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi1" />
@@ -147,6 +149,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmSdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmWlan:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:WlanTest:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi1" />
@@ -188,6 +191,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Ethernet:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmSdHost:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmWlan:raspi1" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:WlanTest:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi1" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi1" />
@@ -224,6 +228,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmSdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmWlan:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:WlanTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
@@ -273,6 +278,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmSdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmWlan:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:WlanTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
@@ -323,6 +329,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmSdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmWlan:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:WlanTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />
@@ -368,6 +375,7 @@
         <Feature Name="Item" CatalogItemId="Item:CEonPi:Vc4Disp:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmSdHost:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:BcmWlan:raspi2" />
+        <Feature Name="Item" CatalogItemId="Item:CEonPi:rtwlanu:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:WlanTest:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:SdRoot:raspi2" />
         <Feature Name="Item" CatalogItemId="Item:CEonPi:UsbHost:raspi2" />

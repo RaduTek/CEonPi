@@ -54,6 +54,11 @@ TCP, Release build, 10 s per direction, one Pi 3 close to the access point:
 | WPA2, 802.11n 20 MHz | 25-26 Mbit/s | 28 Mbit/s | 65-76 % |
 | Open, 802.11g (WRT54G) | 19 Mbit/s | 19 Mbit/s | 70-77 % |
 
+The driver always reports 100 Mbit/s as the receive link speed, because CE's TCP uses a 16 KB receive window
+below that and 64 KB from there (see "802.11n" in [rtwlanu.md](rtwlanu.md)). The table is from before that.
+Compared on one Pi 3 with 54 and 100 reported (WPA2, 802.11n, a USB Wi-Fi adapter running next to it, which may be why
+all figures are lower): receive 11 -> 20-30 Mbit/s, receive while sending 1.7 -> 6 Mbit/s, send 12-16 with both.
+
 ## Test app
 
 `wlantest.exe` (catalog item `BSP_WLANTEST`), exit code 0 = it worked:
@@ -67,6 +72,9 @@ wlantest ping <address> [count] [bytes]
 wlantest tcp <address> <port> <seconds> [send]
 wlantest log                                         counters and the firmware's log, to the debug log
 ```
+
+`-a <adapter>` before the command picks the adapter (`BCMWLAN1`, or `RTWLANU1` for the USB adapters of
+[rtwlanu.md](rtwlanu.md)); without it the first Wi-Fi adapter is used. `log` is for `bcmwlan` only.
 
 `tcp` sends from the Wi-Fi address; `ping` follows the routing table. With Ethernet connected to the same network,
 a ping goes over the cable.
