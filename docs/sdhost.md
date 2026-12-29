@@ -1,5 +1,7 @@
 # SD host controller driver (`sdhcbcm`)
 
+> On the Pi 2/3 the sample design runs the card on the other controller: [bcmsdhost.md](bcmsdhost.md).
+
 A platform driver for the BCM2835 **Arasan eMMC (SDHCI)** controller, letting Windows Embedded
 Compact 7 mount the SD card as a FAT/exFAT volume on the Raspberry Pi 1 family (notably the Pi
 Zero). The driver is `sdhcbcm.dll`, a thin **BCM2835 PDD over the CE standard SD host MDD**
@@ -34,7 +36,7 @@ FAT/exFAT partition mounts, and files read and write through Explorer. **All tra
 - **Controller:** Arasan eMMC / SDHCI at `0x20300000`, SDHCI spec version 3.00
   (`HOST_VERSION = 0x9902`). GPU IRQ 62, wired in the OAL as `SYSINTR_SDHC` (= 18).
 - **Pin routing:** the SD card is on GPIO 48-53; **ALT3** connects them to the Arasan, ALT0 to the
-  other SD controller, the Broadcom SDHOST (*not* used: no datasheet, no CE MDD). The Pi 1 firmware
+  other SD controller, the Broadcom SDHOST ([bcmsdhost.md](bcmsdhost.md)). The Pi 1 firmware
   leaves them in ALT3 (verified). Linux on the Pi 3 runs the card on the SDHOST and the Arasan on
   GPIO 34-39 (ALT3, Wi-Fi), so the PDD's `Init` (`RouteSdPins`) checks: if GPIO 48-53 are not all
   ALT3 it sets pull-ups on CMD/DAT0-3 and ALT3, and GPIO 34-39 in ALT3 become inputs. The log line

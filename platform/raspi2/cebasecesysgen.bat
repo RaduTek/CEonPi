@@ -88,6 +88,12 @@ if "%BSP_SDHOST%"=="1" set SYSGEN_SD_MEMORY=1
 if "%BSP_SDHOST%"=="1" set SYSGEN_SDHC_STANDARD=1
 if "%BSP_SDHOST%"=="1" set SYSGEN_FATFS=1
 if "%BSP_SDHOST%"=="1" set SYSGEN_MSPART=1
+@REM "SD card: Broadcom SDHOST (DMA)": the same components
+if "%BSP_SDHOST_BCM%"=="1" set SYSGEN_SDBUS=1
+if "%BSP_SDHOST_BCM%"=="1" set SYSGEN_SD_MEMORY=1
+if "%BSP_SDHOST_BCM%"=="1" set SYSGEN_SDHC_STANDARD=1
+if "%BSP_SDHOST_BCM%"=="1" set SYSGEN_FATFS=1
+if "%BSP_SDHOST_BCM%"=="1" set SYSGEN_MSPART=1
 @REM "SD card as root file system": the same components
 if "%BSP_SDROOT%"=="1" set SYSGEN_SDBUS=1
 if "%BSP_SDROOT%"=="1" set SYSGEN_SD_MEMORY=1

@@ -1,8 +1,10 @@
 # Drivers shared in platform\raspi\src\drivers (junctions, see junctions.txt),
-# added as they are brought up on the Pi 2 / 3.
+# added as they are brought up on the Pi 2 / 3. bcmsdhost is not shared yet:
+# its source is here.
 DIRS= \
     raspibasic_ddi \
     sdhcbcm \
+    bcmsdhost \
     dwchci \
     smsc95xx \
     vchiq \

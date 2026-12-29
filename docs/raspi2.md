@@ -28,6 +28,8 @@ Pi 2 (Cortex-A7) and the Pi 3 B+ (its LAN7515 Ethernet would need a new `lan78xx
   "GPIO17 mode: use as RTS for UART0" (`BSP_UART_RTS`), "On-screen debug output"
   (`BSP_USEVIDASDEBUGPORT`), "Display: basic framebuffer (raspiBasic_ddi)" (`BSP_RASPIDISPLAY`,
   the fallback; see VideoCore below),
+  "SD card: Broadcom SDHOST (DMA)" (`BSP_SDHOST_BCM`, the sample design's SD card driver, verified on a
+  Pi 3; see `docs/bcmsdhost.md`), choose-one with
   "SD card host controller (Arasan eMMC)" (`BSP_SDHOST`, the card as `\Storage Card`, verified on a
   Pi 3; see `docs/sdhost.md`), "SD card as root file system" (`BSP_SDROOT`, verified on a Pi 3;
   see `docs/sdroot.md`), "USB host controller (DWC OTG)" (`BSP_USBHOST`, `DmaBusOffset`

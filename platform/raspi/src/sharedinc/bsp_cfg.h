@@ -43,7 +43,11 @@ extern "C" {
 // timestamps each edge (cir.c) and returns it for every edge it records.
 #define SYSINTR_CIR          (SYSINTR_FIRMWARE+7)
 
-#define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+7)
+// Broadcom SDHOST controller (GPU IRQ 56) and its DMA channel, one SysIntr
+// for both (bcmsdhost.dll).
+#define SYSINTR_SDHOST       (SYSINTR_FIRMWARE+8)
+
+#define SYSINTR_ENDOFSTATIC  (SYSINTR_FIRMWARE+8)
 
 // DMA channel used by the PWM audio driver (pwmaudio.dll). Fixed because the
 // OAL routes its interrupt (GPU IRQ 16 + channel) to SYSINTR_AUDIO. Channel 4
@@ -57,6 +61,12 @@ extern "C" {
 // in the same ARM-usable mask; the driver checks the firmware's mask at load.
 #define DISP_DMA_CHANNEL     5
 #define RASPI_IRQR1_DISPDMA  (1 << (16 + DISP_DMA_CHANNEL))
+
+// DMA channel of the SD card driver bcmsdhost.dll, routed to SYSINTR_SDHOST.
+// Channel 8 is a lite channel (less than 64 KB per control block) with an
+// interrupt of its own (11 to 14 share one).
+#define SDHOST_DMA_CHANNEL   8
+#define RASPI_IRQR1_SDHOSTDMA (1 << (16 + SDHOST_DMA_CHANNEL))
 
 
 // Discovered in the Raspberry Pi forums...

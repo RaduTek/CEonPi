@@ -27,11 +27,17 @@ ENDIF BSP_VC4DISP !
 ENDIF BSP_NODISPLAY !
 ; @CESYSGEN ENDIF CE_MODULES_DISPLAY
 
-; SD host controller driver (src\drivers\sdhcbcm, shared with raspi1). Catalog
-; item "SD card host controller (Arasan eMMC)" (BSP_SDHOST).
+; SD card driver, one of two: the Broadcom SDHOST controller
+; (src\drivers\bcmsdhost, BSP_SDHOST_BCM) or the Arasan eMMC
+; (src\drivers\sdhcbcm, shared with raspi1, BSP_SDHOST). SDHOST wins.
+IF BSP_SDHOST_BCM
+    bcmsdhost.dll      $(_FLATRELEASEDIR)\bcmsdhost.dll                NK     SHK
+ENDIF BSP_SDHOST_BCM
+IF BSP_SDHOST_BCM !
 IF BSP_SDHOST
     sdhcbcm.dll        $(_FLATRELEASEDIR)\sdhcbcm.dll                  NK     SHK
 ENDIF BSP_SDHOST
+ENDIF BSP_SDHOST_BCM !
 
 ; USB host controller driver (src\drivers\dwchci, shared with raspi1):
 ; catalog item "USB host controller (DWC OTG)" (BSP_USBHOST). USB Ethernet

@@ -67,7 +67,8 @@ The hardware drivers are opt-in too: an OS design without the USB host, Ethernet
     - **USB Ethernet (SMSC LAN95xx)** (`BSP_ETHERNET`) - driver for the Ethernet chip built into the Pi 1 Model B/B+ (the Pi Zero has none), see [docs/ethernet.md](docs/ethernet.md) <br> Selects USB Host Support and Wired Local Area Network (NDIS, TCP/IP). Needs the "USB host controller" item
 - **Device Drivers\VideoCore**
     - **VideoCore VCHIQ interface** (`BSP_VCHIQ`) - `vchiq.dll`: the message queue interface to the VideoCore firmware, the transport for hardware video decode (MMAL), with a user-mode interface for applications and filters. MPEG-2 and VC-1 decoding need a firmware licence. See [hwdecode.md](hwdecode.md)
-- **Device Drivers\SD**
+- **Device Drivers\SD** (choose one)
+    - **SD card: Broadcom SDHOST (DMA)** (`BSP_SDHOST_BCM`, raspi2 only) - `bcmsdhost.dll`: the SD card on the Broadcom SDHOST controller, with DMA; leaves the Arasan controller free for SDIO. See [bcmsdhost.md](bcmsdhost.md) <br> Selects the same components as the item below
     - **SD card host controller (Arasan eMMC)** (`BSP_SDHOST`) - mounts the boot SD card as `\Storage Card`, see [docs/sdhost.md](docs/sdhost.md) <br> Selects SD Bus Driver, SD Memory, SD Standard Host Controller, FAT File System and Partition Driver
 - **Device Drivers\USB**
     - **USB host controller (DWC OTG)** (`BSP_USBHOST`) - USB host driver for keyboards, mice, hubs, mass storage and USB Ethernet, see [docs/usb.md](docs/usb.md) <br> Selects USB Host Support and USB HID Keyboard and Mouse. Add other class drivers (e.g. USB Storage Class Driver) yourself

@@ -1,0 +1,19 @@
+# SD card driver for the Broadcom SDHOST controller (src\drivers\bcmsdhost,
+# bcmsdhost.dll): an SD host controller driver directly under the CE SD bus
+# driver, with DMA. It leaves the Arasan controller free (SDIO Wi-Fi). The
+# image only gets it with BSP_SDHOST_BCM=1. See docs\sdhost.md.
+
+TARGETNAME=bcmsdhost
+TARGETTYPE=DYNLINK
+DLLENTRY=_DllEntryCRTStartup
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ceddk.lib \
+    $(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\sdcardlib.lib \
+    $(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\sdhclib.lib \
+    $(_PUBLICROOT)\common\oak\lib\$(_CPUINDPATH)\sdbus.lib \
+
+SOURCES= \
+    bcmsdhost.cpp \
+    sdhosthw.cpp
