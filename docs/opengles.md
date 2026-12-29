@@ -14,8 +14,9 @@ it the calls through `vchiq.dll`.
   (`BSP_XRPLUGIN_OPENGL`, see below); "Gears demo" (`BSP_GLXGEARS`); "OpenGL ES tests"
   (`BSP_GLESTEST`).
 - The OpenGL ES server is in `start.elf`. The firmware's cut-down version (`start_cd.elf`) has none.
-- GPU memory: with `BSP_GLES` the build adds `gpu_mem=96` (Pi 1) or `gpu_mem=128` (Pi 3) to the card's
-  `config.txt` (`mksdcard.ps1`), unless that file sets `gpu_mem` itself; the environment variable
+- GPU memory: with `BSP_GLES` the build adds `gpu_mem_256=96`, `gpu_mem_512=96` (Pi 1) and
+  `gpu_mem_1024=128` (Pi 3) to the card's `config.txt` (`mksdcard.ps1`; by RAM size, the same for both
+  BSPs), unless that file sets `gpu_mem` itself; the environment variable
   `BSP_GPUMEM` (MB, e.g. in an OS design's `postWINCE.bat`) sets another size. With the firmware's default
   split (64 MB, 76 MB) OpenGL ES and a 1080p video do not fit together: on the Pi 1 the second one
   failed (`eglGetError` 0x3003, or a black video), on the Pi 3 the decoder stopped with `vcvdec:

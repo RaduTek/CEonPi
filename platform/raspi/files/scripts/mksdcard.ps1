@@ -191,17 +191,18 @@ function Invoke-MkSdCard {
 
     # OpenGL ES: the default GPU memory (Pi 1: 64 MB, Pi 3: 76 MB) does not hold
     # the 1080p video decoder and an OpenGL ES program together (docs\opengles.md).
-    # BSP_GPUMEM (MB) sets another size; a gpu_mem line in config.txt wins.
+    # Set by RAM size (Pi 1 / Zero: 256 or 512 MB, Pi 2 / 3: 1024 MB), not by BSP:
+    # config.txt must be the same for all, so one card can hold both BSPs.
+    # BSP_GPUMEM (MB) sets one size for all; a gpu_mem line in config.txt wins.
     if ($env:BSP_GLES -eq "1") {
-        $gpuMem = "96"
-        if ($env:_TGTCPU -eq "ARMV7") { $gpuMem = "128" }
-        if ($env:BSP_GPUMEM -match '^\d+$') { $gpuMem = $env:BSP_GPUMEM }
+        $gpuMem = "gpu_mem_256=96", "gpu_mem_512=96", "gpu_mem_1024=128"
+        if ($env:BSP_GPUMEM -match '^\d+$') { $gpuMem = @("gpu_mem=" + $env:BSP_GPUMEM) }
         $cfg = [System.IO.Path]::Combine($sd, "config.txt")
         $text = [System.IO.File]::ReadAllText($cfg, [System.Text.Encoding]::Default)
         if ($text -notmatch '(?m)^\s*gpu_mem') {
-            $text = $text.TrimEnd() + "`r`n`r`n# Added by mksdcard.ps1: OpenGL ES (BSP_GLES)`r`ngpu_mem=" + $gpuMem + "`r`n"
+            $text = $text.TrimEnd() + "`r`n`r`n# Added by mksdcard.ps1: OpenGL ES (BSP_GLES)`r`n" + [string]::Join("`r`n", $gpuMem) + "`r`n"
             [System.IO.File]::WriteAllText($cfg, $text, [System.Text.Encoding]::Default)
-            Write-Log ("gpu_mem=" + $gpuMem + " added to config.txt (OpenGL ES)")
+            Write-Log ([string]::Join(", ", $gpuMem) + " added to config.txt (OpenGL ES)")
         }
     }
 
@@ -280,7 +281,9 @@ function Invoke-MkSdCard {
     # ROM-only file system: the registry hives persist on the card and win over
     # the registry in a new kernel.img (docs\sdroot.md).
     if ($env:BSP_SDROOT -eq "1" -and $env:SYSGEN_FSROMONLY -eq "1") {
-        Write-Log "ROM-only file system: the registry is kept in \Windows\Registry on the card;"
+        $hives = "Registry"
+        if ($env:_TGTCPU -eq "ARMV7") { $hives = "Registry7" }     # platform.reg, BootVars
+        Write-Log ("ROM-only file system: the registry is kept in \Windows\" + $hives + " on the card;")
         Write-Log "delete that folder on the card for registry changes in this image to apply"
     }
 

@@ -5,7 +5,7 @@ This project contains Board Support Packages (BSPs) for Raspberry Pi single-boar
 - `platform/raspi1`: BCM2835 (Raspberry Pi 1 A/B, Pi Zero/Zero W), ARMv6
 - `platform/raspi2`: BCM2836/BCM2837 (Raspberry Pi 2 and 3), ARMv7, with all four cores in use
 
-Most drivers, apps and the OAL code are shared by both BSPs (`platform/raspi`), and one SD card can hold both kernels (`kernel.img` for the Pi 1/Zero, `kernel7.img` for the Pi 2/3).
+Most drivers, apps and the OAL code are shared by both BSPs (`platform/raspi`), and one SD card can hold both kernels (`kernel.img` for the Pi 1/Zero, `kernel7.img` for the Pi 2/3; see [One card for every Pi](docs/sdroot.md#one-card-for-every-pi)).
 
 <img src="docs/images/splash_logo_2x.png" alt="Windows Embedded Compact 7 + Raspberry Pi splash boot logo" width="400"><br>
 

@@ -263,9 +263,11 @@ Builds RaspiCE for raspi1 and raspi2 in Release and Checked (`full`), then the S
 | File | Content |
 |---|---|
 | `raspi1_ARMV6_Release.zip`, `raspi1_ARMV6_Checked.zip`, `raspi2_ARMV7_Release.zip`, `raspi2_ARMV7_Checked.zip` | the build's `sdcard` folder: extract to a blank FAT32 card |
+| `universal_Release.zip`, `universal_Checked.zip` | the same with both kernels: one card for every Pi ([sdroot.md](sdroot.md)) |
 | `RaspiCE_Pi1.msi`, `RaspiCE_Pi2.msi` | SDKs for ARMV6 and ARMV7 (`SDKs\SDK1`, `SDKs\SDK2`), taken from the Release builds |
 
 - `release` changes only when everything has passed. The new files wait in `temp/release` until then.
+- It also stops if the raspi1 and raspi2 cards differ in more than the kernel.
 - `--clean` rebuilds everything; `--no-build` packs what was built last; `--sdk NAME ...` takes other SDK folders.
 - The script stops if a card has other Raspberry Pi firmware than the last commit, or a codec licence key in `config.txt`: neither may
   be given away. It also stops if an image contains the

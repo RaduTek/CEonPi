@@ -98,9 +98,31 @@ def drop_old_lists(card):
             os.remove(path)
 
 
-def pack(card, path):
-    """Zips the content of the folder, with its empty folders."""
+def content(card):
+    """{relative path: hash, "" for a folder} of everything but the kernel"""
+    found = {}
+    for folder, dirs, files in os.walk(card):
+        for name in dirs + files:
+            full = os.path.join(folder, name)
+            rel = os.path.relpath(full, card)
+            if rel not in KERNEL.values():
+                found[rel.lower()] = git_hash(full) if name in files else ""
+    return found
+
+
+def check_same(card1, card2):
+    """The card for every Pi has one copy of the files: only the kernels may differ."""
+    a, b = content(card1), content(card2)
+    differ = sorted(name for name in set(a) | set(b) if a.get(name) != b.get(name))
+    if differ:
+        raise ReleaseError("not the same in %s and %s: %s" % (card1, card2, ", ".join(differ)))
+
+
+def pack(card, path, extra=()):
+    """Zips the content of the folder, with its empty folders, and the extra files."""
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        for full in extra:
+            z.write(full, os.path.basename(full))
         for folder, dirs, files in os.walk(card):
             dirs.sort()
             for name in sorted(files) + ([] if files or dirs or folder == card else [""]):
@@ -166,15 +188,23 @@ def main():
         for msi in msis:
             if not os.path.isfile(msi):
                 raise ReleaseError("no %s" % msi)
-        names, cards = [], []
+        names, cards, extras = [], [], []
         for bsp, config in BUILDS:
             card = design.card(bsp, config)
             check_card(card, bsp, firmware)
             build = os.path.basename(os.path.dirname(card))
             names.append(build + ".zip")
             cards.append(card)
+            extras.append(())
+        # One card for every Pi: both kernels, the firmware takes the right one
+        for config in ("Release", "Checked"):
+            card1, card2 = design.card("raspi1", config), design.card("raspi2", config)
+            check_same(card1, card2)
+            names.append("universal_%s.zip" % config)
+            cards.append(card1)
+            extras.append((os.path.join(card2, KERNEL["raspi2"]),))
         with ThreadPoolExecutor(len(cards)) as pool:
-            list(pool.map(pack, cards, [os.path.join(STAGE, name) for name in names]))
+            list(pool.map(pack, cards, [os.path.join(STAGE, name) for name in names], extras))
         for msi in msis:
             names.append(os.path.basename(msi))
             shutil.copy2(msi, os.path.join(STAGE, names[-1]))

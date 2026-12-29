@@ -83,7 +83,7 @@ Pi 2 (Cortex-A7) and the Pi 3 B+ (its LAN7515 Ethernet would need a new `lan78xx
   file system and the RAM-based registry instead.
 - SD card: copy `<release dir>\sdcard` to a FAT32 card. It holds `kernel7.img`, which the Pi 2
   and Pi 3 firmware loads by default (a Pi 1 loads `kernel.img`, so one card can hold both
-  BSPs' kernels). Serial: GPIO14 TX, GPIO15 RX, 115200 8N1, as on the Pi 1.
+  BSPs, see "One card for every Pi" in `docs/sdroot.md`). Serial: GPIO14 TX, GPIO15 RX, 115200 8N1, as on the Pi 1.
 
 ## How it boots
 
