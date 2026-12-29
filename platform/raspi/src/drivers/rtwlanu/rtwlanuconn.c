@@ -216,7 +216,10 @@ static void RtwnIndLinkState(PRTWN_ADAPTER pAd, BOOL fUp)
     ls.MediaDuplexState = fUp ? MediaDuplexStateFull : MediaDuplexStateUnknown;
     ls.XmitLinkSpeed = !fUp ? NDIS_LINK_SPEED_UNKNOWN :
                        !pAd->fHtTx ? 54000000 : pAd->fHtSgi ? 72200000 : 65000000;
-    ls.RcvLinkSpeed = ls.XmitLinkSpeed;
+    // CE's TCP sizes its receive window by this: 16 KB below 100 Mbit/s, 64 KB
+    // from there (TcpAdjustDefaultTcbRcvWnd in tcpip.dll). With 16 KB we receive
+    // at 8 Mbit/s once sending has raised the round trip time to 17 ms.
+    ls.RcvLinkSpeed = fUp ? 100000000 : NDIS_LINK_SPEED_UNKNOWN;
     RtwnNdisIndicate(pAd, NDIS_STATUS_LINK_STATE, NULL, &ls, sizeof(ls));
 }
 
@@ -479,6 +482,7 @@ static void RtwnHwLinkDown(PRTWN_ADAPTER pAd)
     RtwnSetBits4(pAd, R92C_RCR, R92C_RCR_CBSSID_DATA, 0);
     RtwnWrite2(pAd, R92C_RXFLTMAP1, 0);
     RtwnBaStopAll(pAd);
+    RtwnTxFlush(pAd);
     RtwnKeyClearAll(pAd);
 }
 

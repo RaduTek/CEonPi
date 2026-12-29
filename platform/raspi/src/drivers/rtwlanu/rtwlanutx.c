@@ -7,8 +7,12 @@
 // handler) each go out as one bulk OUT transfer: a TX descriptor (32 bytes;
 // the RTL8188FTV uses the 40-byte "gen2" one), then the 802.11 frame.
 // Management frames use a single buffer (csTx) and are waited for. Unicast
-// data is copied to one of RTWN_TX_SLOTS slots (csTxData) and not waited for,
-// so that the chip always has frames to send, and to put into A-MPDUs.
+// data is copied to one of RTWN_TX_SLOTS slots (csTxData) and queued; a few
+// transfers are in flight at a time, so that the chip always has frames to
+// send and to put into A-MPDUs. RtwnTxKick issues them, from the sender while
+// there is room, else from the TX thread when a transfer has ended. Plain TCP
+// acknowledgements overtake other data; sequence and packet numbers are given
+// out when a frame is issued, so they stay in order on the air.
 //
 // Descriptor settings of OpenBSD urtwn_tx_fill_desc /
 // urtwn_tx_fill_desc_gen2 and the checksum and pipe choice of urtwn_tx /
@@ -268,14 +272,42 @@ BOOL RtwnTxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb)
     return fOk;
 }
 
-// Finish the transfer of a slot, waiting for it if needed (csTxData held).
-static void RtwnTxReap(PRTWN_ADAPTER pAd, RTWN_TX_SLOT *pSlot, DWORD iPipe)
+static void RtwnFifoPut(RTWN_TX_FIFO *pFifo, DWORD iSlot)
 {
-    DWORD dwBytes = 0, dwUsbErr = USB_NO_ERROR;
+    pFifo->ab[(pFifo->iHead + pFifo->n) % RTWN_TX_SLOTS] = (UCHAR)iSlot;
+    pFifo->n++;
+}
 
-    if (!pSlot->fBusy)
-        return;
-    if (WaitForSingleObject(pSlot->hEvent, RTWN_TX_TIMEOUT) != WAIT_OBJECT_0)
+static DWORD RtwnFifoGet(RTWN_TX_FIFO *pFifo)
+{
+    DWORD iSlot = pFifo->ab[pFifo->iHead];
+
+    pFifo->iHead = (pFifo->iHead + 1) % RTWN_TX_SLOTS;
+    pFifo->n--;
+    return iSlot;
+}
+
+static void RtwnTxFree(PRTWN_ADAPTER pAd, DWORD iSlot)
+{
+    RtwnFifoPut(&pAd->fifoFree, iSlot);
+    SetEvent(pAd->hTxRoom);
+}
+
+static DWORD RtwnTxDataPipe(PRTWN_ADAPTER pAd)
+{
+    return (pAd->nTxPipes > 1) ? 1 : 0;
+}
+
+// Finish the oldest transfer in flight, waiting for it if needed (csTxData
+// held).
+static void RtwnTxReap(PRTWN_ADAPTER pAd)
+{
+    DWORD iSlot = RtwnFifoGet(&pAd->fifoBusy);
+    RTWN_TX_SLOT *pSlot = &pAd->aTx[iSlot];
+    DWORD dwBytes = 0, dwUsbErr = USB_NO_ERROR, dwAge = GetTickCount() - pSlot->dwTick;
+
+    if (WaitForSingleObject(pSlot->hEvent, (dwAge < RTWN_TX_TIMEOUT) ?
+                            RTWN_TX_TIMEOUT - dwAge : 0) != WAIT_OBJECT_0)
     {
         if (pSlot->hZlp != NULL)
             pAd->pUsbFuncs->lpAbortTransfer(pSlot->hZlp, 0);
@@ -292,9 +324,9 @@ static void RtwnTxReap(PRTWN_ADAPTER pAd, RTWN_TX_SLOT *pSlot, DWORD iPipe)
     pAd->pUsbFuncs->lpCloseTransfer(pSlot->hXfer);
     pSlot->hZlp = NULL;
     pSlot->hXfer = NULL;
-    pSlot->fBusy = FALSE;
     if (dwUsbErr != USB_NO_ERROR || dwBytes != pSlot->cbXfer)
-        RtwnTxFailed(pAd, iPipe, TRUE, dwUsbErr, dwBytes, pSlot->cbXfer);
+        RtwnTxFailed(pAd, RtwnTxDataPipe(pAd), TRUE, dwUsbErr, dwBytes, pSlot->cbXfer);
+    RtwnTxFree(pAd, iSlot);
 }
 
 static DWORD WINAPI RtwnTxNoSignal(LPVOID lpvNotifyParameter)
@@ -303,18 +335,159 @@ static DWORD WINAPI RtwnTxNoSignal(LPVOID lpvNotifyParameter)
     return 0;                       // the zero-length packet after it signals
 }
 
-// Send a data frame of the OS (non-QoS header + body, no FCS). The frame is
-// copied; TRUE means it is on its way, a USB error shows up only in the
-// counters. fEncrypt: the CCMP header goes after the 802.11 header, the
-// Protected bit is set and the chip encrypts with the pairwise key, appending
-// the MIC; FALSE if there is no key.
-BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fEncrypt)
+// Hand a queued frame to the chip (csTxData held).
+static void RtwnTxIssue(PRTWN_ADAPTER pAd, DWORD iSlot)
+{
+    RTWN_TX_SLOT *pSlot = &pAd->aTx[iSlot];
+    UCHAR *pOut = pSlot->pData + pAd->cbTxDesc;
+    DWORD iPipe = RtwnTxDataPipe(pAd);
+    WORD wSeq = pAd->wTxSeq;
+    BOOL fZlp;
+
+    if (pSlot->fEncrypt && !RtwnKeyTxHeader(pAd, pOut + pSlot->cbCcmp))
+    {
+        RtwnTxFree(pAd, iSlot);                     // the key went meanwhile
+        return;
+    }
+    if (pSlot->fHt)
+    {
+        pOut[22] = (UCHAR)(wSeq << 4);
+        pOut[23] = (UCHAR)(wSeq >> 4);
+        pAd->wTxSeq = (WORD)((wSeq + 1) & 0x0FFF);
+    }
+    RtwnTxDesc(pAd, pSlot->pData, pSlot->cbFrame, FALSE, TRUE, pSlot->fEncrypt, wSeq);
+
+    fZlp = RtwnTxNeedsZlp(pAd, iPipe, pSlot->cbXfer);
+    ResetEvent(pSlot->hEvent);
+    pSlot->dwTick = GetTickCount();
+    pSlot->hXfer = pAd->pUsbFuncs->lpIssueBulkTransfer(pAd->ahPipeOut[iPipe],
+                                                        fZlp ? RtwnTxNoSignal : RtwnTxSignal,
+                                                        pSlot->hEvent, USB_OUT_TRANSFER,
+                                                        pSlot->cbXfer, pSlot->pData, pSlot->paData);
+    if (pSlot->hXfer == NULL)
+    {
+        RtwnTxFailed(pAd, iPipe, TRUE, 0xFFFFFFFF, 0, pSlot->cbXfer);
+        RtwnTxFree(pAd, iSlot);
+        return;
+    }
+    if (fZlp)
+    {
+        pSlot->hZlp = pAd->pUsbFuncs->lpIssueBulkTransfer(pAd->ahPipeOut[iPipe], RtwnTxSignal,
+                                                           pSlot->hEvent, USB_OUT_TRANSFER,
+                                                           0, pSlot->pData, pSlot->paData);
+        // Without it the event would never come; the chip then sees this
+        // transfer and the next as one.
+        if (pSlot->hZlp == NULL)
+        {
+            pAd->dwTxErrors++;
+            SetEvent(pSlot->hEvent);
+        }
+    }
+    RtwnFifoPut(&pAd->fifoBusy, iSlot);
+    pAd->dwTxData++;
+}
+
+// Finish the transfers that have ended and issue queued frames (csTxData held).
+static void RtwnTxKick(PRTWN_ADAPTER pAd)
 {
     RTWN_TX_SLOT *pSlot;
+
+    while (pAd->fifoBusy.n > 0)
+    {
+        pSlot = &pAd->aTx[pAd->fifoBusy.ab[pAd->fifoBusy.iHead]];
+        if (WaitForSingleObject(pSlot->hEvent, 0) != WAIT_OBJECT_0 &&
+            GetTickCount() - pSlot->dwTick < RTWN_TX_TIMEOUT)
+            break;
+        RtwnTxReap(pAd);
+    }
+    while (pAd->fifoBusy.n < RTWN_TX_INFLIGHT && !pAd->fTxStop)
+    {
+        if (pAd->fifoAck.n > 0)
+            RtwnTxIssue(pAd, RtwnFifoGet(&pAd->fifoAck));
+        else if (pAd->fifoData.n > 0)
+            RtwnTxIssue(pAd, RtwnFifoGet(&pAd->fifoData));
+        else
+            break;
+    }
+}
+
+// Keeps the queue moving: while frames wait, wait for the oldest transfer.
+static DWORD WINAPI RtwnTxThread(LPVOID lpv)
+{
+    PRTWN_ADAPTER pAd = (PRTWN_ADAPTER)lpv;
+    HANDLE ah[2];
+    DWORD n;
+
+    ah[0] = pAd->hTxWork;
+    while (!pAd->fTxStop)
+    {
+        n = 1;
+        EnterCriticalSection(&pAd->csTxData);
+        RtwnTxKick(pAd);
+        if (pAd->fifoAck.n + pAd->fifoData.n > 0 && pAd->fifoBusy.n > 0)
+            ah[n++] = pAd->aTx[pAd->fifoBusy.ab[pAd->fifoBusy.iHead]].hEvent;
+        LeaveCriticalSection(&pAd->csTxData);
+        WaitForMultipleObjects(n, ah, FALSE, (n > 1) ? RTWN_TX_TIMEOUT : INFINITE);
+    }
+    return 0;
+}
+
+// Link down: the queued frames were for the old AP.
+void RtwnTxFlush(PRTWN_ADAPTER pAd)
+{
+    if (pAd->pTxSlots == NULL)
+        return;
+    EnterCriticalSection(&pAd->csTxData);
+    while (pAd->fifoAck.n > 0)
+        RtwnTxFree(pAd, RtwnFifoGet(&pAd->fifoAck));
+    while (pAd->fifoData.n > 0)
+        RtwnTxFree(pAd, RtwnFifoGet(&pAd->fifoData));
+    LeaveCriticalSection(&pAd->csTxData);
+}
+
+// A TCP segment that only acknowledges: no data, no flag but ACK. p: LLC/SNAP
+// header and IPv4 or IPv6 packet, cb bytes.
+static BOOL RtwnTxIsTcpAck(const UCHAR *p, DWORD cb)
+{
+    DWORD cbIp, cbTcp;
+
+    if (cb < 8 + 20 + 20 || p[0] != 0xAA || p[1] != 0xAA)
+        return FALSE;
+    if (p[6] == 0x08 && p[7] == 0x00)
+    {
+        p += 8;
+        cbIp = (p[0] & 0x0F) * 4;
+        if (p[9] != 6 || (p[6] & 0x3F) != 0 || p[7] != 0 || 8 + cbIp + 20 > cb)
+            return FALSE;                           // not TCP, or a fragment
+        cbTcp = ((p[2] << 8) | p[3]) - cbIp;
+    }
+    else if (p[6] == 0x86 && p[7] == 0xDD && cb >= 8 + 40 + 20)
+    {
+        p += 8;
+        cbIp = 40;
+        if (p[6] != 6)
+            return FALSE;
+        cbTcp = (p[4] << 8) | p[5];
+    }
+    else
+    {
+        return FALSE;
+    }
+    p += cbIp;
+    return cbTcp == (DWORD)(p[12] >> 4) * 4 && (p[13] & 0x3F) == 0x10;
+}
+
+// Send a data frame of the OS (non-QoS header + body, no FCS). The frame is
+// copied and queued; TRUE means it is on its way, a USB error shows up only in
+// the counters. fEncrypt: the CCMP header goes after the 802.11 header, the
+// Protected bit is set and the chip encrypts with the pairwise key, appending
+// the MIC.
+BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fEncrypt)
+{
+    BOOL fRx = (GetCurrentThreadId() == pAd->dwRxThreadId), fWaited = FALSE;
+    DWORD nMax = fRx ? RTWN_TX_SLOTS : RTWN_TX_SENDER_MAX, iSlot, cbHdr, cbOut;
+    RTWN_TX_SLOT *pSlot;
     UCHAR *pOut;
-    DWORD iPipe, cbHdr, cbOut;
-    WORD wSeq = 0;
-    BOOL fZlp;
 
     if (cb < 24)
         return FALSE;
@@ -324,69 +497,63 @@ BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fEncrypt)
     if (cb < cbHdr || pAd->nTxPipes == 0 || pAd->pTxSlots == NULL || pAd->fClosing ||
         pAd->cbTxDesc + cb + 2 + RTWN_CCMP_HDR_LEN > RTWN_TX_SLOT_SIZE)
         return FALSE;
-    iPipe = (pAd->nTxPipes > 1) ? 1 : 0;
 
-    EnterCriticalSection(&pAd->csTxData);
-    pSlot = &pAd->aTx[pAd->iTx];
-    if (pSlot->fBusy)
+    for (;;)
     {
-        if (WaitForSingleObject(pSlot->hEvent, 0) != WAIT_OBJECT_0)
-            pAd->dwTxFull++;
-        RtwnTxReap(pAd, pSlot, iPipe);
+        EnterCriticalSection(&pAd->csTxData);
+        RtwnTxKick(pAd);
+        if (RTWN_TX_SLOTS - pAd->fifoFree.n < nMax)
+            break;
+        LeaveCriticalSection(&pAd->csTxData);
+        if (pAd->fClosing || pAd->fTxStop)
+            return FALSE;
+        fWaited = TRUE;
+        // Auto-reset, and slots free for the RX thread set it too: hence the
+        // short wait
+        WaitForSingleObject(pAd->hTxRoom, 5);
+    }
+    if (fWaited)
+    {
+        pAd->dwTxFull++;
+        if (fRx)
+            pAd->dwTxRxFull++;
     }
 
+    iSlot = RtwnFifoGet(&pAd->fifoFree);
+    pSlot = &pAd->aTx[iSlot];
     pOut = pSlot->pData + pAd->cbTxDesc;
     memcpy(pOut, pFrame, cbHdr);
     cbOut = cbHdr;
-    if (pAd->fHtTx && !(pFrame[0] & 0x80))
+    pSlot->fHt = pAd->fHtTx && !(pFrame[0] & 0x80);
+    if (pSlot->fHt)
     {
         pOut[0] |= 0x80;                            // QoS data
         pOut[cbOut++] = 0;                          // TID 0, normal ack / implicit block ack
         pOut[cbOut++] = 0;
-        wSeq = pAd->wTxSeq;
-        pOut[22] = (UCHAR)(wSeq << 4);
-        pOut[23] = (UCHAR)(wSeq >> 4);
     }
+    pSlot->fEncrypt = fEncrypt;
+    pSlot->cbCcmp = cbOut;
     if (fEncrypt)
     {
-        if (!RtwnKeyTxHeader(pAd, pOut + cbOut))
-        {
-            LeaveCriticalSection(&pAd->csTxData);
-            return FALSE;
-        }
         pOut[1] |= 0x40;                            // Protected
         cbOut += RTWN_CCMP_HDR_LEN;
     }
     memcpy(pOut + cbOut, pFrame + cbHdr, cb - cbHdr);
-    cbOut += cb - cbHdr;
-    RtwnTxDesc(pAd, pSlot->pData, cbOut, FALSE, TRUE, fEncrypt, wSeq);
+    pSlot->cbFrame = cbOut + cb - cbHdr;
+    pSlot->cbXfer = pAd->cbTxDesc + pSlot->cbFrame;
 
-    pSlot->cbXfer = pAd->cbTxDesc + cbOut;
-    fZlp = RtwnTxNeedsZlp(pAd, iPipe, pSlot->cbXfer);
-    ResetEvent(pSlot->hEvent);
-    pSlot->hXfer = pAd->pUsbFuncs->lpIssueBulkTransfer(pAd->ahPipeOut[iPipe],
-                                                        fZlp ? RtwnTxNoSignal : RtwnTxSignal,
-                                                        pSlot->hEvent, USB_OUT_TRANSFER,
-                                                        pSlot->cbXfer, pSlot->pData, pSlot->paData);
-    if (pSlot->hXfer == NULL)
+    if (RtwnTxIsTcpAck(pFrame + cbHdr, cb - cbHdr))
     {
-        RtwnTxFailed(pAd, iPipe, TRUE, 0xFFFFFFFF, 0, pSlot->cbXfer);
-        LeaveCriticalSection(&pAd->csTxData);
-        return FALSE;
+        RtwnFifoPut(&pAd->fifoAck, iSlot);
+        pAd->dwTxAcks++;
     }
-    pSlot->fBusy = TRUE;
-    if (fZlp)
+    else
     {
-        pSlot->hZlp = pAd->pUsbFuncs->lpIssueBulkTransfer(pAd->ahPipeOut[iPipe], RtwnTxSignal,
-                                                           pSlot->hEvent, USB_OUT_TRANSFER,
-                                                           0, pSlot->pData, pSlot->paData);
-        if (pSlot->hZlp == NULL)
-            RtwnTxReap(pAd, pSlot, iPipe);          // times out, counted as an error
+        RtwnFifoPut(&pAd->fifoData, iSlot);
     }
-    if (pAd->fHtTx)
-        pAd->wTxSeq = (WORD)((pAd->wTxSeq + 1) & 0x0FFF);
-    pAd->iTx = (pAd->iTx + 1) % RTWN_TX_SLOTS;
-    pAd->dwTxData++;
+    RtwnTxKick(pAd);
+    if (pAd->fifoAck.n + pAd->fifoData.n == 1)      // the TX thread may be asleep
+        SetEvent(pAd->hTxWork);
     LeaveCriticalSection(&pAd->csTxData);
     return TRUE;
 }
@@ -417,7 +584,12 @@ BOOL RtwnTxStart(PRTWN_ADAPTER pAd)
         pAd->aTx[i].hEvent = CreateEvent(NULL, TRUE, FALSE, NULL);
         if (pAd->aTx[i].hEvent == NULL)
             return FALSE;
+        RtwnFifoPut(&pAd->fifoFree, i);
     }
+    pAd->hTxRoom = CreateEvent(NULL, FALSE, FALSE, NULL);
+    pAd->hTxWork = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (pAd->hTxRoom == NULL || pAd->hTxWork == NULL)
+        return FALSE;
 
     for (j = 0; j < pAd->nBulkOut && j < RTWN_TX_PIPES; j++)
     {
@@ -437,7 +609,10 @@ BOOL RtwnTxStart(PRTWN_ADAPTER pAd)
         }
         pAd->nTxPipes = j + 1;
     }
-    return pAd->nTxPipes > 0;
+    if (pAd->nTxPipes == 0)
+        return FALSE;
+    pAd->hTxThread = CreateThread(NULL, 0, RtwnTxThread, pAd, 0, NULL);
+    return pAd->hTxThread != NULL;
 }
 
 // After the scan thread has stopped and the miniport is halted.
@@ -447,13 +622,21 @@ void RtwnTxStop(PRTWN_ADAPTER pAd)
 
     if (pAd->hTxEvent == NULL && pAd->pTxBuf == NULL && pAd->nTxPipes == 0)
         return;
+    pAd->fTxStop = TRUE;
+    if (pAd->hTxThread != NULL)
+    {
+        SetEvent(pAd->hTxWork);
+        WaitForSingleObject(pAd->hTxThread, INFINITE);
+        CloseHandle(pAd->hTxThread);
+        pAd->hTxThread = NULL;
+    }
     for (j = 0; j < pAd->nTxPipes; j++)
     {
         if (pAd->ahPipeOut[j] != NULL)
         {
             pAd->pUsbFuncs->lpAbortPipeTransfers(pAd->ahPipeOut[j], 0);
-            for (i = 0; i < RTWN_TX_SLOTS && j == pAd->nTxPipes - 1; i++)
-                RtwnTxReap(pAd, &pAd->aTx[i], j);   // data: always the last pipe
+            while (j == RtwnTxDataPipe(pAd) && pAd->fifoBusy.n > 0)
+                RtwnTxReap(pAd);
             pAd->pUsbFuncs->lpClosePipe(pAd->ahPipeOut[j]);
         }
         pAd->ahPipeOut[j] = NULL;
@@ -468,6 +651,12 @@ void RtwnTxStop(PRTWN_ADAPTER pAd)
             CloseHandle(pAd->aTx[i].hEvent);
         pAd->aTx[i].hEvent = NULL;
     }
+    if (pAd->hTxRoom != NULL)
+        CloseHandle(pAd->hTxRoom);
+    pAd->hTxRoom = NULL;
+    if (pAd->hTxWork != NULL)
+        CloseHandle(pAd->hTxWork);
+    pAd->hTxWork = NULL;
     if (pAd->pTxSlots != NULL)
         FreePhysMem(pAd->pTxSlots);
     pAd->pTxSlots = NULL;

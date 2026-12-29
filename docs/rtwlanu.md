@@ -320,9 +320,11 @@ an AP that has just gone.
 
 - Transmit: each frame is a bulk OUT transfer of a 32-byte descriptor and the
   frame without FCS. Management frames go one at a time from one buffer
-  (`csTx`), waited for. Data frames are copied into one of 16 slots
-  (`RTWN_TX_SLOTS`, `csTxData`) and not waited for, so that the chip always
-  has frames to send; a send blocks only while all slots are in flight.
+  (`csTx`), waited for. Data frames are copied into one of 128 slots
+  (`RTWN_TX_SLOTS`, `csTxData`) and queued; 8 transfers are in flight at a time
+  (`RtwnTxKick`, from the sender or, when a transfer ends, from the TX thread).
+  Sequence and packet numbers are given out when a frame is issued. A send
+  blocks while 16 slots are in use, one from the RX thread only when all are.
   Descriptor settings from OpenBSD `urtwn_tx_fill_desc`; checksum = XOR of
   the first 16 16-bit words, at byte 28. Management and group-addressed
   frames: management queue, MAC ID 0, 802.11b rate table, fixed CCK
@@ -405,8 +407,8 @@ suspect, not verified).
 - Log: `TX rate a -> b (n reports, m retried or failed)` for the first 20
   changes per connection; with the 30 s data line `rate: TX ..., n up, n
   down; TX reports n (retried, failed), n other reports`.
-- The link speed indicated to the OS is the fastest rate of the connection:
-  54, 65 or 72.2 Mbit/s.
+- The send speed indicated to the OS is the fastest rate of the connection:
+  54, 65 or 72.2 Mbit/s (the receive speed is always 100, see below).
 
 ## 802.11n (`rtwlanuht.c`, `rtwlanutx.c`)
 
@@ -415,15 +417,25 @@ interval), A-MPDUs both ways. The RTL8188FTV only receives with 802.11n:
 sending with it is not enabled there because it is untested.
 
 Verified 2026-12-29 with the RTL8188EU on a Pi 3 B, WPA2 AP with 802.11n on
-channel 4 at about -40 dBm, `wlantest tcp`: send 42-47 Mbit/s (20 with
-802.11g), receive 25-30 Mbit/s (14). 166000 frames sent without a failed send
+channel 4 at about -40 dBm, `wlantest tcp`: send 48 Mbit/s (20 with 802.11g),
+receive 43 Mbit/s (14), both at once 22-25 and 19-21 Mbit/s. 150000 frames sent without a failed send
 or USB error; no frame dropped as a replay. An 802.11b/g AP works as before,
 also when switching between the two. Not tested: the RTL8188FTV, the Pi 1, a
 weak signal, A-MSDUs and block ack requests (none was received).
 
-**Open:** with TCP in both directions at once, sending took nearly everything
-(31 Mbit/s against 3.5). Suspect: our TCP acknowledgements wait behind the
-data queued in the slots and in the chip.
+Sending and receiving at once depends on three things (without them receiving
+got 3-8 Mbit/s):
+
+- **The RX thread must not wait for the transmit path.** TCP sends its
+  acknowledgements, and most data once a connection runs, from the receive
+  indication. While the thread waited for a free slot frames were lost, and the
+  AP fell back to MCS 0-4 (presumably the chip's receive buffer overran).
+- **CE's TCP takes its receive window from the link speed the driver reports**:
+  16 KB below 100 Mbit/s, 64 KB from there (`TcpAdjustDefaultTcbRcvWnd` in
+  `tcpip.dll`). So `RtwnIndLinkState` always reports 100 Mbit/s for receiving; only
+  the send speed is the real one.
+- Plain TCP acknowledgements overtake queued data: 19-21 instead of 15 Mbit/s
+  received while sending.
 
 - Join: 802.11n is offered when the AP's beacon has HT capabilities, HT
   operation and a WMM element, and is used when the association response has
@@ -450,7 +462,8 @@ data queued in the slots and in the chip.
   request: status 0, window 64`). From then on the descriptors allow
   aggregation (`AGGEN`, `MAX_AGG`, the AP's MPDU spacing) and ask for an RTS
   at OFDM 24M; the chip builds the A-MPDUs. Log: `802.11n TX: aggregation on,
-  n frames with it, n waits for a free slot`.
+  n frames with it, n waits for a free slot (n of the RX thread), n TCP
+  acknowledgements first`.
 - With aggregation the chip sends about one TX report per 7 frames, not one
   per frame.
 

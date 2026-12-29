@@ -157,6 +157,8 @@ void RtwnHtAssocDone(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes)
     pAd->dwRxAmsdu = 0;
     pAd->dwTxFull = 0;
     pAd->dwTxAgg = 0;
+    pAd->dwTxAcks = 0;
+    pAd->dwTxRxFull = 0;
     pAd->fTxAgg = FALSE;
     pAd->dwTxBaTries = 0;
     pAd->fHtTx = pAd->fHt && pAd->dwChip == RTWN_CHIP_88E && pCap[5] != 0;
@@ -543,6 +545,7 @@ void RtwnHtLogStats(PRTWN_ADAPTER pAd)
               p[0], p[1], p[2], p[3], p[4], p[5], p[6], p[7], pAd->dwBaReordered,
               pAd->dwBaGaps, pAd->dwBaOld, pAd->dwBaBars, pAd->dwRxAmsdu));
     if (pAd->fHtTx)
-        RTWNINIT((TEXT("RTWLANU: 802.11n TX: aggregation %s, %u frames with it, %u waits for a free slot\r\n"),
-                  pAd->fTxAgg ? TEXT("on") : TEXT("off"), pAd->dwTxAgg, pAd->dwTxFull));
+        RTWNINIT((TEXT("RTWLANU: 802.11n TX: aggregation %s, %u frames with it, %u waits for a free slot (%u of the RX thread), %u TCP acknowledgements first\r\n"),
+                  pAd->fTxAgg ? TEXT("on") : TEXT("off"), pAd->dwTxAgg, pAd->dwTxFull,
+                  pAd->dwTxRxFull, pAd->dwTxAcks));
 }

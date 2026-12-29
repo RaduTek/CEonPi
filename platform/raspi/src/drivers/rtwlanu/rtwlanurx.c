@@ -419,6 +419,7 @@ static DWORD WINAPI RtwnRxThread(LPVOID lpv)
             RTWNERR((TEXT("RTWLANU: RX transfer %u not issued\r\n"), i));
     }
 
+    pAd->dwRxThreadId = GetCurrentThreadId();
     ah[0] = pAd->hStopEvent;
     while (!pAd->fClosing)
     {

@@ -98,11 +98,18 @@
 
 // Transmit: each frame is a bulk OUT transfer of a descriptor (32 bytes, 40
 // on the 8188F) and the frame. Management frames go one at a time on the
-// first endpoint, data on the second with up to RTWN_TX_SLOTS in flight. Management and group frames go at
-// CCK 1M; unicast data at the rate chosen by rate control (rtwlanurate.c).
+// first endpoint. Unicast data is queued and goes out on the second,
+// RTWN_TX_INFLIGHT transfers at a time, plain TCP acknowledgements first
+// (behind the data of a send they would slow down what we receive). A sender waits while RTWN_TX_SENDER_MAX frames are queued or in
+// flight; the RX thread (TCP answers from the receive indication) may use all
+// slots, because the chip loses received frames while that thread waits.
+// Management and group frames go at CCK 1M; unicast data at the rate chosen
+// by rate control (rtwlanurate.c).
 #define RTWN_TX_BUF_SIZE        4096
 #define RTWN_TX_TIMEOUT         1000    // ms per transfer
-#define RTWN_TX_SLOTS           16      // data transfers in flight
+#define RTWN_TX_SLOTS           128     // data frames queued or in flight
+#define RTWN_TX_SENDER_MAX      16
+#define RTWN_TX_INFLIGHT        8
 #define RTWN_TX_SLOT_SIZE       2560    // descriptor + largest frame + QoS + CCMP header
 #define RTWN_TX_PIPES           2       // bulk OUT endpoints used (HQ, NQ)
 #define RTWN_TX_DATA_RATE       3       // first data rate after association: CCK 11M
@@ -233,14 +240,26 @@ typedef struct
 // A data frame on its way to the chip
 typedef struct
 {
-    BOOL                fBusy;
     HANDLE              hEvent;         // the (last) transfer is done
     USB_TRANSFER        hXfer;
+    DWORD               dwTick;         // when it was issued
+    BOOL                fHt;            // QoS frame: needs a sequence number
+    BOOL                fEncrypt;       // CCMP header at cbCcmp, needs its packet number
+    DWORD               cbCcmp;
+    DWORD               cbFrame;
     USB_TRANSFER        hZlp;           // zero-length packet after it, or NULL
     DWORD               cbXfer;
     UCHAR              *pData;
     ULONG               paData;
 } RTWN_TX_SLOT;
+
+// A FIFO of slot numbers
+typedef struct
+{
+    DWORD               iHead;
+    DWORD               n;
+    UCHAR               ab[RTWN_TX_SLOTS];
+} RTWN_TX_FIFO;
 
 // A frame waiting in a reorder window, and a block ack session
 typedef struct
@@ -345,7 +364,17 @@ typedef struct _RTWN_ADAPTER
     RTWN_TX_SLOT        aTx[RTWN_TX_SLOTS];
     UCHAR              *pTxSlots;       // the buffers, one block
     ULONG               paTxSlots;
-    DWORD               iTx;            // next slot; also the oldest in flight
+    RTWN_TX_FIFO        fifoFree;
+    RTWN_TX_FIFO        fifoAck;        // to be sent: plain TCP acknowledgements
+    RTWN_TX_FIFO        fifoData;       // to be sent: the rest
+    RTWN_TX_FIFO        fifoBusy;       // in flight, oldest first
+    HANDLE              hTxRoom;        // a slot has become free
+    HANDLE              hTxWork;        // frames wait for a transfer to end
+    HANDLE              hTxThread;
+    volatile BOOL       fTxStop;
+    DWORD               dwRxThreadId;
+    DWORD               dwTxAcks;       // frames sent through fifoAck
+    DWORD               dwTxRxFull;     // times the RX thread had to wait for a slot
     WORD                wTxSeq;         // sequence number of the next QoS frame
     DWORD               dwTxFull;       // sends that had to wait for a slot
     DWORD               dwTxAgg;        // frames sent with aggregation allowed
@@ -502,6 +531,7 @@ void RtwnFormatMac(const UCHAR *pb, TCHAR *psz);
 // while all slots are in flight.
 // fEncrypt: CCMP with the pairwise key (fails if there is none).
 BOOL RtwnTxStart(PRTWN_ADAPTER pAd);
+void RtwnTxFlush(PRTWN_ADAPTER pAd);
 void RtwnTxStop(PRTWN_ADAPTER pAd);
 BOOL RtwnTxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb);
 BOOL RtwnTxData(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb, BOOL fEncrypt);
