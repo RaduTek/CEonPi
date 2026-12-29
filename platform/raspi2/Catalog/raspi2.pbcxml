@@ -32,6 +32,9 @@
     <BspItemId>Item:CEonPi:DshowVcVrend:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowAacDec:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowLpcm:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:BcmSdHost:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:BcmWlan:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:WlanTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdHost:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UsbHost:raspi2</BspItemId>
@@ -137,11 +140,46 @@
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\RASPIBASIC_DDI</Path>
     </SourceCode>
   </Item>
+  <Item Id="Item:CEonPi:BcmSdHost:raspi2">
+    <Title>SD card: Broadcom SDHOST (DMA)</Title>
+    <Description>SD card driver (bcmsdhost.dll) for the Broadcom SDHOST controller, with DMA transfers. It leaves the Arasan SD controller free for SDIO (Wi-Fi). Routes the SD card pins (GPIO48-53) to the SDHOST and mounts the FAT/exFAT partition of the boot SD card as \Storage Card. Choose one SD card driver. Sysgen adds the SD Bus Driver, SD Memory, SD Standard Host Controller, FAT File System and Partition Driver components. Sets BSP_SDHOST_BCM=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_SDHOST_BCM</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
+    <Location>Device Drivers\SD</Location>
+    <SourceCode>
+      <Title>SDHOST DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\BCMSDHOST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:BcmWlan:raspi2">
+    <Title>Wi-Fi: onboard SDIO (Zero W/Pi 3)</Title>
+    <Description>Driver (bcmwlan.dll) for the Wi-Fi chip (BCM43430) on the Raspberry Pi Zero W and Pi 3 Model B: 2.4 GHz, open and WPA2-PSK (CCMP) networks, as an NDIS 6 Native 802.11 adapter. Uses the Arasan SD controller, so the SD card must be on the Broadcom SDHOST (&quot;SD card: Broadcom SDHOST (DMA)&quot;). Puts the chip firmware (Cypress licence) into the image. Sysgen adds Native Wi-Fi. Sets BSP_BCMWLAN=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_BCMWLAN</Variable>
+    <Location>Device Drivers\Network</Location>
+    <SourceCode>
+      <Title>ONBOARD WI-FI DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\BCMWLAN</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:WlanTest:raspi2">
+    <Title>Wi-Fi test (wlantest.exe)</Title>
+    <Description>Console test app for Native Wi-Fi: lists networks, connects to one (open or WPA2-PSK), waits for the DHCP address and measures the connection. Needs a Wi-Fi driver. Sets BSP_WLANTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_WLANTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>WI-FI TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\WLANTEST</Path>
+    </SourceCode>
+  </Item>
   <Item Id="Item:CEonPi:SdHost:raspi2">
     <Title>SD card host controller (Arasan eMMC)</Title>
     <Description>SD host controller driver (sdhcbcm.dll): Arasan eMMC PDD over the CE standard SD host MDD, PIO only. Routes the SD card pins (GPIO48-53) to the Arasan and mounts the FAT/exFAT partition of the boot SD card as \Storage Card. Sysgen adds the SD Bus Driver, SD Memory, SD Standard Host Controller, FAT File System and Partition Driver components. Sets BSP_SDHOST=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_SDHOST</Variable>
+    <ChooseOneGroup>true</ChooseOneGroup>
     <Location>Device Drivers\SD</Location>
     <SourceCode>
       <Title>SD HOST CONTROLLER DRIVER SOURCE CODE</Title>
@@ -150,7 +188,7 @@
   </Item>
   <Item Id="Item:CEonPi:SdRoot:raspi2">
     <Title>SD card as root file system</Title>
-    <Description>Mounts the SD card (the FAT boot partition) as the root file system instead of \Storage Card. Its Windows folder is merged into \Windows over the ROM image, and files on the card persist across reboots. With the ROM-only File System and the Hive-based Registry the card also holds the registry hives, so registry changes persist. The SD drivers load in boot phase 1 (needs the Hive-based Registry). Requires &quot;SD card host controller (Arasan eMMC)&quot;. Sysgen adds the SD Bus Driver, SD Memory, SD Standard Host Controller, FAT File System and Partition Driver components. Sets BSP_SDROOT=1.</Description>
+    <Description>Mounts the SD card (the FAT boot partition) as the root file system instead of \Storage Card. Its Windows folder is merged into \Windows over the ROM image, and files on the card persist across reboots. With the ROM-only File System and the Hive-based Registry the card also holds the registry hives, so registry changes persist. The SD drivers load in boot phase 1 (needs the Hive-based Registry). Requires an SD card driver (Device Drivers\SD). Sysgen adds the SD Bus Driver, SD Memory, SD Standard Host Controller, FAT File System and Partition Driver components. Sets BSP_SDROOT=1.</Description>
     <Type>BspSpecific</Type>
     <Variable>BSP_SDROOT</Variable>
     <Location>Storage</Location>

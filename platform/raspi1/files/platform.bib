@@ -119,13 +119,23 @@ ENDIF BSP_USB_EHCI
 ENDIF BSP_NOUSB !
 ; @CESYSGEN ENDIF CE_MODULES_USBD
 
-; SD host controller driver (src\drivers\sdhcbcm): BCM2835 PDD over the CE
-; standard SD host MDD. Requires the SD stack in the OS design (sdbus.dll,
-; sdmemory.dll). Optional: set BSP_SDHOST=1 (catalog item "SD card host
-; controller (Arasan eMMC)").
+; SD card driver, one of two: the Broadcom SDHOST controller
+; (src\drivers\bcmsdhost, BSP_SDHOST_BCM) or the Arasan eMMC
+; (src\drivers\sdhcbcm, BSP_SDHOST). SDHOST wins.
+IF BSP_SDHOST_BCM
+    bcmsdhost.dll      $(_FLATRELEASEDIR)\bcmsdhost.dll                NK     SHK
+ENDIF BSP_SDHOST_BCM
+IF BSP_SDHOST_BCM !
 IF BSP_SDHOST
     sdhcbcm.dll        $(_FLATRELEASEDIR)\sdhcbcm.dll                  NK     SHK
 ENDIF BSP_SDHOST
+ENDIF BSP_SDHOST_BCM !
+
+; Onboard Wi-Fi of the Pi 3 Model B and Zero W (src\drivers\bcmwlan): catalog item
+; "Wi-Fi: onboard SDIO (Zero W/Pi 3)" (BSP_BCMWLAN).
+IF BSP_BCMWLAN
+    bcmwlan.dll        $(_FLATRELEASEDIR)\bcmwlan.dll                  NK     SHK
+ENDIF BSP_BCMWLAN
 
 ; Audio: one of two drivers (catalog choose-one group "Device Drivers\Audio");
 ; if both variables are set, the VideoCore driver wins. Both need the Waveform
@@ -300,6 +310,12 @@ IF BSP_DISKTEST
     disktest.exe       $(_FLATRELEASEDIR)\disktest.exe                 NK
 ENDIF BSP_DISKTEST
 
+; Wi-Fi test (src\apps\wlantest): list, connect, address, throughput. Catalog
+; item "Wi-Fi test (wlantest.exe)" (BSP_WLANTEST).
+IF BSP_WLANTEST
+    wlantest.exe       $(_FLATRELEASEDIR)\wlantest.exe                 NK
+ENDIF BSP_WLANTEST
+
 ; Multi-core test (src\apps\cputest): processors, throughput, counters and a
 ; cache-coherency ping-pong. Catalog item "Multi-core test (cputest.exe)"
 ; (BSP_CPUTEST).
@@ -446,6 +462,13 @@ FILES
 ;   Name        Path                                                                            Memory Flags
 ;   ----------  ------------------------------------------------------------------------------    -----------
     font.bmp    $(_FLATRELEASEDIR)\BootConsoleFont.8.bmp		  NK	U
+; Firmware, channel table and board settings of the onboard Wi-Fi chip, loaded
+; by bcmwlan.dll (LICENCE.cypress_wlan_firmware.txt)
+IF BSP_BCMWLAN
+    cyfmac43430-sdio.bin        $(_TARGETPLATROOT)\files\bcmwlan\cyfmac43430-sdio.bin        NK
+    cyfmac43430-sdio.clm_blob   $(_TARGETPLATROOT)\files\bcmwlan\cyfmac43430-sdio.clm_blob   NK
+    brcmfmac43430-sdio.txt      $(_TARGETPLATROOT)\files\bcmwlan\brcmfmac43430-sdio.txt      NK
+ENDIF BSP_BCMWLAN
 ; Boot splash (src\Common\VidConDebugOut\bootsplash.cpp). Must stay U (uncompressed).
     splash.bmp  $(_FLATRELEASEDIR)\splash_logo.24.bmp		  NK	U
     splashsm.bmp $(_FLATRELEASEDIR)\windowsce_rect.bmp		  NK	U

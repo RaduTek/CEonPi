@@ -1,0 +1,22 @@
+# Wi-Fi test app (src\apps\wlantest, wlantest.exe).
+#
+# Console app over the Native Wi-Fi API (wlanapi.dll, loaded when it runs):
+# lists networks, connects, waits for the DHCP address, measures. Included in
+# the image only when BSP_WLANTEST=1 (catalog item "Wi-Fi test
+# (wlantest.exe)"), which also adds the console window and Native Wi-Fi.
+
+TARGETNAME=wlantest
+TARGETTYPE=PROGRAM
+EXEENTRY=mainWCRTStartup
+
+INCLUDES=$(INCLUDES);$(_PUBLICROOT)\common\ddk\inc
+
+TARGETLIBS= \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\coredll.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\corelibc.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ole32.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\iphlpapi.lib \
+    $(_COMMONSDKROOT)\lib\$(_CPUDEPPATH)\ws2.lib \
+
+SOURCES= \
+    wlantest.cpp

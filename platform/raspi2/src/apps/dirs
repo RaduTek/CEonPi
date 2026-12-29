@@ -19,6 +19,7 @@ DIRS= \
     memtest \
     disktest \
     cputest \
+    wlantest \
     testagent \
     ceplayer \
     vdectest \

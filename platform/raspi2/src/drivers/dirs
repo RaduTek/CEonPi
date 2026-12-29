@@ -3,6 +3,8 @@
 DIRS= \
     raspibasic_ddi \
     sdhcbcm \
+    bcmsdhost \
+    bcmwlan \
     dwchci \
     smsc95xx \
     vchiq \

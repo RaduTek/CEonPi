@@ -198,6 +198,14 @@ BOOL OEMInterruptEnable(DWORD dwSysIntr, LPVOID pvData, DWORD cbData)
 		}
 		break;
 
+	case SYSINTR_SDHOST:
+		{
+			// SDHOST controller (GPU IRQ 56) and its DMA channel.
+			*pIrqEnabIrq2Reg = RASPI_IRQR2_SDIO;
+			*pIrqEnabIrq1Reg = RASPI_IRQR1_SDHOSTDMA;
+		}
+		break;
+
 	case SYSINTR_AUDIO:
 		{
 			// PWM audio DMA channel (AUDIO_DMA_CHANNEL), first IRQ register.
@@ -271,6 +279,13 @@ void OEMInterruptDisable(DWORD dwSysIntr)
 	case SYSINTR_SDHC:
 		{
 			*pIrqDisabIrq2Reg = RASPI_IRQR2_VC_ARASANSDIO;
+		}
+		break;
+
+	case SYSINTR_SDHOST:
+		{
+			*pIrqDisabIrq2Reg = RASPI_IRQR2_SDIO;
+			*pIrqDisabIrq1Reg = RASPI_IRQR1_SDHOSTDMA;
 		}
 		break;
 
@@ -352,6 +367,13 @@ void OEMInterruptDone(DWORD dwSysIntr)
 	case SYSINTR_SDHC:
 		{
 			*pIrqEnabIrq2Reg = RASPI_IRQR2_VC_ARASANSDIO;
+		}
+		break;
+
+	case SYSINTR_SDHOST:
+		{
+			*pIrqEnabIrq2Reg = RASPI_IRQR2_SDIO;
+			*pIrqEnabIrq1Reg = RASPI_IRQR1_SDHOSTDMA;
 		}
 		break;
 
@@ -607,6 +629,14 @@ VidCON_WriteDebugByteExtern('~');
 			*pIrqDisabIrq1Reg = RASPI_IRQR1_DISPDMA;
 			SysIntr = SYSINTR_DISPDMA;
 		}
+		// ------------------------------------
+		// SD card DMA channel (bcmsdhost). Same scheme.
+		// ------------------------------------
+		else if (dwIrq1Pend & RASPI_IRQR1_SDHOSTDMA)
+		{
+			*pIrqDisabIrq1Reg = RASPI_IRQR1_SDHOSTDMA;
+			SysIntr = SYSINTR_SDHOST;
+		}
 		else
 		{
 VidCON_WriteDebugByteExtern('@');
@@ -639,6 +669,14 @@ VidCON_WriteDebugByteExtern('#');
 			// re-enables it.
 			*pIrqDisabIrq2Reg = RASPI_IRQR2_VC_ARASANSDIO;
 			SysIntr = SYSINTR_SDHC;
+		}
+		// ------------------------------------
+		// SDHOST controller (bcmsdhost): the card is no longer busy
+		// ------------------------------------
+		else if (dwBasePend & RASPI_BASE_SDIO)
+		{
+			*pIrqDisabIrq2Reg = RASPI_IRQR2_SDIO;
+			SysIntr = SYSINTR_SDHOST;
 		}
 		// ------------------------------------
 		// ARM doorbell 0: the VideoCore signals VCHIQ. The doorbell stays

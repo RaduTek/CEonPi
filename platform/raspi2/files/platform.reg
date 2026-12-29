@@ -139,6 +139,7 @@ ENDIF BSP_NODISPLAY !
 ; driver (below); only then, or the host loads in phase 1 before its bus
 ; driver (DEBUGCHK sdbus.hpp line 200). Never start a comment line with the
 ; boot-section marker text: the registry compiler takes it as a marker.
+IF BSP_SDHOST_BCM !
 IF BSP_SDHOST
 IF BSP_SDROOT
 ; HIVE BOOT SECTION
@@ -168,6 +169,78 @@ IF BSP_SDROOT
 ; END HIVE BOOT SECTION
 ENDIF BSP_SDROOT
 ENDIF BSP_SDHOST
+ENDIF BSP_SDHOST_BCM !
+
+; SD card on the Broadcom SDHOST controller (src\drivers\bcmsdhost), with
+; DMA; leaves the Arasan controller free. Catalog item "SD card: Broadcom
+; SDHOST (DMA)" (BSP_SDHOST_BCM), used instead of the Arasan driver above if
+; both are set. Addresses and interrupts are fixed in the driver and the OAL.
+IF BSP_SDHOST_BCM
+IF BSP_SDROOT
+; HIVE BOOT SECTION
+ENDIF BSP_SDROOT
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\BcmSdHost]
+   "Prefix"="SDH"
+   "Dll"="bcmsdhost.dll"
+   "Order"=dword:21
+   ; Interrupt thread priority (100).
+   "Priority256"=dword:64
+   ; 1 = the CPU moves the data (for tests).
+   "DisableDMA"=dword:0
+   ; 1 = cards stay at 25 MHz.
+   "DisableHighSpeed"=dword:0
+   ; n = log transfer statistics after every n transfers; 0 = off.
+   "Verbose"=dword:0
+IF BSP_SDROOT
+; END HIVE BOOT SECTION
+ENDIF BSP_SDROOT
+ENDIF BSP_SDHOST_BCM
+
+;------------ Wi-Fi -----------------------------------------------------------
+; Onboard Wi-Fi of the Pi 3 Model B and Zero W (src\drivers\bcmwlan, docs\bcmwlan.md).
+; Catalog item "Wi-Fi: onboard SDIO (Zero W/Pi 3)" (BSP_BCMWLAN). Device
+; manager loads the driver; once the chip runs it registers the NDIS adapter
+; BCMWLAN1. "Wireless"=1 and the Native 802.11 media types let Native Wi-Fi bind
+; to it. No Linkage\Route, as for SMSC95XX: the adapter comes later.
+IF BSP_BCMWLAN
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\BcmWlan]
+   "Prefix"="BWL"
+   "Dll"="bcmwlan.dll"
+   "Index"=dword:1
+   "Order"=dword:30
+   ; Highest SD clock in Hz (hex; 50 MHz)
+   "MaxClock"=dword:2FAF080
+   ; Bus thread priority (110)
+   "Priority256"=dword:6E
+   ; 1 = log the chip's cores and scan events
+   "Verbose"=dword:0
+   ; Optional: "Country"="DE" (two letters) selects that country's channels
+
+[HKEY_LOCAL_MACHINE\Comm\BCMWLAN]
+   "DisplayName"="Raspberry Pi Wi-Fi"
+   "Group"="NDIS"
+   "ImagePath"="bcmwlan.dll"
+
+[HKEY_LOCAL_MACHINE\Comm\BCMWLAN1]
+   "DisplayName"="Raspberry Pi Wi-Fi"
+   "Group"="NDIS"
+   "ImagePath"="bcmwlan.dll"
+   "Wireless"=dword:1
+
+[HKEY_LOCAL_MACHINE\Comm\BCMWLAN1\Parms]
+   "BusNumber"=dword:0
+   "BusType"=dword:0
+   "*PhysicalMediaType"=dword:9
+   "*MediaType"=dword:10
+   "*IfType"=dword:47
+
+[HKEY_LOCAL_MACHINE\Comm\BCMWLAN1\Parms\TcpIp]
+   "EnableDHCP"=dword:1
+   "IpAddress"="0.0.0.0"
+   "Subnetmask"="0.0.0.0"
+   "DefaultGateway"="0.0.0.0"
+   "UseZeroBroadcast"=dword:0
+ENDIF BSP_BCMWLAN
 
 ;------------ VideoCore -------------------------------------------------------
 ; VideoCore audio, HDMI + analog (src\drivers\vcaudio): PCM to the VideoCore
@@ -881,7 +954,8 @@ ENDIF BSP_NOUSB !
 
 ;------------ SD card as root file system (BSP_SDROOT) -----------------------
 ; Catalog item "SD card as root file system" sets BSP_SDROOT=1. Needs the SD
-; driver (BSP_SDHOST=1). Same settings as platform\raspi1\files\platform.reg
+; card driver (BSP_SDHOST_BCM or BSP_SDHOST). Same settings as
+; platform\raspi1\files\platform.reg
 ; (comments there); see docs\sdroot.md.
 ;
 ; The card's FAT boot partition is mounted as "\" instead of "\Storage Card",
@@ -890,7 +964,6 @@ ENDIF BSP_NOUSB !
 ; \Windows\Registry. The SD drivers load in boot phase 1 (BootVars Flags 3,
 ; keys copied into the boot hive, DEVFLAGS_BOOTPHASE_1 on host and bus).
 IF BSP_SDROOT
-IF BSP_SDHOST
 ; HIVE BOOT SECTION
 [HKEY_LOCAL_MACHINE\init\BootVars]
    ; 1 = storage manager, 2 = device manager in boot phase 1
@@ -926,8 +999,14 @@ IF BSP_SDHOST
 ; Registry the device manager skips DEVFLAGS_BOOTPHASE_1 drivers without a
 ; word (no SD card, no root volume, no desktop), so set the flag only then.
 ; @CESYSGEN IF FILESYS_FSREGHIVE
+IF BSP_SDHOST_BCM
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\BcmSdHost]
+   "Flags"=dword:1000
+ENDIF BSP_SDHOST_BCM
+IF BSP_SDHOST_BCM !
 [HKEY_LOCAL_MACHINE\Drivers\BuiltIn\SDHCBcm]
    "Flags"=dword:1000
+ENDIF BSP_SDHOST_BCM !
 ; @CESYSGEN ENDIF FILESYS_FSREGHIVE
 
 [HKEY_LOCAL_MACHINE\Drivers\Builtin\SDBusDriver]
@@ -967,7 +1046,6 @@ IF BSP_SDHOST
    "\\overlays"=dword:0
    "\\Windows"=dword:0
 ; END HIVE BOOT SECTION
-ENDIF BSP_SDHOST
 ENDIF BSP_SDROOT
 
 ;------------ Shell and power -----------------------------------------------

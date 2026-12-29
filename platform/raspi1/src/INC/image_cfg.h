@@ -110,6 +110,9 @@ extern "C" {
 #define  RASPI_DMA_BUS_OFFSET           0x40000000
 #define  RASPI_SMEM_IMPORT_ALIAS        0x80000000
 
+// L1 data cache line of the ARM1176 (bcmsdhost aligns DMA buffers to it)
+#define  RASPI_CACHE_LINE_SIZE          32
+
 #include <raspi_ioctl.h>
 
 

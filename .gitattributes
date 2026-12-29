@@ -35,3 +35,5 @@ Thumbs.db    binary
 platform/raspi/files/sdboot/*.bin  binary
 platform/raspi/files/sdboot/*.elf  binary
 platform/raspi/files/sdboot/*.dat  binary
+# Firmware of the Pi 3 Wi-Fi chip (LICENCE.cypress_wlan_firmware.txt)
+platform/raspi/files/bcmwlan/cyfmac43430-sdio.*  binary

@@ -28,6 +28,10 @@
 /src/drivers/vc4disp
 /src/drivers/dwchci
 /src/drivers/sdhcbcm
+/src/drivers/bcmsdhost
+/src/drivers/bcmwlan
+/src/apps/wlantest
+/files/bcmwlan
 /src/drivers/smsc95xx
 /src/drivers/pwmaudio
 /src/drivers/vchiq
