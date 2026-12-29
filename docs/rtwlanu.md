@@ -428,11 +428,23 @@ Verified 2026-12-29 with the RTL8188EU on a Pi 3 B, WPA2 AP with 802.11n on
 channel 4 at about -40 dBm, `wlantest tcp`: send 48 Mbit/s (20 with 802.11g),
 receive 43 Mbit/s (14), both at once 22-25 and 19-21 Mbit/s. 150000 frames sent without a failed send
 or USB error; no frame dropped as a replay. An 802.11b/g AP works as before,
-also when switching between the two. Not tested: the Pi 1, a
+also when switching between the two. Not tested: a
 weak signal, A-MSDUs and block ack requests (none was received).
 
 RTL8188FTV, same place and day: send 45-47 Mbit/s (23 with 802.11g), receive
 36-43, both at once 20 and 21 Mbit/s, no failed sends or USB errors.
+
+Pi 1 B (RTL8188EU, 2026-12-29): the CPU is the limit, up to 28 Mbit/s send and
+14-15 receive on radunet with 802.11n, 19 and 14-15 on linksys, both at once 8
+and 9 (radunet) or 7 and 6 (receive and send).
+
+**1080p HDMI on the Pi 1 B disturbs channel 4.** With the adapter in the Pi's own USB port
+and 1920x1080 on HDMI, the rate on radunet (channel 4, -41 dBm) falls to MCS
+1-2 with a third of the frames retried: 4-11 Mbit/s send, 3-7 receive, and
+802.11g is no better. With 1280x720 or HDMI off (same image and place) it goes
+to MCS 7. linksys on channel 11 is not affected, nor is the Pi 3 B. Use
+`hdmi_group=1` and `hdmi_mode=4` (720p) in `config.txt`, or another channel. An
+extension cable for the adapter should help too (not tried).
 
 Sending and receiving at once depends on three things (without them receiving
 got 3-8 Mbit/s):
