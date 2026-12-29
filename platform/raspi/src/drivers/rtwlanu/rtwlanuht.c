@@ -16,7 +16,7 @@
 //   (block ack request, BAR), when newer frames push it, or after
 //   RTWN_BA_GAP_MS.
 //
-// - Sending (RTL8188EU only so far): once the link is up RtwnHtTxPoll asks
+// - Sending: once the link is up RtwnHtTxPoll asks
 //   the AP for a session for TID 0, the only one we use; with it the chip may
 //   put our frames together in A-MPDUs (rtwlanutx.c).
 //

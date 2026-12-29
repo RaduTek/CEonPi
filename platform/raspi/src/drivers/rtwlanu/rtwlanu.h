@@ -74,7 +74,9 @@
 #define RTWN_CHIP_88F           2   // RTL8188FU / RTL8188FTV
 
 // Receive: bulk IN transfers kept queued, each one buffer
-#define RTWN_RX_BUFFERS         4
+// Many, because most carry one or two frames: with 4 the receive FIFO of the
+// RTL8188FTV overflows on a Pi 1 (see "802.11n" in docs/rtwlanu.md).
+#define RTWN_RX_BUFFERS         32
 #define RTWN_RX_BUF_SIZE        (16 * 1024)
 
 // Passive scan: channels 1..13, dwell per channel (ms). One sweep at start,

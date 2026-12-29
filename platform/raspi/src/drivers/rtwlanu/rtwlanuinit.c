@@ -732,30 +732,32 @@ static BOOL RtwnIqCalib(PRTWN_ADAPTER pAd)
 {
     RTWN_IQK_SAVE save;
     WORD aawTx[RTWN_IQK_RUNS][2], aawRx[RTWN_IQK_RUNS][2];
-    DWORD n, dwStart = GetTickCount();
+    DWORD i, n, dwStart = GetTickCount();
     BOOL fValid = FALSE;
 
     memset(&save, 0, sizeof(save));
-    for (n = 0; n < RTWN_IQK_RUNS; n++)
+    for (n = 0; n < RTWN_IQK_RUNS && !fValid; n++)
     {
         aawTx[n][0] = aawTx[n][1] = aawRx[n][0] = aawRx[n][1] = RTWN_IQK_FAIL;
         if (!RtwnIqkRun(pAd, n, aawTx[n], aawRx[n], &save))
             return FALSE;
-        if (n > 0 && RtwnIqkSame(aawTx[n - 1], aawRx[n - 1], aawTx[n], aawRx[n]))
-        {
-            fValid = TRUE;
-            break;
-        }
+        // Any earlier run will do: now and then one of them is off.
+        for (i = 0; i < n && !fValid; i++)
+            fValid = RtwnIqkSame(aawTx[i], aawRx[i], aawTx[n], aawRx[n]);
     }
-    if (n == RTWN_IQK_RUNS)
-        n--;
+    n--;                                    // the last run
 
     RTWNINIT((TEXT("RTWLANU: IQ calibration %s after %u run(s) in %u ms: TX 0x%03x 0x%03x, RX 0x%03x 0x%03x\r\n"),
               fValid ? TEXT("stable") : TEXT("NOT stable, not applied"), n + 1,
               GetTickCount() - dwStart, aawTx[n][0], aawTx[n][1], aawRx[n][0], aawRx[n][1]));
     if (!fValid)
+    {
+        for (i = 0; i < n; i++)
+            RTWNWARN((TEXT("RTWLANU: IQ calibration run %u: TX 0x%03x 0x%03x, RX 0x%03x 0x%03x\r\n"),
+                      i + 1, aawTx[i][0], aawTx[i][1], aawRx[i][0], aawRx[i][1]));
         RTWNWARN((TEXT("RTWLANU: IQ calibration last TX pass: status 0x%08x (bit 28 = TX failed), before 0x%08x, after 0x%08x\r\n"),
                   g_dwIqkTxStatus, g_dwIqkTxBefore, g_dwIqkTxAfter));
+    }
     return fValid ? RtwnIqkWrite(pAd, aawTx[n], aawRx[n]) : TRUE;
 }
 

@@ -162,13 +162,15 @@ errors. Firmware
   the test adapter); on one boot every TX pass failed and nothing was
   applied, yet OFDM beacons were still received in full once the IGI was
   high enough, so the receive gain came from the IGI, not from the IQ
-  calibration. Cause of the failed boot: open.
+  calibration. Cause of the failed boot: open. Now and then a single run is off
+  (once in 16 boots no two neighbouring runs of three agreed), so each run is
+  compared with all earlier ones.
 - Transmit power is set per channel group (1-2, 3-5, 6-8, 9-11, 12-13, 14)
   from the eFuse map (CCK and HT40 indexes at 0x10/0x16, OFDM and HT20
   differences at 0x1B; FreeBSD `r88e_get_txpower`), when `RtwnSetChannel`
   enters a new group; each group's values are logged once
   (`TX power group N`). EDCA parameters come from the MAC table.
-- Receive: 4 bulk IN transfers of 16 KB stay queued. One transfer holds
+- Receive: 32 bulk IN transfers of 16 KB stay queued (see "802.11n" for why). One transfer holds
   `PKTCNT` frames, each a 24-byte descriptor + PHY status (`RX_DRVINFO_SZ`
   = 4, 32 bytes) + frame, padded to 128 bytes. Transfers whose first
   descriptor has `RPT` != 0 are reports (TX report, interrupt status:
@@ -435,16 +437,24 @@ RTL8188FTV, same place and day: send 45-47 Mbit/s (23 with 802.11g), receive
 36-43, both at once 20 and 21 Mbit/s, no failed sends or USB errors.
 
 Pi 1 B (RTL8188EU, 2026-12-29): the CPU is the limit, up to 28 Mbit/s send and
-14-15 receive on radunet with 802.11n, 19 and 14-15 on linksys, both at once 8
-and 9 (radunet) or 7 and 6 (receive and send).
+14-15 receive on radunet with 802.11n, 19 and 14-15 on linksys, both at once 10
+and 8 (radunet) or 9 and 8 (receive and send). RTL8188FTV, with 32: 26 send and 13-14 receive on radunet, 21 and 15 on
+linksys, both at once 9 and 9 or 9 and 8.
 
-**1080p HDMI on the Pi 1 B disturbs channel 4.** With the adapter in the Pi's own USB port
-and 1920x1080 on HDMI, the rate on radunet (channel 4, -41 dBm) falls to MCS
-1-2 with a third of the frames retried: 4-11 Mbit/s send, 3-7 receive, and
-802.11g is no better. With 1280x720 or HDMI off (same image and place) it goes
-to MCS 7. linksys on channel 11 is not affected, nor is the Pi 3 B. Use
-`hdmi_group=1` and `hdmi_mode=4` (720p) in `config.txt`, or another channel. An
-extension cable for the adapter should help too (not tried).
+**Keep many receive transfers queued.** On a Pi 1 the RTL8188FTV fills a transfer with 1.8 KB
+on average. With 4 queued the chip's receive FIFO overflowed (`HISRE` bit 8), frames
+the AP had counted as delivered were lost, and TCP stayed at 8.5 Mbit/s with the CPU 40 %
+idle; 16 gave 12 and 32 gives 14, where the CPU is the limit. A smaller A-MPDU limit
+in our capabilities and a higher USB aggregation threshold did not help.
+
+**1080p HDMI on the Pi 1 B can disturb channel 4, depending on how the adapter sits.** With the
+RTL8188EU in the Pi's own USB port, radunet (channel 4, -41 dBm) once ran at MCS 1-2 with a third
+of the frames retried (4-11 Mbit/s send, 3-7 receive, 802.11g no better) in every
+boot at 1920x1080, and at MCS 7 with 1280x720 or HDMI off. After the adapter
+had been unplugged and plugged in again it ran at MCS 7 at 1080p too; the reason was not found
+(position or contact are guesses). linksys on channel 11 was not affected, nor were
+the RTL8188FTV and the Pi 3 B. If it happens: plug the adapter in again, use
+`hdmi_group=1` and `hdmi_mode=4` (720p) in `config.txt`, or another channel.
 
 Sending and receiving at once depends on three things (without them receiving
 got 3-8 Mbit/s):
