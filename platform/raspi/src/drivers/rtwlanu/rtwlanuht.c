@@ -161,7 +161,7 @@ void RtwnHtAssocDone(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes)
     pAd->dwTxRxFull = 0;
     pAd->fTxAgg = FALSE;
     pAd->dwTxBaTries = 0;
-    pAd->fHtTx = pAd->fHt && pAd->dwChip == RTWN_CHIP_88E && pCap[5] != 0;
+    pAd->fHtTx = pAd->fHt && pCap[5] != 0;
     if (pAd->fHtTx)
     {
         pAd->fHtSgi = (RtwnLe16(pCap + 2) & WLAN_HTCAP_SGI20) != 0;

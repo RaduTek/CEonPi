@@ -388,6 +388,10 @@
 #define R92C_RF_RCK_OS          0x30
 #define R92C_RF_TXPA_G(i)       (0x31 + (i))
 #define R88E_RF_WE_LUT          0xEF
+#define R88F_RF_TXM_IDAC        0x08    // LO leakage calibration result
+#define R88F_RF_PAD_TXG         0x56
+#define R88F_RF_PATH            0xB0
+#define R88F_RF_GAIN_CCA        0xDF
 
 //
 // USB receive descriptor (24 bytes) in front of every frame, followed by
@@ -509,6 +513,7 @@
 #define R92C_OFDM0_RXAFE        0xC10
 #define R92C_OFDM0_TX_PSDO_NOISE_WEIGHT 0xCE4
 #define R88F_RX_DFIR            0x954
+#define R88F_PATH_SWITCH        0x948
 #define R92C_PBP_256            2
 
 // TX/RX queue pages (if_urtwn.c R88F_*)
@@ -528,12 +533,19 @@
 // the 16-bit checksum at byte 28 (same XOR over the first 32 bytes), dword 7
 // (HWSEQEN in bit 15), the 16-bit sequence word at byte 36.
 #define RTWN_TX_DESC_SIZE_GEN2  40
+#define R92E_RAID_11BGN                 3           // one stream, 20 MHz (FreeBSD r12a_tx_desc.h)
+#define R92E_RAID_11GN                  5
 #define R92E_RAID_11BG                  6
 #define R92E_RAID_11B                   8
 #define R92E_TXDW3_DRVRATE              0x00000100
+#define R92E_TXDW3_RTSEN                0x00001000
+#define R92E_TXDW3_HWRTSEN              0x00002000
+#define R92E_TXDW3_MAX_AGG_S            17          // frames per A-MPDU / 2 (5 bits)
 #define R92E_TXDW4_DATARATE_M           0x0000007F
 #define R92E_TXDW4_DATARATEFB_S         8
 #define R92E_TXDW4_RTSRATE_S            24
+#define R92E_TXDW5_SGI                  0x00000010
+#define R92E_TXSEQ_S                    12          // in the dword at byte 36
 #define R92E_TXDW7_HWSEQEN              0x00008000
 
 #endif // __RTWLANUREG_H__

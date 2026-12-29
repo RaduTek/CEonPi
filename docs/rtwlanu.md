@@ -116,19 +116,30 @@ errors. Firmware
   `MAX_AGGR_NUM`; own MAC/BB/AGC/RF tables (`rtwlanutbl88f.h`, generated
   like the 88E file). RF reads do the third (edge restore) write.
 - Channel: no `BWOPMODE`; extra 20 MHz baseband settings and four RF writes
-  (0x87, 0x1C, 0xDF, 0x1B) per tune. The `RX_DFIR` write copies OpenBSD
-  exactly (it clears 0x00F00000 and sets `0x3 << 15`, which looks like a
-  typo there). TX power: channel 14 in group 4, CCK 2M not lowered.
+  (0x87, 0x1C, 0xDF, 0x1B) per tune. **Trap: OpenBSD's receive
+  filter value is wrong.** It writes `0x3 << 15` to the `RX_DFIR` (0x954)
+  field at bits 20-23, which clears the field; the right value is `0x3 << 20`.
+  With OpenBSD's settings the send rate stuck at 11-12M on linksys with about
+  half of the frames retried at 12M (send 6, receive 4-5 Mbit/s); with
+  the right ones it goes to 54M (21-25 and 23). The two clock fields at bits
+  28-29 of 0xCE4 and 0xC10 were changed from 3 to 1 (as in Linux) at the same
+  time and not tested apart from it. TX power: channel 14 in group 4, CCK 2M not lowered.
 - Receive: frames padded to 8 bytes, 7-bit rate field (MCS from 12, no HT
   flag), reports flagged by `RXDW2` bit 28 (C2H), own CCK RSSI formula
   (`rtwn_r88f_get_rssi`).
 - Transmit: 40-byte descriptor (`urtwn_tx_fill_desc_gen2`): RAID 6 (b/g) /
   8 (b), rate in dword 4 with `DRVRATE` in dword 3, `HWSEQEN` in dword 7;
-  checksum as on the 88E. TX reports arrive as C2H events (see "Rate
+  checksum as on the 88E. 802.11n (field places from FreeBSD
+  `r12a_tx_desc.h`): RAID 3 (b/g/n) / 5 (g/n), `AGGEN` and density in dword 2,
+  RTS and `MAX_AGG` in dword 3, short guard interval in dword 5 bit 4, our
+  sequence number in the dword at byte 36. TX reports arrive as C2H events (see "Rate
   control").
-- Not done: IQ calibration (OpenBSD runs its generic one; ours is the 88E
-  one), so skipped with a log line; WPA2 traffic worked without it. DIG
-  runs with the 88E counter registers and does move the IGI on this chip
+- IQ calibration: its own (`RtwnIqCalib88f`, ~240 ms; register facts from
+  Linux `rtl8xxxu`, OpenBSD runs the RTL8192C one). On the test adapter two
+  runs always agreed (TX `0x102 0x001`, RX `0x0ff 0x002`, close to the
+  neutral `0x100 0x000`), and it made no measurable difference to the speed.
+  Not done: Linux's notch filter against the chip's own interference on
+  channels 5-8, 11, 13 and 14. DIG runs with the 88E counter registers and does move the IGI on this chip
   (0x20 to 0x33 on the test bench, 3500-12000 OFDM false alarms per sweep).
 
 ## Radio init and receive (`rtwlanuinit.c`, `rtwlanurx.c`)
@@ -375,13 +386,9 @@ rate MCS 3) and, below them, CCK 1-5.5M if the AP has them; fed by per-frame TX 
 Verified 2026-12-03 on both chips. RTL8188EU: from the first rate to 54M
 within ~10 s of traffic on both test APs (radunet, an AP without 802.11b
 rates, `0xff0`, first rate 9M; linksys, b/g, first rate 11M), 5-10 % of
-frames retried. RTL8188FTV: reports arrive and drive the rate (11M -> 18M on
-linksys), but it settled at 18M with ~12 % of frames retried (between the
-success and failure thresholds), and on radunet it first stepped down to 6M.
-On 2026-12-29 it reached 54M on radunet and settled at 12M on
-linksys (send 7, receive 16 Mbit/s, where the RTL8188EU gets 24 and 22).
-Why the FTV retries more is open (its missing IQ calibration is a
-suspect, not verified).
+frames retried. The RTL8188FTV reaches 54M on both as well, about 5 % retried
+(2026-12-29, since its receive filter is set right, see "RTL8188FTV
+differences").
 
 - At association (`RtwnRateInit`): the AP's rates from the Supported /
   Extended Supported Rates elements of the association response (else the
@@ -415,8 +422,7 @@ suspect, not verified).
 ## 802.11n (`rtwlanuht.c`, `rtwlanutx.c`)
 
 20 MHz, one stream (MCS 0-7, up to 65 Mbit/s, 72 with the short guard
-interval), A-MPDUs both ways. The RTL8188FTV only receives with 802.11n;
-sending with it is not enabled there (never tried).
+interval), A-MPDUs both ways, on both chips.
 
 Verified 2026-12-29 with the RTL8188EU on a Pi 3 B, WPA2 AP with 802.11n on
 channel 4 at about -40 dBm, `wlantest tcp`: send 48 Mbit/s (20 with 802.11g),
@@ -425,8 +431,8 @@ or USB error; no frame dropped as a replay. An 802.11b/g AP works as before,
 also when switching between the two. Not tested: the Pi 1, a
 weak signal, A-MSDUs and block ack requests (none was received).
 
-RTL8188FTV, same place and day, 802.11n receive and 802.11g send: receive 34,
-send 29, both at once 13 and 16 Mbit/s, no failed sends or USB errors.
+RTL8188FTV, same place and day: send 45-47 Mbit/s (23 with 802.11g), receive
+36-43, both at once 20 and 21 Mbit/s, no failed sends or USB errors.
 
 Sending and receiving at once depends on three things (without them receiving
 got 3-8 Mbit/s):
@@ -445,7 +451,7 @@ got 3-8 Mbit/s):
 - Join: 802.11n is offered when the AP's beacon has HT capabilities, HT
   operation and a WMM element, and is used when the association response has
   the HT capabilities and WMM. Log: `802.11n on (both ways): AP capabilities
-  ...` (`receive` on the RTL8188FTV) or `802.11n off (...)`.
+  ...` or `802.11n off (...)`.
 - Receive: the AP asks for a block ack session per traffic ID (ADDBA request,
   TID 0-7); the scan thread sets up the reorder window (64 frames) and then
   answers. The chip sends the block acks by itself.

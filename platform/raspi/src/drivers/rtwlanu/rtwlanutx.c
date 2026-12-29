@@ -147,6 +147,32 @@ static void RtwnTxDesc(PRTWN_ADAPTER pAd, UCHAR *pDesc, DWORD cbAir, BOOL fGroup
         // 40-byte descriptor (urtwn_tx_fill_desc_gen2): RAID values of the
         // gen2 table, rate in dword 4 with the driver-rate flag in dword 3,
         // HWSEQEN in dword 7.
+        if (fData && pAd->fHtTx)
+        {
+            // 802.11n: field places from FreeBSD r12a_tx_desc.h; our own
+            // sequence number, no HWSEQEN.
+            fAgg = pAd->fTxAgg;
+            bRate = pAd->bTxRate;
+            dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
+                  (((pAd->dwRateMask & 0x0F) ? R92E_RAID_11BGN : R92E_RAID_11GN) << R92C_TXDW1_RAID_S);
+            if (fEncrypt)
+                dw1 |= R92C_TXDW1_CIPHER_AES;
+            RtwnPut32(pDesc + 4, dw1);                                  // MAC ID 0
+            RtwnPut32(pDesc + 8, R92C_TXDW2_CCX_RPT | (fAgg ? R88E_TXDW2_AGGEN |
+                                 ((DWORD)pAd->bHtDensity << R92C_TXDW2_AMPDU_DEN_S) : R88E_TXDW2_AGGBK));
+            RtwnPut32(pDesc + 12, R92E_TXDW3_DRVRATE |
+                                  (fAgg ? R92E_TXDW3_RTSEN | R92E_TXDW3_HWRTSEN |
+                                          ((DWORD)pAd->bTxAggMax << R92E_TXDW3_MAX_AGG_S) : 0));
+            RtwnPut32(pDesc + 16, (bRate & R92E_TXDW4_DATARATE_M) |
+                                  (0x1F << R92E_TXDW4_DATARATEFB_S) |
+                                  (8 << R92E_TXDW4_RTSRATE_S));         // RTS at OFDM 24M
+            RtwnPut32(pDesc + 20, (bRate >= RTWN_RATE_MCS0 && pAd->fHtSgi) ? R92E_TXDW5_SGI : 0);
+            RtwnPut32(pDesc + 36, (DWORD)wSeq << R92E_TXSEQ_S);
+            if (fAgg)
+                pAd->dwTxAgg++;
+            RtwnTxChecksum(pDesc);
+            return;
+        }
         if (fData)
         {
             dw1 = (R92C_TXDW1_QSEL_BE << R92C_TXDW1_QSEL_S) |
@@ -158,7 +184,6 @@ static void RtwnTxDesc(PRTWN_ADAPTER pAd, UCHAR *pDesc, DWORD cbAir, BOOL fGroup
             RtwnPut32(pDesc + 16, (pAd->bTxRate & R92E_TXDW4_DATARATE_M) |
                                   (0x1F << R92E_TXDW4_DATARATEFB_S) |
                                   (8 << R92E_TXDW4_RTSRATE_S));       // RTS at OFDM 24M
-            RtwnPut32(pDesc + 20, R92C_TXDW5_FB_LIMITS);
         }
         else
         {
