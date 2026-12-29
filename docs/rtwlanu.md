@@ -19,7 +19,8 @@ works (verified 2026-12-03: authentication and association with an open AP,
 the CE UI reports the connection), and so does the data path (verified
 2026-12-03 on an open AP: DHCP address, ping to the router, its admin page in
 Internet Explorer). WPA2-PSK with CCMP (hardware encryption) works too
-(verified 2026-12-03, see "WPA2" below).
+(verified 2026-12-03, see "WPA2" below). Receiving uses 802.11n (verified on
+the RTL8188EU, see "802.11n" below); sending is 802.11b/g only.
 
 The receive sensitivity is set by a dynamic initial gain loop (DIG, see
 below); verified on both adapter positions tested: every nearby network gets
@@ -35,7 +36,9 @@ its full beacon count once it settles.
 - Registry (`platform.reg`, under `BSP_WIFI`): the USB `LoadClients` keys, and
   `Comm\RTWLANU` / `Comm\RTWLANU1` for the miniport (`"Wireless"=1`,
   `*MediaType` 0x10, `*PhysicalMediaType` 9, `*IfType` 0x47, DHCP). No
-  `Linkage\Route`, as for the SMSC Ethernet driver.
+  `Linkage\Route`, as for the SMSC Ethernet driver. `"HT"=dword:0` under
+  `Comm\RTWLANU1\Parms` turns 802.11n off at the next connect (default on;
+  the switch itself is untested).
 - Source `src\drivers\rtwlanu` (`rtwlanu.dll`, shared by both BSPs through
   `platform\raspi`). USBD loads it through
   `Drivers\USB\LoadClients\3034_33145` (0bda:8179, RTL8188EU) and
@@ -338,7 +341,8 @@ an AP that has just gone.
   association start; open system authentication (3 tries, 300 ms each), then
   association (3 tries, 500 ms each; capability ESS plus the AP's short
   preamble / short slot bits, listen interval 10, SSID, rates 1-18 Mbit/s,
-  for WPA2 an RSN element, extended rates 24-54). Then the MAC gets the BSSID, beacon interval, slot
+  for WPA2 an RSN element, extended rates 24-54, for an 802.11n AP the HT
+  capabilities and WMM elements). Then the MAC gets the BSSID, beacon interval, slot
   time, `MSR` infrastructure and `RCR.CBSSID_DATA`, and the OS gets the
   association completion (active PHY 0, then the beacon, association request
   and response bodies without MAC headers), the connection completion and a
@@ -347,7 +351,7 @@ an AP that has just gone.
   AP's status code, cancelled) and a failed connection completion.
 - The RX thread queues management frames that the AP being joined addresses
   to us (authentication, (re)association response, deauthentication,
-  disassociation; 4 slots) for the scan thread.
+  disassociation, action; 4 slots) for the scan thread.
 - While connected: the AP's deauthentication / disassociation, or no beacon
   from it for 10 s, ends the link (disassociation indicated with the
   `PEER_DEAUTHENTICATED` / `PEER_DISASSOCIATED` reason or `UNREACHABLE`, link
@@ -357,13 +361,13 @@ an AP that has just gone.
 
 ## Rate control (`rtwlanurate.c`)
 
-AMRR on the 802.11b/g rates (1-54 Mbit/s; no 802.11n, the association
-request offers no HT capabilities), fed by per-frame TX reports, as OpenBSD
+AMRR on the 802.11b/g rates (1-54 Mbit/s; the MCS rates are not used for
+sending yet), fed by per-frame TX reports, as OpenBSD
 `urtwn` does for these chips.
 
 Verified 2026-12-03 on both chips. RTL8188EU: from the first rate to 54M
-within ~10 s of traffic on both test APs (radunet, an 802.11g-only AP with
-rates `0xff0`, first rate 9M; linksys, b/g, first rate 11M), 5-10 % of
+within ~10 s of traffic on both test APs (radunet, an AP without 802.11b
+rates, `0xff0`, first rate 9M; linksys, b/g, first rate 11M), 5-10 % of
 frames retried. RTL8188FTV: reports arrive and drive the rate (11M -> 18M on
 linksys), but it settled at 18M with ~12 % of frames retried (between the
 success and failure thresholds), and on radunet it first stepped down to 6M.
@@ -397,6 +401,38 @@ suspect, not verified).
   changes per connection; with the 30 s data line `rate: TX ..., n up, n
   down; TX reports n (retried, failed), n other reports`.
 - The link speed indicated to the OS stays 54 Mbit/s.
+
+## 802.11n (`rtwlanuht.c`): receive only
+
+20 MHz, one stream (MCS 0-7, up to 65 Mbit/s, 72 with the short guard
+interval). Frames we send stay non-QoS at 802.11b/g rates, one at a time.
+
+Verified 2026-12-29 with the RTL8188EU on a Pi 3 B, WPA2 AP with 802.11n on
+channel 4 at -40 dBm, `wlantest tcp` for 10 s: receive 26.9 and 23.6 Mbit/s
+(14.3 with 802.11g), send 25.1 and 27.5 Mbit/s (20.2). Most frames came at
+MCS 7 and 6. About one frame in seven had to be put back in order, none was
+given up, and no frame was dropped as a replay. An 802.11b/g AP still
+connects and works as before. Not tested: the RTL8188FTV, a weak signal,
+A-MSDUs and block ack requests (none was received).
+
+- Join: 802.11n is offered when the AP's beacon has HT capabilities, HT
+  operation and a WMM element, and is used when the association response has
+  the HT capabilities and WMM. Log: `802.11n on (receive): AP capabilities
+  ...` or `802.11n off (...)`.
+- A-MPDU: the AP asks for a block ack session per traffic ID (ADDBA request,
+  TID 0-7); the scan thread sets up the reorder window (64 frames) and then
+  answers. The chip sends the block acks by itself.
+- Frames the AP had to repeat arrive after newer ones. The window hands them
+  up in order, **before** the CCMP replay check, which drops any frame whose
+  packet number is not higher than the last. It moves on past a missing frame
+  when newer frames push it, on a block ack request (`RXFLTMAP1` lets only
+  this control frame through) or after 60 ms.
+- Only the first frame of an A-MPDU has a PHY status (from FreeBSD): frames
+  without one get the last measured RSSI.
+- A-MSDUs are split into single frames (`RtwnNdisRxData`). They are refused
+  inside A-MPDUs (in the ADDBA response).
+- Log every 30 s: `802.11n RX: MCS0-7 ...; n out of order, n given up, n old
+  (received twice or too late), n BAR, n A-MSDU`.
 
 ## WPA2 (`rtwlanukey.c`)
 

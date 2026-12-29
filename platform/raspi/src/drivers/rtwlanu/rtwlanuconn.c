@@ -42,6 +42,7 @@
 #define WLAN_SUB_DISASSOC       10
 #define WLAN_SUB_AUTH           11
 #define WLAN_SUB_DEAUTH         12
+#define WLAN_SUB_ACTION         13
 #define WLAN_CAP_ESS            0x0001
 #define WLAN_CAP_PRIVACY        0x0010
 #define WLAN_CAP_SHORT_PREAMBLE 0x0020
@@ -234,7 +235,7 @@ void RtwnConnRxMgmt(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb)
     if (cb < WLAN_HDR_LEN + 2 || pAd->dwConnState == RTWN_CONN_IDLE)
         return;
     if (bSub != WLAN_SUB_AUTH && bSub != WLAN_SUB_ASSOC_RESP && bSub != WLAN_SUB_REASSOC_RESP &&
-        bSub != WLAN_SUB_DEAUTH && bSub != WLAN_SUB_DISASSOC)
+        bSub != WLAN_SUB_DEAUTH && bSub != WLAN_SUB_DISASSOC && bSub != WLAN_SUB_ACTION)
         return;
     if (memcmp(pWh + 10, pAd->abBssid, 6) != 0)
         return;
@@ -454,6 +455,7 @@ static void RtwnBuildAssocReq(PRTWN_ADAPTER pAd)
     p[off++] = sizeof(s_abXRates);
     memcpy(p + off, s_abXRates, sizeof(s_abXRates));
     off += sizeof(s_abXRates);
+    off += RtwnHtAssocIes(pAd, p + off);
     s_cbAssocReq = off;
 }
 
@@ -466,6 +468,7 @@ static BOOL RtwnHwLinkUp(PRTWN_ADAPTER pAd, WORD wBcnInt)
            RtwnWrite2(pAd, R92C_BCN_INTERVAL, wBcnInt ? wBcnInt : 100) &&
            RtwnWrite1(pAd, R92C_SLOT, (pAd->wBssCapInfo & WLAN_CAP_SHORT_SLOT) ? 9 : 20) &&
            RtwnSetBits1(pAd, R92C_MSR, R92C_MSR_NETTYPE_MASK, R92C_MSR_NETTYPE_INFRA) &&
+           RtwnWrite2(pAd, R92C_RXFLTMAP1, pAd->fHt ? R92C_RXFLTMAP1_BAR : 0) &&
            RtwnSetBits4(pAd, R92C_RCR, 0, R92C_RCR_CBSSID_DATA);
 }
 
@@ -473,6 +476,8 @@ static void RtwnHwLinkDown(PRTWN_ADAPTER pAd)
 {
     RtwnSetBits1(pAd, R92C_MSR, R92C_MSR_NETTYPE_MASK, R92C_MSR_NETTYPE_NOLINK);
     RtwnSetBits4(pAd, R92C_RCR, R92C_RCR_CBSSID_DATA, 0);
+    RtwnWrite2(pAd, R92C_RXFLTMAP1, 0);
+    RtwnBaStopAll(pAd);
     RtwnKeyClearAll(pAd);
 }
 
@@ -626,6 +631,8 @@ static void RtwnConnect(PRTWN_ADAPTER pAd)
     RTWNINIT((TEXT("RTWLANU: authenticated (try %u, %u ms)\r\n"), dwTry, GetTickCount() - dwStart));
 
     // Association
+    RtwnBaStopAll(pAd);
+    RtwnHtJoin(pAd, bss.abIes, bss.cbIes);
     RtwnBuildAssocReq(pAd);
     dwRes = RTWN_WAIT_TIMEOUT;
     for (dwTry = 1; dwTry <= RTWN_ASSOC_TRIES; dwTry++)
@@ -655,6 +662,7 @@ static void RtwnConnect(PRTWN_ADAPTER pAd)
     pAd->wAid = (WORD)(RtwnGet16(s_abFrame + WLAN_HDR_LEN + 4) & 0x3FFF);
     RtwnRateInit(pAd, s_abFrame + WLAN_HDR_LEN + 6, cb - (WLAN_HDR_LEN + 6),
                  bss.abIes, bss.cbIes);
+    RtwnHtAssocDone(pAd, s_abFrame + WLAN_HDR_LEN + 6, cb - (WLAN_HDR_LEN + 6));
 
     if (!RtwnHwLinkUp(pAd, bss.wBcnInt))
     {
@@ -733,6 +741,8 @@ void RtwnConnRun(PRTWN_ADAPTER pAd)
     while ((cb = RtwnMgmtPop(pAd)) != 0)
     {
         bSub = (UCHAR)(s_abFrame[0] >> 4);
+        if (bSub == WLAN_SUB_ACTION)
+            RtwnHtRxAction(pAd, s_abFrame, cb);
         if (bSub != WLAN_SUB_DEAUTH && bSub != WLAN_SUB_DISASSOC)
             continue;
         wReason = RtwnGet16(s_abFrame + WLAN_HDR_LEN);

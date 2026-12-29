@@ -148,6 +148,15 @@
 #define RTWN_RXKEY_BAD          3       // no ExtIV bit
 #define RTWN_RXKEY_SWDEC        4       // not decrypted by the chip (dropped)
 
+// 802.11n receive (rtwlanuht.c): HT rate indexes, block ack sessions with a
+// reorder window per traffic ID
+#define RTWN_RATE_MCS0          12      // hardware rate index of MCS 0
+#define RTWN_MCS_COUNT          8
+#define RTWN_BA_TIDS            8
+#define RTWN_BA_WINDOW          64      // frames; divides the 4096 sequence numbers
+#define RTWN_BA_FRAME_MAX       2400
+#define RTWN_BA_GAP_MS          60      // wait this long for a missing frame
+
 // Connection states (dwConnState)
 #define RTWN_CONN_IDLE          0
 #define RTWN_CONN_JOINING       1       // authentication / association
@@ -216,6 +225,26 @@ typedef struct
     WORD                cbIes;
     UCHAR               abIes[RTWN_BSS_IE_MAX];
 } RTWN_BSS;
+
+// A frame waiting in a reorder window, and a block ack session
+typedef struct
+{
+    DWORD               cb;             // 0 = empty
+    int                 iRssi;
+    UCHAR               bRate;
+    DWORD               dwRxDw0;
+} RTWN_BA_SLOT;
+
+typedef struct
+{
+    BOOL                fActive;
+    WORD                wStart;         // next sequence number to hand up
+    WORD                wWindow;
+    DWORD               nStored;
+    DWORD               dwGapTick;      // when the wait for wStart began
+    UCHAR              *pData;          // RTWN_BA_WINDOW * RTWN_BA_FRAME_MAX
+    RTWN_BA_SLOT        aSlot[RTWN_BA_WINDOW];  // by sequence number
+} RTWN_RX_BA;
 
 typedef struct _RTWN_ADAPTER
 {
@@ -317,6 +346,19 @@ typedef struct _RTWN_ADAPTER
     DWORD               dwRptOther;     // reports that are not TX reports
     DWORD               dwRateUp;
     DWORD               dwRateDown;
+
+    // 802.11n receive (rtwlanuht.c); csBa guards aBa
+    volatile BOOL       fHt;            // joining: offered; associated: agreed
+    CRITICAL_SECTION    csBa;
+    RTWN_RX_BA          aBa[RTWN_BA_TIDS];
+    int                 iRssiData;      // last measured: only the first frame of
+                                        // an A-MPDU has a PHY status
+    DWORD               adwRxMcs[RTWN_MCS_COUNT];
+    DWORD               dwBaReordered;  // frames that had to wait
+    DWORD               dwBaGaps;       // sequence numbers that never came
+    DWORD               dwBaOld;        // received twice, or too late
+    DWORD               dwBaBars;
+    DWORD               dwRxAmsdu;
 
     // Connection (rtwlanuconn.c), run by the scan thread. The miniport
     // sets the parameters and lConnReq, then hConnEvent; the RX thread
@@ -450,6 +492,19 @@ void RtwnRateRxReport(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb); // RX thread
 void RtwnRateUpdate(PRTWN_ADAPTER pAd);                             // scan thread
 void RtwnRateLogStats(PRTWN_ADAPTER pAd);
 LPCTSTR RtwnRateText(UCHAR bRate);
+
+// rtwlanuht.c. Scan thread: join, action frames, stop; RX thread: RtwnHtRx*
+void RtwnHtJoin(PRTWN_ADAPTER pAd, const UCHAR *pBcnIes, DWORD cbBcnIes);
+DWORD RtwnHtAssocIes(PRTWN_ADAPTER pAd, UCHAR *p);
+void RtwnHtAssocDone(PRTWN_ADAPTER pAd, const UCHAR *pIes, DWORD cbIes);
+void RtwnHtRxAction(PRTWN_ADAPTER pAd, const UCHAR *pFrame, DWORD cb);
+void RtwnBaStopAll(PRTWN_ADAPTER pAd);
+void RtwnHtLogStats(PRTWN_ADAPTER pAd);
+void RtwnHtRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate,
+                  DWORD dwRxDw0);
+void RtwnHtRxBar(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb);
+DWORD RtwnHtRxWait(PRTWN_ADAPTER pAd);
+void RtwnHtRxTimeout(PRTWN_ADAPTER pAd);
 
 // rtwlanuconn.c
 BOOL RtwnConnRequest(PRTWN_ADAPTER pAd, LONG lReq);         // miniport (OID)

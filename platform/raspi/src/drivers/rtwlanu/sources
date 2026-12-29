@@ -26,6 +26,7 @@ SOURCES= \
     rtwlanuconn.c \
     rtwlanukey.c \
     rtwlanurate.c \
+    rtwlanuht.c \
     rtwlanundis.c
 
 TARGETLIBS= \

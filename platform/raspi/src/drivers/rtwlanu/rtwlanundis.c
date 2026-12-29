@@ -1809,15 +1809,88 @@ void RtwnNdisScanDone(PRTWN_ADAPTER pAd, PVOID pvRequestId, BOOL fOk)
 #define RTWN_FC1_FROMDS         0x02
 #define RTWN_FC1_PROTECTED      0x40
 #define RTWN_FC1_ORDER          0x80    // with QoS: an HT control field follows
+#define RTWN_QOS_AMSDU          0x80    // QoS control byte 0: A-MSDU
+#define RTWN_AMSDU_HDR_LEN      14      // destination, source, length
 
-void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate,
-                    DWORD dwRxDw0)
+// MCS 0-7 at 20 MHz, long guard interval, in 500 kbit/s units
+static const UCHAR s_abMcsRates[RTWN_MCS_COUNT] = { 13, 26, 39, 52, 78, 104, 117, 130 };
+
+// One data frame to the OS: the 3-address header at pWh (QoS, Protected and
+// Order bits are cleared here) and its plain body.
+static void RtwnIndicateRx(PRTWN_ADAPTER pAd, const UCHAR *pWh, const UCHAR *pBody, DWORD cbBody,
+                           int iRssi, UCHAR bRate)
 {
     PNET_BUFFER_LIST pNbl;
     PNET_BUFFER pNb;
     PMDL pMdl;
     DOT11_EXTSTA_RECV_CONTEXT ctx;
-    DWORD cbHdr = RTWN_WH_LEN, cbOut = 0, dwNum = 0, cbBody, dwKey, dwProt;
+    DWORD cbOut = 0, dwNum = 0;
+
+    if (cbBody + RTWN_WH_LEN > RTWN_FRAME_MAX)
+    {
+        pAd->dwRxDataDrop++;
+        return;
+    }
+
+    EnterCriticalSection(&pAd->csNdis);
+    if (pAd->fMiniportActive && !pAd->fPaused && pAd->pRxNbl != NULL)
+    {
+        // Plain (non-QoS), unprotected data frame: the 3-address header,
+        // then the body (Microsoft's rtlnwifi.lib also clears the Protected
+        // bit of a frame it has decrypted)
+        cbOut = RTWN_WH_LEN + cbBody;
+        memcpy(pAd->pRxFrame, pWh, RTWN_WH_LEN);
+        pAd->pRxFrame[0] &= ~RTWN_FC0_QOS;
+        pAd->pRxFrame[1] &= ~(RTWN_FC1_ORDER | RTWN_FC1_PROTECTED);
+        memcpy(pAd->pRxFrame + RTWN_WH_LEN, pBody, cbBody);
+
+        pNbl = (PNET_BUFFER_LIST)pAd->pRxNbl;
+        pMdl = (PMDL)pAd->pRxMdl;
+        pNb = NET_BUFFER_LIST_FIRST_NB(pNbl);
+        pMdl->ByteCount = cbOut;
+        pMdl->Next = NULL;
+        NET_BUFFER_FIRST_MDL(pNb) = pMdl;
+        NET_BUFFER_CURRENT_MDL(pNb) = pMdl;
+        NET_BUFFER_DATA_OFFSET(pNb) = 0;
+        NET_BUFFER_CURRENT_MDL_OFFSET(pNb) = 0;
+        NET_BUFFER_DATA_LENGTH(pNb) = cbOut;
+        NET_BUFFER_NEXT_NB(pNb) = NULL;
+
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
+        ctx.Header.Revision = DOT11_EXTSTA_RECV_CONTEXT_REVISION_1;
+        ctx.Header.Size = sizeof(ctx);
+        ctx.uPhyId = 0;
+        ctx.uChCenterFrequency = RtwnChanToMhz(pAd->bChan);
+        ctx.usNumberOfMPDUsReceived = 1;
+        ctx.lRSSI = iRssi;
+        ctx.ucDataRate = (bRate < RTWN_NUM_RATES) ? s_abRates[bRate] :
+                         (bRate < RTWN_RATE_MCS0 + RTWN_MCS_COUNT) ?
+                         s_abMcsRates[bRate - RTWN_RATE_MCS0] : 0;
+        NET_BUFFER_LIST_INFO(pNbl, MediaSpecificInformation) = &ctx;
+        NET_BUFFER_LIST_STATUS(pNbl) = NDIS_STATUS_SUCCESS;
+        NET_BUFFER_LIST_NEXT_NBL(pNbl) = NULL;
+
+        NdisMIndicateReceiveNetBufferLists(pAd->hMiniport, pNbl, 0, 1,
+                                           NDIS_RECEIVE_FLAGS_RESOURCES);
+        NET_BUFFER_LIST_INFO(pNbl, MediaSpecificInformation) = NULL;
+        dwNum = ++pAd->dwRxDataInd;
+    }
+    else
+    {
+        pAd->dwRxDataDrop++;
+    }
+    LeaveCriticalSection(&pAd->csNdis);
+
+    if (dwNum != 0 && dwNum <= RTWN_DATA_LOG_MAX)
+        RtwnLogData(TEXT("RX"), dwNum, pAd->pRxFrame, cbOut, RTWN_WH_LEN, pWh + 16, iRssi);
+}
+
+void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UCHAR bRate,
+                    DWORD dwRxDw0)
+{
+    DWORD cbHdr = RTWN_WH_LEN, cbBody, cbSub, dwKey, dwProt;
+    UCHAR abHdr[RTWN_WH_LEN];
     const UCHAR *pBody;
     ULONGLONG ullPn = 0;
     BOOL fGroup, fProt;
@@ -1899,62 +1972,32 @@ void RtwnNdisRxData(PRTWN_ADAPTER pAd, const UCHAR *pWh, DWORD cb, int iRssi, UC
             }
         }
     }
-    if (cbBody + RTWN_WH_LEN > RTWN_FRAME_MAX)
+    // A-MSDU: several Ethernet-like frames in one, each to its own
+    // destination and source, all but the last padded to 4 bytes
+    if ((pWh[0] & RTWN_FC0_QOS) && (pWh[RTWN_WH_LEN] & RTWN_QOS_AMSDU))
     {
-        pAd->dwRxDataDrop++;
+        pAd->dwRxAmsdu++;
+        memcpy(abHdr, pWh, RTWN_WH_LEN);
+        while (cbBody > RTWN_AMSDU_HDR_LEN)
+        {
+            cbSub = (pBody[12] << 8) | pBody[13];
+            if (cbSub == 0 || cbSub > cbBody - RTWN_AMSDU_HDR_LEN)
+            {
+                pAd->dwRxDataDrop++;
+                break;
+            }
+            memcpy(abHdr + 4, pBody, 6);            // addr1 = destination
+            memcpy(abHdr + 16, pBody + 6, 6);       // addr3 = source
+            RtwnIndicateRx(pAd, abHdr, pBody + RTWN_AMSDU_HDR_LEN, cbSub, iRssi, bRate);
+            cbSub = (RTWN_AMSDU_HDR_LEN + cbSub + 3) & ~3;
+            if (cbSub >= cbBody)
+                break;
+            pBody += cbSub;
+            cbBody -= cbSub;
+        }
         return;
     }
-
-    EnterCriticalSection(&pAd->csNdis);
-    if (pAd->fMiniportActive && !pAd->fPaused && pAd->pRxNbl != NULL)
-    {
-        // Plain (non-QoS), unprotected data frame: the 3-address header,
-        // then the body (Microsoft's rtlnwifi.lib also clears the Protected
-        // bit of a frame it has decrypted)
-        cbOut = RTWN_WH_LEN + cbBody;
-        memcpy(pAd->pRxFrame, pWh, RTWN_WH_LEN);
-        pAd->pRxFrame[0] &= ~RTWN_FC0_QOS;
-        pAd->pRxFrame[1] &= ~(RTWN_FC1_ORDER | RTWN_FC1_PROTECTED);
-        memcpy(pAd->pRxFrame + RTWN_WH_LEN, pBody, cbBody);
-
-        pNbl = (PNET_BUFFER_LIST)pAd->pRxNbl;
-        pMdl = (PMDL)pAd->pRxMdl;
-        pNb = NET_BUFFER_LIST_FIRST_NB(pNbl);
-        pMdl->ByteCount = cbOut;
-        pMdl->Next = NULL;
-        NET_BUFFER_FIRST_MDL(pNb) = pMdl;
-        NET_BUFFER_CURRENT_MDL(pNb) = pMdl;
-        NET_BUFFER_DATA_OFFSET(pNb) = 0;
-        NET_BUFFER_CURRENT_MDL_OFFSET(pNb) = 0;
-        NET_BUFFER_DATA_LENGTH(pNb) = cbOut;
-        NET_BUFFER_NEXT_NB(pNb) = NULL;
-
-        memset(&ctx, 0, sizeof(ctx));
-        ctx.Header.Type = NDIS_OBJECT_TYPE_DEFAULT;
-        ctx.Header.Revision = DOT11_EXTSTA_RECV_CONTEXT_REVISION_1;
-        ctx.Header.Size = sizeof(ctx);
-        ctx.uPhyId = 0;
-        ctx.uChCenterFrequency = RtwnChanToMhz(pAd->bChan);
-        ctx.usNumberOfMPDUsReceived = 1;
-        ctx.lRSSI = iRssi;
-        ctx.ucDataRate = (bRate < RTWN_NUM_RATES) ? s_abRates[bRate] : 0;
-        NET_BUFFER_LIST_INFO(pNbl, MediaSpecificInformation) = &ctx;
-        NET_BUFFER_LIST_STATUS(pNbl) = NDIS_STATUS_SUCCESS;
-        NET_BUFFER_LIST_NEXT_NBL(pNbl) = NULL;
-
-        NdisMIndicateReceiveNetBufferLists(pAd->hMiniport, pNbl, 0, 1,
-                                           NDIS_RECEIVE_FLAGS_RESOURCES);
-        NET_BUFFER_LIST_INFO(pNbl, MediaSpecificInformation) = NULL;
-        dwNum = ++pAd->dwRxDataInd;
-    }
-    else
-    {
-        pAd->dwRxDataDrop++;
-    }
-    LeaveCriticalSection(&pAd->csNdis);
-
-    if (dwNum != 0 && dwNum <= RTWN_DATA_LOG_MAX)
-        RtwnLogData(TEXT("RX"), dwNum, pAd->pRxFrame, cbOut, RTWN_WH_LEN, pWh + 16, iRssi);
+    RtwnIndicateRx(pAd, pWh, pBody, cbBody, iRssi, bRate);
 }
 
 //------------------------------------------------------------------------------

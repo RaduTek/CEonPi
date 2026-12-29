@@ -295,6 +295,7 @@
 #define R92C_CAM_MACLO_S                16
 #define R92C_RXFLTMAP0          0x6A0
 #define R92C_RXFLTMAP1          0x6A2
+#define R92C_RXFLTMAP1_BAR              0x0100  // control subtype 8: block ack request
 #define R92C_RXFLTMAP2          0x6A4
 #define R92C_USB_SPECIAL_OPTION 0xFE55
 #define R92C_USB_SPECIAL_OPTION_INT_BULK_SEL 0x10

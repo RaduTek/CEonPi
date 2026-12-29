@@ -342,7 +342,11 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
             case 1:  pAd->dwRxCtrl++; break;
             case 2:  pAd->dwRxData++; break;
             }
-            if (dwPktLen >= WLAN_HDR_LEN &&
+            if (pWh[0] == 0x84)                     // block ack request
+            {
+                RtwnHtRxBar(pAd, pWh, dwPktLen);
+            }
+            else if (dwPktLen >= WLAN_HDR_LEN &&
                 (pWh[0] & WLAN_FC0_TYPE_M) == WLAN_FC0_TYPE_MGMT &&
                 ((pWh[0] >> WLAN_FC0_SUBTYPE_S) == WLAN_SUBTYPE_BEACON ||
                  (pWh[0] >> WLAN_FC0_SUBTYPE_S) == WLAN_SUBTYPE_PROBE_RESP))
@@ -365,9 +369,9 @@ static void RtwnRxParse(PRTWN_ADAPTER pAd, const UCHAR *p, DWORD cb)
                      (pWh[0] & WLAN_FC0_TYPE_M) == WLAN_FC0_TYPE_DATA &&
                      pAd->dwConnState == RTWN_CONN_RUN)
             {
-                iRssi = (dwInfoSz != 0 && (dw0 & R92C_RXDW0_PHYST)) ?
-                        RtwnRssi(pAd, dwRate, p + RTWN_RX_DESC_SIZE) : 0;
-                RtwnNdisRxData(pAd, pWh, dwPktLen, iRssi, (UCHAR)dwRate, dw0);
+                if (dwInfoSz != 0 && (dw0 & R92C_RXDW0_PHYST))
+                    pAd->iRssiData = RtwnRssi(pAd, dwRate, p + RTWN_RX_DESC_SIZE);
+                RtwnHtRxData(pAd, pWh, dwPktLen, pAd->iRssiData, (UCHAR)dwRate, dw0);
             }
         }
 
@@ -429,7 +433,12 @@ static DWORD WINAPI RtwnRxThread(LPVOID lpv)
         }
 
         ah[1] = pRx->hEvent;
-        dwWait = WaitForMultipleObjects(2, ah, FALSE, INFINITE);
+        dwWait = WaitForMultipleObjects(2, ah, FALSE, RtwnHtRxWait(pAd));
+        if (dwWait == WAIT_TIMEOUT)
+        {
+            RtwnHtRxTimeout(pAd);           // frames wait for a missing one
+            continue;
+        }
         if (dwWait != WAIT_OBJECT_0 + 1)
             break;
 
@@ -766,6 +775,7 @@ static DWORD WINAPI RtwnScanThread(LPVOID lpv)
                           pAd->dwRxDataInd, pAd->dwRxDataDrop, pAd->bIgi));
                 RtwnKeyLogStats(pAd);
                 RtwnRateLogStats(pAd);
+                RtwnHtLogStats(pAd);
             }
         }
     }
