@@ -33,6 +33,8 @@
     <BspItemId>Item:CEonPi:DshowAacDec:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:DshowLpcm:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:BcmSdHost:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:BcmWlan:raspi2</BspItemId>
+    <BspItemId>Item:CEonPi:WlanTest:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdHost:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:SdRoot:raspi2</BspItemId>
     <BspItemId>Item:CEonPi:UsbHost:raspi2</BspItemId>
@@ -148,6 +150,28 @@
     <SourceCode>
       <Title>SDHOST DRIVER SOURCE CODE</Title>
       <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\BCMSDHOST</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:BcmWlan:raspi2">
+    <Title>Wi-Fi: onboard SDIO (Zero W/Pi 3)</Title>
+    <Description>Driver (bcmwlan.dll) for the Wi-Fi chip (BCM43430) on the Raspberry Pi Zero W and Pi 3 Model B: 2.4 GHz, open and WPA2-PSK (CCMP) networks, as an NDIS 6 Native 802.11 adapter. Uses the Arasan SD controller, so the SD card must be on the Broadcom SDHOST (&quot;SD card: Broadcom SDHOST (DMA)&quot;). Puts the chip firmware (Cypress licence) into the image. Sysgen adds Native Wi-Fi. Sets BSP_BCMWLAN=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_BCMWLAN</Variable>
+    <Location>Device Drivers\Network</Location>
+    <SourceCode>
+      <Title>ONBOARD WI-FI DRIVER SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\DRIVERS\BCMWLAN</Path>
+    </SourceCode>
+  </Item>
+  <Item Id="Item:CEonPi:WlanTest:raspi2">
+    <Title>Wi-Fi test (wlantest.exe)</Title>
+    <Description>Console test app for Native Wi-Fi: lists networks, connects to one (open or WPA2-PSK), waits for the DHCP address and measures the connection. Needs a Wi-Fi driver. Sets BSP_WLANTEST=1.</Description>
+    <Type>BspSpecific</Type>
+    <Variable>BSP_WLANTEST</Variable>
+    <Location>Applications\Testing</Location>
+    <SourceCode>
+      <Title>WI-FI TEST SOURCE CODE</Title>
+      <Path>$(_WINCEROOT)\PLATFORM\RASPI2\SRC\APPS\WLANTEST</Path>
     </SourceCode>
   </Item>
   <Item Id="Item:CEonPi:SdHost:raspi2">

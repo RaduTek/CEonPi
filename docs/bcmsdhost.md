@@ -1,15 +1,16 @@
 # SD card on the Broadcom SDHOST (`bcmsdhost`)
 
 SD card driver for the second SD controller of the BCM283x, the Broadcom SDHOST, with DMA. It takes
-the card off the Arasan controller, which the Wi-Fi chip of the Pi 3 needs (SDIO). Pi 2/3 BSP
-(`raspi2`) only so far; verified on a Pi 3 Model B with five cards: 2 GB SDSC (byte
+the card off the Arasan controller, which the Wi-Fi chip of the Pi 3 needs (SDIO). Shared by both
+BSPs; verified on a Pi 1 Model B (one 32 GB card) and on a Pi 3 Model B with five cards: 2 GB SDSC (byte
 addressed), 4, 8 and 32 GB SDHC, 128 GB SDXC (only its first partition, 512 MB FAT32).
 
 ## Using it
 
 - Catalog item **SD card: Broadcom SDHOST (DMA)** (`BSP_SDHOST_BCM`, Device Drivers\SD), choose-one
   with "SD card host controller (Arasan eMMC)" (`BSP_SDHOST`, [sdhost.md](sdhost.md)). SDHOST wins if
-  both are set. The sample OS design selects it in all raspi2 configurations.
+  both are set. The sample OS design selects it in all raspi2 configurations and in raspi1 `Release` and
+  `Release_Test`; raspi1 `Checked` and `Checked_Test` still use the Arasan driver.
 - "SD card as root file system" (`BSP_SDROOT`) works with either driver.
 - Changing between the drivers needs a full build (catalog change), and with registry hives on the
   card one boot with `--reset-registry` (the hives still name the old driver).
@@ -48,12 +49,22 @@ Registry, `HKLM\Drivers\BuiltIn\BcmSdHost`:
 | write 1 MB | 11.7 MB/s, 11 % CPU | 12.1 MB/s, 3 % CPU |
 | write 64 KB unbuffered | 7.8 MB/s, 12 % CPU | 8.2 MB/s, 3 % CPU |
 
-25 % is one of the four cores. The bus limits a read (50 MHz x 4 bit = 25 MB/s): a 32 KB request
+The same on a Pi 1 Model B (one core; Release with the Arasan, Release_Test with SDHOST, single runs):
+
+| Test | Arasan (`sdhcbcm`, CPU) | SDHOST (DMA) |
+|---|---|---|
+| read 1 MB | 18.3 MB/s, 97 % CPU | 18.7 MB/s, 25 % CPU |
+| read 64 KB | 16.8 MB/s, 97 % CPU | 17.5 MB/s, 30 % CPU |
+| read 4 KB | 6.6 MB/s, 88 % CPU | 6.5 MB/s, 64 % CPU |
+| write 1 MB | 9.7 MB/s, 63 % CPU | 15.4 MB/s, 30 % CPU |
+| write 64 KB unbuffered | 7.8 MB/s, 78 % CPU | 9.2 MB/s, 39 % CPU |
+
+On the Pi 3, 25 % is one of the four cores. The bus limits a read (50 MHz x 4 bit = 25 MB/s): a 32 KB request
 takes about 1450 us from command to DMA interrupt. DMA bursts of 1-3 and dropping `WAIT_RESP` changed nothing.
 
 ## How it works
 
-Source `platform\raspi2\src\drivers\bcmsdhost`: `bcmsdhost.cpp` is the stream driver and the host
+Source `src\drivers\bcmsdhost` (shared): `bcmsdhost.cpp` is the stream driver and the host
 controller driver directly under `sdbus.dll` (through `sdhclib`; Microsoft's host MDD only fits SDHCI
 controllers), `sdhosthw.cpp` the controller and its DMA channel. One slot, card always present, no
 SDIO.
@@ -104,7 +115,7 @@ SDIO.
 
 ## Open
 
-- raspi1 (Pi 1/Zero): not enabled. The OAL part is shared; the driver, registry and catalog items are not.
+- raspi1: `disktest` only on a Pi 1 Model B with one card; a Zero W boots from it. Checked builds are untested.
 - The controller has no known datasheet; register names follow FreeBSD's `bcm2835_sdhost.c` (BSD, used as
   documentation, no code copied).
 - Addresses beyond the first 32 GB of a card are untested.

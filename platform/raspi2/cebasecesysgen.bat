@@ -118,3 +118,11 @@ if "%BSP_DSIBACKLIGHT%"=="1" set SYSGEN_CTLPNL=1
 
 @REM "Silverlight for Windows Embedded on OpenGL ES": Silverlight
 if "%BSP_XRPLUGIN_OPENGL%"=="1" set SYSGEN_XAML_RUNTIME=1
+
+@REM "Wi-Fi: onboard SDIO (Zero W/Pi 3)": Native Wi-Fi (the driver is an
+@REM NDIS 6 Native 802.11 miniport). Not SYSGEN_WIFICPL: it brings in phone
+@REM components and makeimg then stops at a missing mxip_swmgmt.vol.
+if "%BSP_BCMWLAN%"=="1" set SYSGEN_ETH_80211_NWIFI=1
+@REM "Wi-Fi test (wlantest.exe)": Console Window, the WLAN API
+if "%BSP_WLANTEST%"=="1" set SYSGEN_CONSOLE=1
+if "%BSP_WLANTEST%"=="1" set SYSGEN_ETH_80211_NWIFI=1

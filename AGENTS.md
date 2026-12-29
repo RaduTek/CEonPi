@@ -70,7 +70,8 @@ controller so keyboards, mice and USB Ethernet work.
   `SOURCES` entry deeper than `..\` fails with U1073 (`makefile.def` has inference rules only
   for `.`, `..\` and the CPU folder), which is why junctions are used.
   Shared today: `src\sharedinc`, `src\oal\oallib` (all OAL C code), `src\kitl`, `src\MyKitlCore`,
-  `src\Common\*`, drivers, apps, `src\dshow`, `files\sdboot` (firmware, `config.txt`) and
+  `src\Common\*`, drivers, apps, `src\dshow`, `files\sdboot` (firmware, `config.txt`),
+  `files\bcmwlan` (Wi-Fi chip firmware) and
   `files\scripts` (`mksdcard.ps1`, `sdoffload.ps1`). Per BSP: `src\INC`, `src\oal\startup`
   (`startup.s` -> `oal_startup.lib`), `src\oal\oalexe` (link list, cache library), `files\*.bib`,
   `.reg`, `.dat`, the post-build `.bat` files, catalog, `*.bat`, the `dirs` files.
@@ -294,15 +295,23 @@ controller so keyboards, mice and USB Ethernet work.
   `platform.reg`/`.bib`, refresh the sysgen copy (a BSP build with sysgen, e.g. Build Solution) or
   copy the file into the release dir by hand, then makeimg; check the release-dir copy.
 
-## SD card on the Broadcom SDHOST (`bcmsdhost`, raspi2) - working, DMA
+## SD card on the Broadcom SDHOST (`bcmsdhost`) - working, DMA
 - **Read `docs/bcmsdhost.md`.** Catalog item `BSP_SDHOST_BCM` (choose-one with the Arasan's `BSP_SDHOST`,
-  selected in the sample design for raspi2); frees the Arasan for the Pi 3's SDIO Wi-Fi. Source
-  `platform\raspi2\src\drivers\bcmsdhost` (not shared yet), our own host driver directly under `sdbus`.
-  `SYSINTR_SDHOST` = 24 (GPU IRQ 56 and DMA channel 8). As fast as the Arasan at 3 % CPU instead of 25 %.
+  selected in the sample design for raspi2 and raspi1 Release/Release_Test); frees the Arasan for the Pi 3's SDIO Wi-Fi. Source
+  `src\drivers\bcmsdhost` (shared), our own host driver directly under `sdbus`.
+  `SYSINTR_SDHOST` = 24 (GPU IRQ 56 and DMA channel 8). As fast as the Arasan at 3 % CPU instead of 25 % (Pi 1: 25-30 % instead of 97 %).
 - Traps: the largest clock divider (0x7FF, 195 kHz) loses commands, never go below 300 kHz; a multi block
   read ends in READDATA with a full FIFO (force data mode); CMD12 ends with the busy
   interrupt, a single block write with the block interrupt; `sdbus` never retries errors returned from
   the fast path (report them from the IST).
+
+## Onboard Wi-Fi of the Pi 3 B and Zero W (`bcmwlan`) - working (2026-12-29)
+- **Read `docs/bcmwlan.md`.** `src\drivers\bcmwlan` (shared; `BSP_BCMWLAN`): BCM43430 over SDIO on the Arasan
+  (needs `BSP_SDHOST_BCM`), NDIS 6 Native Wi-Fi miniport `BCMWLAN1`; test app `wlantest` (`BSP_WLANTEST`).
+  Loads only on a Pi 3 B and a Zero W (board revision check in `main.c`; `WL_ON` is expander GPIO 129 / GPIO41). 2.4 GHz only (the chip); open and WPA2-PSK verified, ~26 Mbit/s.
+- Traps: the Arasan latches the card interrupt (disable and clear the status bit each time); `WlanSetProfile`/`WlanConnect`
+  always return 5, the Connection Manager owns the profiles (`CmAddConnectionConfig`, entry named after the
+  network); no `SYSGEN_WIFICPL` (makeimg fails).
 
 ## Display driver (`vc4disp`) - working
 - **Read `docs/display.md`** (D0-D4, cursor, RawFrameBuffer, video overlay, planes, 32 bpp) and

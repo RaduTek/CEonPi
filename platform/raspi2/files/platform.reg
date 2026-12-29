@@ -196,6 +196,52 @@ IF BSP_SDROOT
 ENDIF BSP_SDROOT
 ENDIF BSP_SDHOST_BCM
 
+;------------ Wi-Fi -----------------------------------------------------------
+; Onboard Wi-Fi of the Pi 3 Model B and Zero W (src\drivers\bcmwlan, docs\bcmwlan.md).
+; Catalog item "Wi-Fi: onboard SDIO (Zero W/Pi 3)" (BSP_BCMWLAN). Device
+; manager loads the driver; once the chip runs it registers the NDIS adapter
+; BCMWLAN1. "Wireless"=1 and the Native 802.11 media types let Native Wi-Fi bind
+; to it. No Linkage\Route, as for SMSC95XX: the adapter comes later.
+IF BSP_BCMWLAN
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\BcmWlan]
+   "Prefix"="BWL"
+   "Dll"="bcmwlan.dll"
+   "Index"=dword:1
+   "Order"=dword:30
+   ; Highest SD clock in Hz (hex; 50 MHz)
+   "MaxClock"=dword:2FAF080
+   ; Bus thread priority (110)
+   "Priority256"=dword:6E
+   ; 1 = log the chip's cores and scan events
+   "Verbose"=dword:0
+   ; Optional: "Country"="DE" (two letters) selects that country's channels
+
+[HKEY_LOCAL_MACHINE\Comm\BCMWLAN]
+   "DisplayName"="Raspberry Pi Wi-Fi"
+   "Group"="NDIS"
+   "ImagePath"="bcmwlan.dll"
+
+[HKEY_LOCAL_MACHINE\Comm\BCMWLAN1]
+   "DisplayName"="Raspberry Pi Wi-Fi"
+   "Group"="NDIS"
+   "ImagePath"="bcmwlan.dll"
+   "Wireless"=dword:1
+
+[HKEY_LOCAL_MACHINE\Comm\BCMWLAN1\Parms]
+   "BusNumber"=dword:0
+   "BusType"=dword:0
+   "*PhysicalMediaType"=dword:9
+   "*MediaType"=dword:10
+   "*IfType"=dword:47
+
+[HKEY_LOCAL_MACHINE\Comm\BCMWLAN1\Parms\TcpIp]
+   "EnableDHCP"=dword:1
+   "IpAddress"="0.0.0.0"
+   "Subnetmask"="0.0.0.0"
+   "DefaultGateway"="0.0.0.0"
+   "UseZeroBroadcast"=dword:0
+ENDIF BSP_BCMWLAN
+
 ;------------ VideoCore -------------------------------------------------------
 ; VideoCore audio, HDMI + analog (src\drivers\vcaudio): PCM to the VideoCore
 ; firmware's audio service 'AUDS' over vchiq.dll (VCQ1:). Catalog item "Audio:

@@ -37,8 +37,8 @@ extern "C" {
 // without the message header or end tag. Output (may be the same buffer, at
 // least as large): the same tags as the VideoCore answered them. Only frame
 // buffer (0x0004xxxx), cursor (0x00008010, 0x00008011), "get DMA channels"
-// (0x00060001), "get clock rate" (0x00030002) and "set SDHOST clock"
-// (0x00038042) tags are accepted,
+// (0x00060001), "get clock rate" (0x00030002), "set SDHOST clock" (0x00038042)
+// and "set GPIO state" (0x00038041) tags are accepted,
 // at most RASPI_MAILBOX_MAX_TAG_BYTES. The IOCTL fails if the message as a
 // whole is rejected; the caller checks each tag's response bit (0x80000000 in
 // the third word) and values. Handler: OALIoCtlHalMailboxProperty in ioctl.c.

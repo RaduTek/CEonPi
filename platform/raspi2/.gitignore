@@ -4,6 +4,10 @@
 /src/Common/VidConDebugOut
 /src/drivers/raspiBasic_ddi
 /src/drivers/sdhcbcm
+/src/drivers/bcmsdhost
+/src/drivers/bcmwlan
+/src/apps/wlantest
+/files/bcmwlan
 /src/drivers/dwchci
 /src/drivers/smsc95xx
 /src/apps/audiotest

@@ -58,10 +58,11 @@ These are hardware features that are functional
 | [Hardware video decode](docs/hwdecode.md) | Working | VideoCore H.264, MPEG-4 Part 2, H.263, MPEG-2 and VC-1 (WVC1) decoding through VCHIQ/MMAL, shown zero copy on the HVS overlay[^4] |
 | [DirectShow](docs/dshow.md) | Working | VideoCore video decoder, zero-copy overlay renderer and AAC/DVD LPCM decoder filters, with the Media Player (`ceplayer.exe`) playing MP4, AVI, MPG and VOB files |
 | [USB Host](docs/usb.md) | Almost complete | Supports all speeds (low[^1], full, high), USB hubs, input devices and mass storage  |
-| [SD Host](docs/sdhost.md) | Working | Mounts FAT/exFAT partitions from the SD card, read and write. Pi 3: Broadcom SDHOST controller [with DMA](docs/bcmsdhost.md). Pi 1: Arasan controller, PIO only[^2] |
+| [SD Host](docs/sdhost.md) | Working | Mounts FAT/exFAT partitions from the SD card, read and write. Broadcom SDHOST controller [with DMA](docs/bcmsdhost.md), or the Arasan controller, PIO only[^2] |
 | [DSI display touch and backlight](docs/dsidisplay.md) | Working | Touch screen and backlight brightness of the official 7" display and compatible DSI panels, through the VideoCore firmware. Tested on a Pi 3 with a 5" 800x480 panel |
 | [USB HID multitouch](docs/usbtouch.md) | Working | Monitors with a standard USB HID touch screen: 10 fingers, no calibration, hot plug, gestures and pinch to zoom in Internet Explorer. Tested on a Pi 1 and a Pi 3 with an ELO monitor |
 | [USB Ethernet](docs/ethernet.md) | Working | SMSC LAN9512/LAN9514 on the Pi 1 Model B and Pi 3 Model B: DHCP, IPv4/IPv6, firmware MAC address. ~5.6 MB/s receive, ~3.8 MB/s send (Release build, Pi 1) |
+| [Wi-Fi](docs/bcmwlan.md) | Working | Onboard Wi-Fi of the Pi 3 Model B and Zero W (2.4 GHz, BCM43430): open and WPA2-PSK networks, ~26 Mbit/s |
 | [Consumer IR receiver](docs/cir.md) | Working | IR receiver module on a GPIO (GPIO18 by default). Decodes RC6 (incl. Windows Media Center remotes) and NEC; MCE remote buttons work as keys (navigation, volume, media) |
 | [Multi-core (SMP)](docs/smp.md) | Working | Pi 2/3 only: the kernel runs on all four cores (3.92x speed-up with four busy threads on a Pi 3) |
 | [Status LED](docs/statusled.md) | Complete | The ACT LED blinks a heartbeat (1 s on, 1 s off) on every board while the system runs |

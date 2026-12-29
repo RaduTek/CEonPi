@@ -39,6 +39,12 @@ IF BSP_SDHOST
 ENDIF BSP_SDHOST
 ENDIF BSP_SDHOST_BCM !
 
+; Onboard Wi-Fi of the Pi 3 Model B and Zero W (src\drivers\bcmwlan): catalog item
+; "Wi-Fi: onboard SDIO (Zero W/Pi 3)" (BSP_BCMWLAN).
+IF BSP_BCMWLAN
+    bcmwlan.dll        $(_FLATRELEASEDIR)\bcmwlan.dll                  NK     SHK
+ENDIF BSP_BCMWLAN
+
 ; USB host controller driver (src\drivers\dwchci, shared with raspi1):
 ; catalog item "USB host controller (DWC OTG)" (BSP_USBHOST). USB Ethernet
 ; (src\drivers\smsc95xx): "USB Ethernet (SMSC LAN95xx)" (BSP_ETHERNET).
@@ -236,6 +242,12 @@ IF BSP_DISKTEST
     disktest.exe       $(_FLATRELEASEDIR)\disktest.exe                 NK
 ENDIF BSP_DISKTEST
 
+; Wi-Fi test (src\apps\wlantest): list, connect, address, throughput. Catalog
+; item "Wi-Fi test (wlantest.exe)" (BSP_WLANTEST).
+IF BSP_WLANTEST
+    wlantest.exe       $(_FLATRELEASEDIR)\wlantest.exe                 NK
+ENDIF BSP_WLANTEST
+
 ; Multi-core test (src\apps\cputest): processors, throughput, counters and a
 ; cache-coherency ping-pong. Catalog item "Multi-core test (cputest.exe)"
 ; (BSP_CPUTEST).
@@ -269,6 +281,14 @@ ENDIF BSP_NOAUDIO !
 
 
 FILES
+; Firmware, channel table and board settings of the onboard Wi-Fi chip, loaded
+; by bcmwlan.dll (LICENCE.cypress_wlan_firmware.txt)
+IF BSP_BCMWLAN
+    cyfmac43430-sdio.bin        $(_TARGETPLATROOT)\files\bcmwlan\cyfmac43430-sdio.bin        NK
+    cyfmac43430-sdio.clm_blob   $(_TARGETPLATROOT)\files\bcmwlan\cyfmac43430-sdio.clm_blob   NK
+    brcmfmac43430-sdio.txt      $(_TARGETPLATROOT)\files\bcmwlan\brcmfmac43430-sdio.txt      NK
+ENDIF BSP_BCMWLAN
+
 ; Boot console font and splash bitmaps, read by the OAL (src\Common\
 ; VidConDebugOut); uncompressed (U) so the OAL can use them in place.
     font.bmp    $(_FLATRELEASEDIR)\BootConsoleFont.8.bmp		  NK	U

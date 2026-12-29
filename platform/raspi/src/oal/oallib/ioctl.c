@@ -733,14 +733,16 @@ BOOL OALMailboxPropertyTag(DWORD dwTag, DWORD *pdwValues, DWORD nWords)
 //
 //  Every tag must be a frame buffer tag (0x0004xxxx: get, test and set), one
 //  of the two cursor tags, "get DMA channels", "get clock rate" (read only;
-//  the COM1 driver pl011ser reads the UART clock with it) or "set SDHOST
-//  clock" (bcmsdhost); the list must end exactly after its last tag.
+//  the COM1 driver pl011ser reads the UART clock with it), "set SDHOST
+//  clock" (bcmsdhost) or "set GPIO state" of the firmware's GPIO expander
+//  (bcmwlan: power of the Wi-Fi chip); the list must end exactly after its last tag.
 //
 #define RASPI_PROPTAG_SET_CURSOR_INFO   0x00008010
 #define RASPI_PROPTAG_SET_CURSOR_STATE  0x00008011
 #define RASPI_PROPTAG_GET_DMA_CHANNELS  0x00060001
 #define RASPI_PROPTAG_GET_CLOCK_RATE_RO 0x00030002
 #define RASPI_PROPTAG_SET_SDHOST_CLOCK  0x00038042
+#define RASPI_PROPTAG_SET_GPIO_STATE    0x00038041
 
 static BOOL IsAllowedDisplayTag(DWORD dwTag)
 {
@@ -749,7 +751,8 @@ static BOOL IsAllowedDisplayTag(DWORD dwTag)
 		   (dwTag == RASPI_PROPTAG_SET_CURSOR_STATE) ||
 		   (dwTag == RASPI_PROPTAG_GET_DMA_CHANNELS) ||
 		   (dwTag == RASPI_PROPTAG_GET_CLOCK_RATE_RO) ||
-		   (dwTag == RASPI_PROPTAG_SET_SDHOST_CLOCK);
+		   (dwTag == RASPI_PROPTAG_SET_SDHOST_CLOCK) ||
+		   (dwTag == RASPI_PROPTAG_SET_GPIO_STATE);
 }
 
 BOOL OALIoCtlHalMailboxProperty(UINT32 code, VOID *pInpBuffer, UINT32 inpSize,

@@ -1,0 +1,9 @@
+LIBRARY         BCMWLAN
+
+EXPORTS
+                DriverEntry
+                BWL_Init
+                BWL_Deinit
+                BWL_Open
+                BWL_Close
+                BWL_IOControl
