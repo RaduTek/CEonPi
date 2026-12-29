@@ -100,14 +100,33 @@ drops the RAM file system (`fsysram`), which reserves about 15% of RAM (`FSRAMPE
 - `kernel.img` does not shrink (the RAM FS is not in the image); the gain is RAM and a boot that is
   guaranteed to wait for the card.
 - Do not select ROM-only without `BSP_SDROOT=1`: there is then no bootable volume for the hives.
-- The hives belong to one BSP. A card that holds both `kernel.img` (raspi1) and `kernel7.img`
-  (raspi2) would give both the same `\Windows\Registry`: use one card per BSP, or delete
-  `\Windows\Registry` when moving a card to the other board (not tried).
+- **raspi2 keeps its hives in `\Windows\Registry7`**, raspi1 in `\Windows\Registry` (the CE default):
+  the settings of their drivers differ, and one card can hold both BSPs (below). Where this file says
+  `\Windows\Registry`, read `Registry7` for raspi2.
 - Build: tick ROM-only File System, **Sysgen** (the `@CESYSGEN` conditions in `platform.reg` and
   `config.bib` are filtered by the BSP build), then Make Run-Time Image. The OAL changed, so check
   `nk.map` for `OALIoCtlHalGetHiveCleanFlag`.
 - Still unverified: where `initobj.dat` goes without a RAM FS (`mksdcard.ps1` already puts its
   items on the card).
+
+## One card for every Pi
+The `sdcard` folders of a raspi1 and a raspi2 build (same configuration) copied to one card, in any order:
+the Pi 1 / Zero firmware loads `kernel.img`, the Pi 2 / 3 firmware `kernel7.img`. Ready made:
+`utils\flash_sdcard.bat` (choose `B`) and `universal_*.zip` of `utils\release.py`.
+
+- Only the kernels differ, so all other files must be the same in both folders (`release.py` checks it).
+  `config.txt` too: `mksdcard.ps1` sets the GPU memory by RAM size (`gpu_mem_256/512/1024`).
+- Each BSP has its own registry (hives, user hives and `default.vol`; `SystemHive`, `ProfileDir` and
+  `DefaultDBVol` in raspi2's `platform.reg`), so settings are made once on each kind of board. Files,
+  desktop and `Program Files` are shared.
+- **Not with `BSP_SDOFFLOAD`:** a module in the card's `Windows` folder wins over the image, so one BSP
+  would load the other one's modules.
+- A program on the card runs on both only if it is built for ARMV6 or lower and needs nothing from one BSP.
+- **A card used with a raspi2 image from before 2026-12-29** has raspi2's old hives in `\Windows\Registry`:
+  delete that folder before the card goes into a Pi 1.
+- Verified with one card in a Pi 3 B and then a Pi 1 B (256 MB): each boots its own kernel, keeps its
+  settings over a restart and leaves the other one's hives alone; GPU memory 128 MB and 96 MB.
+  Not tested: `gpu_mem_512` (Pi 1 with 512 MB, Zero).
 
 ## How it works (`platform\raspi1\files\platform.reg`, `IF BSP_SDROOT`)
 The card must be mounted before the shell starts, so the SD drivers load in **boot phase 1**:

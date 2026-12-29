@@ -18,15 +18,21 @@ if not exist %DRV%\ (
 echo Helper script for copying WEC7 build to SD card (%DRV%)
 echo.
 echo Select BSP:
-choice /c 12 /n /m "[1] raspi1 (Pi 1, Zero) or [2] raspi2 (Pi 2, 3)? "
-if errorlevel 2 (
+set "BSP2="
+choice /c 12B /n /m "[1] raspi1 (Pi 1, Zero), [2] raspi2 (Pi 2, 3) or [B]oth on one card? "
+if errorlevel 3 (
+    set "BSP=raspi1_ARMV6"
+    set "KERNEL=kernel.img"
+    set "BSP2=raspi2_ARMV7"
+    set "KERNEL2=kernel7.img"
+) else if errorlevel 2 (
     set "BSP=raspi2_ARMV7"
     set "KERNEL=kernel7.img"
 ) else (
     set "BSP=raspi1_ARMV6"
     set "KERNEL=kernel.img"
 )
-echo Selected: %BSP%
+echo Selected: %BSP% %BSP2%
 echo.
 
 echo Select build variant:
@@ -41,6 +47,8 @@ if errorlevel 4 (
     set "CFG=Release"
 )
 set "SRC=%BASE%\%BSP%_%CFG%\sdcard"
+set "SRC2="
+if defined BSP2 set "SRC2=%BASE%\%BSP2%_%CFG%\sdcard"
 echo Selected: %CFG%
 echo.
 
@@ -118,16 +126,34 @@ if not exist "%SRC%\%KERNEL%" (
     exit /b 1
 )
 dir "%SRC%\%KERNEL%"
+if not defined BSP2 goto :checked
+if not exist "%SRC2%\%KERNEL2%" (
+    echo %KERNEL2% not found in %SRC2%. Was the image made?
+    pause
+    exit /b 1
+)
+dir "%SRC2%\%KERNEL2%"
+rem Modules on the card (BSP_SDOFFLOAD) win over those in the image, on both boards
+for %%B in (%BSP% %BSP2%) do (
+    findstr /b /l "ON" "%BASE%\%%B_%CFG%\sdoffload.txt" >nul 2>&1
+    if not errorlevel 1 (
+        echo %%B_%CFG% has modules on the card ^(BSP_SDOFFLOAD^): not possible with both BSPs.
+        pause
+        exit /b 1
+    )
+)
+:checked
 
 echo.
 if "%MODE%"=="FRESH" (
     echo About to DELETE EVERYTHING on %DRV% and copy the %CFG% build:
 ) else if "%MODE%"=="REINIT" (
-    echo About to UPDATE %DRV% with the %CFG% build and REINITIALIZE Windows\Registry:
+    echo About to UPDATE %DRV% with the %CFG% build and REINITIALIZE the registry:
 ) else (
     echo About to UPDATE %DRV% with the %CFG% build ^(overwriting existing files^):
 )
 echo   %SRC%
+if defined SRC2 echo   %SRC2%
 if "%BOOT%"=="NET" (
     echo For NETWORK BOOT: start*.elf, fixup*.dat and kernel*.img are not copied, and
     echo DELETED from %DRV% if present. The card will not boot without the network.
@@ -174,28 +200,25 @@ if errorlevel 8 (
     pause
     exit /b 1
 )
+if defined SRC2 (
+    robocopy "%SRC2%" %DRV%\ /E /R:1 /W:1 /NP %EXCLUDE%
+    if errorlevel 8 (
+        echo Copy FAILED. Not ejecting.
+        pause
+        exit /b 1
+    )
+)
 
+rem Each BSP has its own registry folder (docs\sdroot.md)
 if "%MODE%"=="REINIT" (
-    if exist "%DRV%\Windows\Registry\" (
-        if exist "%DRV%\Windows\Registry.old\" (
-            echo Deleting previous %DRV%\Windows\Registry.old ...
-            rd /s /q "%DRV%\Windows\Registry.old"
-            if exist "%DRV%\Windows\Registry.old\" (
-                echo Failed to delete %DRV%\Windows\Registry.old. Not ejecting.
-                pause
-                exit /b 1
-            )
-        )
-        echo Renaming %DRV%\Windows\Registry to Registry.old ...
-        attrib -r -h -s "%DRV%\Windows\Registry" >nul 2>&1
-        ren "%DRV%\Windows\Registry" "Registry.old"
+    for %%B in (%BSP% %BSP2%) do (
+        set "HIVES=Registry"
+        if "%%B"=="raspi2_ARMV7" set "HIVES=Registry7"
+        call :reinit !HIVES!
         if errorlevel 1 (
-            echo Failed to rename %DRV%\Windows\Registry. Not ejecting.
             pause
             exit /b 1
         )
-    ) else (
-        echo Note: %DRV%\Windows\Registry not found; nothing to rename.
     )
 )
 
@@ -213,3 +236,27 @@ if errorlevel 1 (
     echo %DRV% ejected, safe to remove.
 )
 pause
+exit /b 0
+
+rem Renames the folder %1 in Windows on the card to %1.old
+:reinit
+if not exist "%DRV%\Windows\%1\" (
+    echo Note: %DRV%\Windows\%1 not found; nothing to rename.
+    exit /b 0
+)
+if exist "%DRV%\Windows\%1.old\" (
+    echo Deleting previous %DRV%\Windows\%1.old ...
+    rd /s /q "%DRV%\Windows\%1.old"
+    if exist "%DRV%\Windows\%1.old\" (
+        echo Failed to delete %DRV%\Windows\%1.old. Not ejecting.
+        exit /b 1
+    )
+)
+echo Renaming %DRV%\Windows\%1 to %1.old ...
+attrib -r -h -s "%DRV%\Windows\%1" >nul 2>&1
+ren "%DRV%\Windows\%1" "%1.old"
+if errorlevel 1 (
+    echo Failed to rename %DRV%\Windows\%1. Not ejecting.
+    exit /b 1
+)
+exit /b 0

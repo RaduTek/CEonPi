@@ -86,7 +86,7 @@ controller so keyboards, mice and USB Ethernet work.
 - `files/`: `config.bib` (memory map), `platform.bib`, `platform.reg`, `PostMakeimg.bat`
   (runs `files\scripts\mksdcard.ps1`: builds `<release dir>\sdcard`, a complete card: everything in
   `files/sdboot` (Pi firmware, `LICENCE.broadcom`, our `config.txt`), `kernel.img` (ARMV6) or
-  `kernel7.img` (ARMV7; the names the firmware loads by default, so one card can hold both) from
+  `kernel7.img` (ARMV7; the names the firmware loads by default, so one card can hold both, see "One card for every Pi" in `docs/sdroot.md`) from
   `nk.nb0` trimmed and the `initobj.dat` folders/shortcuts when `BSP_SDROOT=1`; copy its contents to a
   blank FAT32 card). The firmware must stay in the `sdboot` subfolder: makeimg merges every
   top-level `*.dat` in the release dir, and `fixup.dat` is binary (`.gitattributes` marks
@@ -98,7 +98,7 @@ controller so keyboards, mice and USB Ethernet work.
   files with `[IO.File]::WriteAllLines(..., [Text.Encoding]::Default)`, never `Out-File`/`>`
   (UTF-16 in PS 2.0). With the Microsoft "ROM-only File System" item (no `fsysram`) and
   `BSP_SDROOT=1`, the card is also the bootable volume: registry hives persist in the card's
-  `\Windows\Registry` (OAL answers `IOCTL_HAL_GET_HIVE_CLEAN_FLAG` "keep"), and `config.bib`
+  `\Windows\Registry` (raspi2: `\Windows\Registry7`) (OAL answers `IOCTL_HAL_GET_HIVE_CLEAN_FLAG` "keep"), and `config.bib`
   shrinks `FSRAMPERCENT` (both through `@CESYSGEN` conditions on `FILESYS_FSYSRAM`). See
   `docs/sdroot.md`.
 - BSP drivers are opt-in catalog items (`Catalog/raspi1.pbcxml`, 2026-11-23): `BSP_USBHOST`
@@ -354,7 +354,7 @@ controller so keyboards, mice and USB Ethernet work.
   `slbench`, `gltest`).
 - A window surface is a dispmanx plane above the desktop and video (`ce_window.cpp`): it covers menus and
   dialogs, and screenshots do not show it (use `bench.py capture`).
-- `mksdcard.ps1` adds `gpu_mem=96` (Pi 1) or `128` (Pi 3) to `config.txt` with `BSP_GLES` (1080p video +
+- `mksdcard.ps1` adds `gpu_mem_256/512=96` (Pi 1) and `gpu_mem_1024=128` (Pi 3) to `config.txt` with `BSP_GLES` (1080p video +
   OpenGL ES do not fit in the default: decoder `ENOSPC`). `glGetError` is answered locally when nothing can have failed; with the Silverlight
   renderer loaded, errors of drawing calls come up to a frame late.
 - Traps: the firmware compiles shaders at link time (`GL_COMPILE_STATUS` is always 1); a process

@@ -961,13 +961,22 @@ ENDIF BSP_NOUSB !
 ; The card's FAT boot partition is mounted as "\" instead of "\Storage Card",
 ; and its Windows folder is merged over the ROM image. With the ROM-only file
 ; system it is also the bootable volume and keeps the registry hives in
-; \Windows\Registry. The SD drivers load in boot phase 1 (BootVars Flags 3,
+; \Windows\Registry7. The SD drivers load in boot phase 1 (BootVars Flags 3,
 ; keys copied into the boot hive, DEVFLAGS_BOOTPHASE_1 on host and bus).
 IF BSP_SDROOT
 ; HIVE BOOT SECTION
 [HKEY_LOCAL_MACHINE\init\BootVars]
    ; 1 = storage manager, 2 = device manager in boot phase 1
    "Flags"=dword:3
+   ; Hives in a folder of their own (common.reg: Windows\Registry, which raspi1
+   ; uses), so one card can hold both BSPs (kernel.img and kernel7.img).
+   "SystemHive"="Windows\\Registry7\\system.hv"
+   "ProfileDir"="Windows\\Registry7"
+
+; @CESYSGEN IF FILESYS_FSDBASE
+[HKEY_LOCAL_MACHINE\System\ObjectStore]
+   "DefaultDBVol"="Windows\\Registry7\\default.vol"
+; @CESYSGEN ENDIF FILESYS_FSDBASE
 
 ; @CESYSGEN IF FILESYS_FSYSRAM
 [HKEY_LOCAL_MACHINE\System\StorageManager\AutoLoad\ObjectStore]
