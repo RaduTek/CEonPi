@@ -1,0 +1,22 @@
+# Drivers of both BSPs (src\drivers is a junction, see junctions.txt). They are
+# all built for each BSP; its files\platform.bib decides what goes into the
+# image. Used by one BSP only: pwmaudio (raspi1), statusled (raspi2).
+
+DIRS= \
+    raspibasic_ddi \
+    vc4disp \
+    dwchci \
+    sdhcbcm \
+    bcmsdhost \
+    bcmwlan \
+    smsc95xx \
+    pwmaudio \
+    vchiq \
+    vcaudio \
+    cir \
+    pl011ser \
+    statusled \
+    dsitouch \
+    usbtouch \
+    dsibkl \
+

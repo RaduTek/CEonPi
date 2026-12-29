@@ -61,23 +61,26 @@ controller so keyboards, mice and USB Ethernet work.
   The BSP was called `raspi2` (ARMV6) until 2026-12-03; an OS design still naming `raspi2`
   would pick up the ARMV7 BSP. Paths below are relative to `platform/raspi1/`.
 - **Shared code:** a folder in `platform/raspi` reaches a BSP through a directory junction at the
-  same relative path (`platform\raspi1\src\apps\idlemon` -> `platform\raspi\src\apps\idlemon`).
+  same relative path (`platform\raspi1\src\apps` -> `platform\raspi\src\apps`).
   `platform\<bsp>\junctions.txt` lists them; `utils\mkjunctions.bat` (run in the VM) creates
-  them; the same paths go in `platform\<bsp>\.gitignore`. The shared folder holds the real
+  them; the same paths go in `platform\<bsp>\.gitignore`. `src\drivers`, `src\apps` and
+  `src\Common` are one junction each: a new driver or app only needs a line in the shared `dirs`
+  file, and is built for both BSPs. The shared folder holds the real
   `sources`/`makefile`; `build.exe` sets `BUILDROOT` from the path it runs in, so the building
   BSP's `sources.cmn` and `_TARGETPLATROOT` apply, and objects land in `obj\ARMV6` or
   `obj\ARMV7`. Traps: build only through the BSP path, never in `platform\raspi` itself; a
   `SOURCES` entry deeper than `..\` fails with U1073 (`makefile.def` has inference rules only
   for `.`, `..\` and the CPU folder), which is why junctions are used.
   Shared today: `src\sharedinc`, `src\oal\oallib` (all OAL C code), `src\kitl`, `src\MyKitlCore`,
-  `src\Common\*`, drivers, apps, `src\dshow`, `files\sdboot` (firmware, `config.txt`),
+  `src\Common`, `src\drivers`, `src\apps`, `src\dshow`, `files\sdboot` (firmware, `config.txt`),
   `files\bcmwlan` (Wi-Fi chip firmware) and
   `files\scripts` (`mksdcard.ps1`, `sdoffload.ps1`). Per BSP: `src\INC`, `src\oal\startup`
   (`startup.s` -> `oal_startup.lib`), `src\oal\oalexe` (link list, cache library), `files\*.bib`,
-  `.reg`, `.dat`, the post-build `.bat` files, catalog, `*.bat`, the `dirs` files.
+  `.reg`, `.dat`, the post-build `.bat` files, catalog, `*.bat`, `src\dirs`, `src\oal\dirs`.
   Moving a folder to `platform/raspi`: `git mv` it before the junction exists; files still in the
   index at the junction path are read back through it by `git add -A` (`.gitignore` does not
-  stop tracked files).
+  stop tracked files). Likewise, checking out a commit that tracks files below a present junction
+  writes them into `platform/raspi`.
 - `raspi1.bat`: environment for the BSP. Sets `IMGFLASH=1` (kernel loaded from the SD card
   without a bootloader) and `BSP_NOTOUCH=1`.
 - `files/`: `config.bib` (memory map), `platform.bib`, `platform.reg`, `PostMakeimg.bat`
@@ -210,7 +213,7 @@ controller so keyboards, mice and USB Ethernet work.
   shared unchanged from raspi1; both verified on a Pi 3. The OAL takes the PL011 back from
   Bluetooth (GPIO32/33) in both UART modes. Switching the UART item needs `build -c` in `src\oal`
   and `src\kitl` (the mode is only a `CDEFINES` flag; a plain build keeps the old objects).
-- Apps: the `src\apps` items (junctions, `src\apps\dirs` per BSP). Test apps sit under
+- Apps: the `src\apps` items (shared, one `dirs` file). Test apps sit under
   Applications\Testing in both catalogs.
 - VideoCore (vchiq, vc4disp, vcaudio, `src\dshow`) shared; raspi2 registry uses the 0xC0000000
   bus alias for VCHIQ `BusOffset`, `SmemImportAlias` and vc4disp `DmaBusOffset`, vc4disp
