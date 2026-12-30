@@ -322,6 +322,14 @@ IF BSP_BCMWLAN
    "Subnetmask"="0.0.0.0"
    "DefaultGateway"="0.0.0.0"
    "UseZeroBroadcast"=dword:0
+
+; The CE Wi-Fi window (netui.dll) opens by itself when a network is in range
+; and none is connected. 0 = only from its taskbar icon. Same setting as the
+; "Notify when new networks available" box in that window. Timeout: seconds
+; before a network that was already shown counts as new again (hex; 1 hour)
+[HKEY_LOCAL_MACHINE\Drivers\BuiltIn\Ethman\Popup]
+   "Popup"=dword:0
+   "Timeout"=dword:E10
 ENDIF BSP_BCMWLAN
 
 ;------------ SD card as root file system (BSP_SDROOT) -----------------------

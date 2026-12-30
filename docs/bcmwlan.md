@@ -17,8 +17,9 @@ reconnecting after a restart.
 - The SD card must be on the Broadcom SDHOST (`BSP_SDHOST_BCM`, [bcmsdhost.md](bcmsdhost.md)): the Wi-Fi
   chip needs the Arasan controller for itself.
 - Needs an OAL that allows the mailbox tag 0x00038041 ("set GPIO state"): rebuild `src\oal` with it.
-- Connecting: the CE window for `BCMWLAN1` opens by itself when networks are found; later, double-click its icon
-  in the taskbar, tab "Wireless Information". Saved networks reconnect after a restart. After changing to another
+- Connecting: double-click the icon of `BCMWLAN1` in the taskbar, tab "Wireless Information". The window does not open
+  by itself: `platform.reg` sets `Popup` = 0 in `HKLM\Drivers\BuiltIn\Ethman\Popup` (CE's default is 1: it opens when a
+  network is in range and none is connected). The box "Notify when new networks available" in the window is the same setting. Saved networks reconnect after a restart. After changing to another
   network, CE first tries the old DHCP lease: the new address takes 5 to 14 s.
 - Do not add `SYSGEN_WIFICPL` (the other Wi-Fi control panel): it pulls in phone components and makeimg fails
   on a missing `mxip_swmgmt.vol`.
